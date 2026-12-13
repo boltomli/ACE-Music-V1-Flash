@@ -19,7 +19,7 @@ constraints = [{ name = "apache-tvm-ffi", marker = "sys_platform == 'win32'", sp
 
 [[package]]
 name = "acemusic"
-version = "0.1.1"
+version = "0.1.2"
 source = { editable = "." }
 dependencies = [
     { name = "loguru" },

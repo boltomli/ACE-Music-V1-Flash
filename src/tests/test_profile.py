@@ -12,13 +12,34 @@ from acemusic.lm.stages import Cancel
 from acemusic.options import SAMPLING_DEFAULTS
 from acemusic.profile import device as device_module
 from acemusic.profile.device import Unavailable, configuration, language_model_for, routes
-from acemusic.profile.memory import Sampler
+from acemusic.profile.memory import MemoryProbe, Sampler
 from acemusic.profile.metrics import Sample, failure, occupied
 from acemusic.profile.runner import Benchmark, Cancellation, RECIPE, load_suite, matrix, skip_reason
 from acemusic.profile.selection import catalog
 
 
 class ProfileTest(unittest.TestCase):
+    def test_nvidia_memory_probe_accepts_pytorch_uuid_and_preserves_selectors(self):
+        # Some PyTorch versions omit the prefix required by nvidia-smi.
+        uuid = "12345678-abcd-1234-abcd-123456789abc"
+        for selector, expected in (
+            (uuid, f"GPU-{uuid}"),
+            (f"GPU-{uuid}", f"GPU-{uuid}"),
+            (f"MIG-{uuid}", f"MIG-{uuid}"),
+            ("0", "0"),
+        ):
+            with self.subTest(selector=selector), patch("acemusic.profile.memory.output", return_value="16259") as query:
+                probe = MemoryProbe({"gpu": {"runtime": "cuda", "uuid": selector}})
+                self.assertEqual(probe.gpu_mib(), 16259)
+                query.assert_called_once_with(
+                    ["nvidia-smi", "--id", expected, "--query-gpu=memory.used", "--format=csv,noheader,nounits"]
+                )
+
+    def test_non_cuda_memory_probe_preserves_bare_uuid(self):
+        uuid = "12345678-abcd-1234-abcd-123456789abc"
+        probe = MemoryProbe({"gpu": {"runtime": "musa", "uuid": uuid}})
+        self.assertEqual(probe.gpu_id, uuid)
+
     def test_live_rate_tracks_token_deltas_and_finalizes_each_stage(self):
         with TemporaryDirectory() as temp:
             sample = Sample(Path(temp), {"seed": 1, "redo": 16, "duration": None}, "01")

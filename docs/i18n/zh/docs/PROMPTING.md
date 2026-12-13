@@ -10,10 +10,10 @@
 
 ```text
 # Caption
-{你的描述}
+{your description}
 
 # Lyric
-{你的歌词，每行去掉首尾空格}
+{your lyrics, each line stripped of leading and trailing spaces}
 ```
 
 模型随后先写一个**计划**：速度、调性、拍号、时长、语言，以及它对描述的复述。之后写一份可选的 ABC 乐谱，再写音乐。计划之后的一切都跟着计划走，所以计划定了，歌的走向也就定了。在终端里，`acemusic run` 会在计划写完后立刻显示它；生成结束后可以用 `acemusic show ID --json` 查看。

@@ -1560,7 +1560,7 @@ const recommendedChoices=()=>({...launchPlan.recommended,precision:"",gpu_memory
 // The form edits what was saved; the runtime readout above it shows what this launch applied.
 const savedChoices=(found)=>{
   const saved=found.saved||{};
-  return {...found.recommended,...found.applied,...saved,precision:saved.precision,
+  return {...found.recommended,...saved,precision:saved.precision,
     gpu_memory_utilization:saved.gpu_memory_utilization,kv_cache_memory_bytes:saved.kv_cache_memory_bytes};
 };
 const showLaunchMode=()=>{
@@ -1618,12 +1618,19 @@ const launchChoices=()=>{
   if (!launchPlan.recommended) return {...launchPlan.saved,mode:launchPlan.mode,loop_depth:depth};
   const chosen=launchMode()||"auto";
   if (chosen!=="manual") return {mode:chosen,loop_depth:depth};
-  if (launchMlx()) return {mode:"manual",loop_depth:depth,staged:$("launch-staged").value==="true"};
+  // Saving replaces the whole launch object. Keep manual settings that
+  // have no controls here, including an explicit false for the drafter.
+  const manual={mode:"manual",loop_depth:depth,staged:$("launch-staged").value==="true"};
+  for(const key of ["with_drafter","compile_audio"]) {
+    const value=launchPlan.saved?.[key];
+    if(typeof value==="boolean") manual[key]=value;
+  }
+  if (launchMlx()) return manual;
   const precision=$("launch-precision").value;
   const budget=Number($("launch-audio_vram_gib").value);
   const share=Number($("launch-gpu_memory_utilization").value);
   const cache=Number($("launch-kv_cache_mib").value);
-  return {mode:"manual",loop_depth:depth,...(precision ? {precision} : {}),staged:$("launch-staged").value==="true",
+  return {...manual,...(precision ? {precision} : {}),
     ...Object.fromEntries(LAUNCH_SWITCHES.map((name)=>[name,$(`launch-${name}`).checked])),
     ...($("launch-low_vram").checked && budget>0 ? {audio_vram_gib:budget} : {}),
     ...(share>0 ? {gpu_memory_utilization:share} : {}),
@@ -1640,14 +1647,25 @@ const gibText=(bytes)=>(bytes/2**30).toFixed(1);
 const secondsText=(seconds)=>`${seconds.toFixed(1)} s`;
 // Saved manual choices this start did not use: a flag, an ACEMUSIC_ variable or a missing
 // model folder came first. Only the fields the launch reports can be compared.
-function overriddenChoices(found) {
-  const saved=found?.saved, applied=found?.applied;
-  if (saved?.mode!=="manual" || !applied) return [];
-  return ["precision","staged",...LAUNCH_SWITCHES,"audio_vram_gib","gpu_memory_utilization","kv_cache_memory_bytes"]
+function appliedChoices(found, config) {
+  // Explicit CLI budgets are strings in /api/service/config. The launcher
+  // omits them from "applied" because it did not supply those arguments.
+  const applied={...found?.applied};
+  for(const key of ["gpu_memory_utilization","kv_cache_memory_bytes"]) {
+    const value=Number(config?.[key.replaceAll("_","-")]);
+    if(Number.isFinite(value) && value>0) applied[key]=value;
+  }
+  return applied;
+}
+function overriddenChoices(found, applied) {
+  const saved=found?.saved;
+  if (saved?.mode!=="manual") return [];
+  return ["precision","staged",...LAUNCH_SWITCHES,"audio_vram_gib","gpu_memory_utilization","kv_cache_memory_bytes","compile_audio"]
     .filter((key)=>key in saved && key in applied && saved[key]!==applied[key]);
 }
 function runtimeFacts() {
-  const info=lastInfo||{}, found=launchPlan||{}, applied=found.applied||{}, startup=runtimeStartup||{};
+  const info=lastInfo||{}, found=launchPlan||{}, startup=runtimeStartup||{};
+  const applied=appliedChoices(found,runtimeConfig);
   const rows=[];
   const add=(key,value,state)=>{ if (value!=null && value!=="") rows.push({key,value,state}); };
   if (info.readiness) add("settings.runtime.status",t("model."+info.readiness),info.readiness);
@@ -1702,10 +1720,11 @@ function runtimeFacts() {
     add("settings.runtime.warmup",warmup.map(([component,item])=>`${label[component]||component} ${item.status==="warmed"&&Number.isFinite(item.seconds) ? secondsText(item.seconds) : "…"}`).join(" · "),
       warmup.some(([,item])=>item.status==="failed") ? "failed" : "");
   }
-  return {rows,summary:[name,BACKEND_NAMES[lm]||lm,precision].filter(Boolean).join(" · "),sampledFree};
+  const overridden=overriddenChoices(found,applied);
+  return {rows,summary:[name,BACKEND_NAMES[lm]||lm,precision].filter(Boolean).join(" · "),sampledFree,overridden};
 }
 function renderRuntime() {
-  const {rows,summary,sampledFree}=runtimeFacts();
+  const {rows,summary,sampledFree,overridden}=runtimeFacts();
   $("runtime-settings").hidden=!rows.length;
   $("runtime-summary").textContent=summary;
   $("runtime-facts").replaceChildren(...rows.map(({key,value,state})=>{
@@ -1721,7 +1740,6 @@ function renderRuntime() {
     item.textContent=serverText(note);
     return item;
   }));
-  const overridden=overriddenChoices(launchPlan);
   $("runtime-overridden").hidden=!overridden.length;
   $("runtime-overridden").textContent=overridden.length ? t("settings.runtime.overridden",{names:overridden.join(", ")}) : "";
   $("runtime-sampled").hidden=!sampledFree;

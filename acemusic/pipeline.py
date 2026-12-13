@@ -446,11 +446,15 @@ class Pipeline:
                     )
                 )
                 forward_cancel(lm, session, job_id)
+                # If audio prefetch fails, the error handler still needs a
+                # queue to cancel and drain this language-model request.
+                packets, reader = lm.stream()
                 sent = True
                 if session.options["music"] and not self.staged and "dit" in self.workers:
                     # Overlap the encoders' page-ins with the plan stage; their upload follows right after it.
+                    error_stage = "audio"
                     self.workers["dit"].call({"prefetch_condition": True})
-                packets, reader = lm.stream()
+                    error_stage = "ar"
             if session.state:
                 prepare(session.state.get("condition"))
             while True:

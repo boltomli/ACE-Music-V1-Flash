@@ -64,6 +64,9 @@ def worker(kind):
                 send(dict(event="result", status="complete", **tag))
             if "group" in request:
                 send(dict(event="group_end"))
+        elif "prefetch_condition" in request:
+            # The fixture has no text encoder weights to read ahead.
+            send(dict(result={"prefetch": False}))
         elif "prepare_condition" in request:
             send(dict(result=dict(seconds=0.001, finished_at=time.perf_counter())))
         elif "music_tokens" in request:

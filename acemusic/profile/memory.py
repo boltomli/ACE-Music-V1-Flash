@@ -86,6 +86,10 @@ class MemoryProbe:
         if self.runtime == "metal":
             self.source = "IORegistry AGX In use system memory (device-wide unified memory)"
         elif self.runtime == "cuda":
+            # PyTorch may return the bare UUID. nvidia-smi requires the GPU- prefix.
+            # Preserve numeric indices and existing GPU or MIG selectors.
+            if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", self.gpu_id, re.I):
+                self.gpu_id = f"GPU-{self.gpu_id}"
             self.source = f"nvidia-smi memory.used (whole device {self.gpu_id})"
         elif self.runtime == "musa":
             self.source = f"mthreads-gmi FB Memory Usage.Used (whole device {self.gpu_id})"

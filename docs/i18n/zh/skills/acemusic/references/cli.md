@@ -18,6 +18,7 @@ Usage: acemusic [COMMAND]
 Commands:
   setup       Prepare the shared Python environment with uv; does not start models
   hardware    Show this computer's GPU and the launch configuration chosen for it
+  update      Check whether a newer release of ACE Music is published
   download    Download the model files this computer's configuration loads
   serve       Run the resident service in the foreground
   service     Start or stop the resident model service
@@ -79,6 +80,21 @@ Options:
   -h, --help   Print help
 ```
 
+<a id="update"></a>
+
+## update
+
+```text
+Check whether a newer release of ACE Music is published
+
+Usage: acemusic update [OPTIONS]
+
+Options:
+      --json   Print one JSON result
+  -q, --quiet  Suppress progress on stderr
+  -h, --help   Print help
+```
+
 <a id="download"></a>
 
 ## download
@@ -115,7 +131,7 @@ Options:
       --lm-backend <lm-backend>
           Language model runtime; vLLM where installed, else the captured-graph runtime on an AMD GPU [possible values: mlx, vllm, transformers, cpp, nanovllm]
       --loop-depth <loop-depth>
-          Core passes per token: 1, 2 (default), or 3
+          Recurrent-block passes per token: 1, 2 (default), or 3
       --bits <bits>
           LM precision: MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
       --draft-text <draft-text>
@@ -200,7 +216,7 @@ Options:
       --lm-backend <lm-backend>
           Language model runtime; vLLM where installed, else the captured-graph runtime on an AMD GPU [possible values: mlx, vllm, transformers, cpp, nanovllm]
       --loop-depth <loop-depth>
-          Core passes per token: 1, 2 (default), or 3
+          Recurrent-block passes per token: 1, 2 (default), or 3
       --bits <bits>
           LM precision: MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
       --draft-text <draft-text>
@@ -315,6 +331,7 @@ Options:
       --show <show>                Read a report by ID, 'latest', or the bundled 'reference'
       --compare <compare>          Compare the resulting report with a saved report ID
   -o, --output <output>            Write the complete report as Markdown (.md) or JSON
+      --save <save>                Also write the complete report as JSON to this file, replaced atomically
   -h, --help                       Print help
 ```
 
