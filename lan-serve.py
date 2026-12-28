@@ -33,6 +33,7 @@ so the copy launchd runs lives on the system volume. This file is the source.
 import argparse
 import hashlib
 import hmac
+import json
 import os
 import select
 import socket
@@ -132,6 +133,33 @@ def with_connection_close(head: bytes) -> bytes:
     return b"\r\n".join(kept)
 
 
+def rewrite_request_head(head: bytes, upstream_host: str, upstream_port: int) -> bytes:
+    """The request head as the service should see it.
+
+    The service takes only loopback names in `Host`, so a reverse proxy has to say
+    it is the loopback address it talks to. A request that changes something also
+    needs an `Origin` that matches that name. (The service can be told to accept
+    other names with ACEMUSIC_ALLOWED_HOSTS; naming the loopback address here
+    works whoever started the service.)
+    """
+    authority = f"{upstream_host}:{upstream_port}"
+    lines = head.split(b"\r\n")
+    kept = [lines[0]]
+    for line in lines[1:]:
+        name = line.split(b":", 1)[0].strip().lower()
+        if name == b"connection":
+            continue
+        if name == b"host":
+            kept.append(f"Host: {authority}".encode("latin-1"))
+            continue
+        if name == b"origin":
+            kept.append(f"Origin: http://{authority}".encode("latin-1"))
+            continue
+        kept.append(line)
+    kept.append(b"Connection: close")
+    return b"\r\n".join(kept)
+
+
 def reply(sock: socket.socket, status: str, body: bytes, content_type: str, extra: str = "") -> None:
     head = (
         f"HTTP/1.1 {status}\r\n"
@@ -223,7 +251,7 @@ def send_request(client: socket.socket, upstream: socket.socket, head: bytes, re
     fields = head_fields(head)
     length = fields.get("content-length", "")
     chunked = "chunked" in fields.get("transfer-encoding", "").lower()
-    upstream.sendall(with_connection_close(head) + b"\r\n\r\n" + rest)
+    upstream.sendall(head + b"\r\n\r\n" + rest)
 
     if not length and not chunked:
         return True
@@ -347,7 +375,7 @@ def forward(client: socket.socket, upstream_host: str, upstream_port: int, head:
     upstream.settimeout(None)
     client.settimeout(None)
     try:
-        send_request(client, upstream, head, rest)
+        send_request(client, upstream, rewrite_request_head(head, upstream_host, upstream_port), rest)
         send_response(client, upstream)
     except OSError:
         pass
@@ -367,7 +395,8 @@ def serve(client: socket.socket, context, upstream_host: str, upstream_port: int
         client.settimeout(15)
         if context is not None:
             client = context.wrap_socket(client, server_side=True)
-        handle(client, upstream_host, upstream_port, token, password)
+        host, port = service_address(upstream_host, upstream_port)
+        handle(client, host, port, token, password)
     except ssl.SSLError as error:
         log(f"tls handshake failed: {error}")
         close_socket(client)
@@ -386,6 +415,25 @@ def lan_address() -> str:
         return "127.0.0.1"
     finally:
         probe.close()
+
+
+def service_address(default_host: str, default_port: int) -> tuple:
+    """The address of the running service, as it announces it.
+
+    The service writes the address it took to service.json, and it takes the next free
+    port when another program holds the first one. Following that file keeps the entry
+    working when the service moves.
+    """
+    path = os.path.expanduser("~/.config/acemusic/service.json")
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            state = json.load(handle)
+        port = int(state.get("port", 0))
+        if port:
+            return "127.0.0.1", port
+    except (OSError, ValueError, TypeError):
+        pass
+    return default_host, default_port
 
 
 def tls_context(cert_path: str, key_path: str):
