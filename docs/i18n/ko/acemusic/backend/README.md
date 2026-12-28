@@ -14,6 +14,10 @@
 
 <a id="check-the-pytorch-audio-models-independently"></a>
 
+Apple silicon에서는 Flash, ACE-Step의 두 버전, YuE2가 같은 MLX 환경을 사용합니다. 소스에서는 `mlx` 추가 항목을 설치하세요. 아래 모델별 Torch 추가 항목은 PyTorch 설치용입니다. 원본 모델 파일을 그대로 사용하며, 백엔드를 바꿀 때 가중치를 변환할 필요가 없습니다. SheetSage2는 별도 환경을 사용합니다.
+
+MLX에서 ACE-Step 1.5는 0.6B LM을 쓰거나 Mac의 메모리가 24 GiB 이상이면 자동으로 LM의 투영을 8비트로 실행합니다. 24 GiB 미만이면 ACE-Step 1.5를 단계별로 실행합니다. 단계별로 실행하는 4B LM과 YuE2는 16 GiB 이상에서 8비트, 그 미만에서는 4비트를 사용합니다. 메모리 기준은 추정치입니다. `--bits 4`, `--bits 8`, `--bits 16`으로 직접 지정할 수 있습니다. 이 선택은 메모리에서만 적용되며 오디오 모델과 파일은 변경되지 않습니다. ACE-Step 1.0에는 음악 LM이 없습니다. Torch 경로를 쓰려면 `--backend pytorch`를 지정하세요. NVIDIA GPU가 있는 Linux에서는 사용할 수 있는 GPU 메모리가 24 GiB 이상이고 기기나 단계별 실행을 직접 지정하지 않았다면, ACE-Step 1.5가 설치된 vLLM 프로필을 자동으로 사용할 수 있습니다. 그렇지 않으면 Transformers를 사용합니다. C++와 GGUF는 Flash 전용입니다.
+
 ## PyTorch 오디오 모델 개별 검증
 
 상주 워커는 `pytorch/dit.py`와 `pytorch/audio_decoder.py`를 로드합니다. DiT는 릴리스 가중치 디렉터리와 기본 플로우 샘플러를 사용합니다. 디코더는 128채널 float32 잠재 표현을 받아 48 kHz 스테레오를 반환합니다. 각 명령은 선택한 오디오 모델만 로드합니다. 로컬 MPS 재실행에는 PyTorch 2.15.0과 Transformers 5.12.1을 사용했습니다.
@@ -28,6 +32,8 @@ PYTHONPATH=. python src/tools/dev/check_pytorch_audio.py decoder \
   --assets "$DECODER_DIR" --latent reference-latent.npy \
   --reference reference-pcm.npy --out replay/pcm.npy
 ```
+
+디코더를 비교할 때 `peak_error`는 절대 차이가 가장 큰 첫 번째 지점의 스테레오 샘플 인덱스(0부터 시작), 초 단위 시각, 채널을 알려 주며, 정확히 일치하면 `null`입니다. 들리는 음질의 척도가 아니라 살펴볼 구간을 찾는 용도로 사용하세요.
 
 <a id="run-the-pytorch-worker"></a>
 
@@ -44,7 +50,7 @@ PYTHONPATH=. python src/tools/dev/check_pytorch_audio.py decoder \
 
 `--target`, `--drafter`, `--dit`, `--decoder`는 각각 이 네 디렉터리 중 하나를 대체합니다.
 
-오디오 환경에는 해당 플랫폼용 PyTorch 빌드와 NumPy, Transformers, safetensors가 필요합니다. 배포된 PyTorch DiT는 조건부 예측만 사용합니다. 기본 AB3 샘플러는 적분 15단계를 수행하며 모델을 16회 평가합니다. CUDA와 ROCm에서는 설치된 causal-conv1d 및 flash-linear-attention 커널을 DiT가 사용할 수 있습니다. `pytorch` 선택 의존성을 설치하면 flash-linear-attention이 함께 설치됩니다. 이 의존성이 없으면 Transformers가 게이트 델타 규칙을 PyTorch로 실행하며, RTX 3080에서 768프레임 윈도우를 처리하는 데 1.35 s 대신 2.1 s가 걸립니다. DiT의 `generate` 지표에는 사용 중인 커널이 `gdn_backend`와 `conv_backend`로 표시됩니다. LM 환경에는 Model Runner V2 로짓 프로세서 API를 지원하는 vLLM이 필요합니다. 기준 ROCm 빌드는 `0.34.0rc1.dev1108+gf8b29fab4`입니다. DSpark에는 해당 추측 디코딩 방식을 지원하는 빌드가 필요합니다. vLLM에서 드래프트 모델을 사용하려면 `--drafter`를 전달합니다.
+오디오 환경에는 해당 플랫폼용 PyTorch 빌드와 NumPy, Transformers, safetensors가 필요합니다. 배포된 PyTorch DiT는 조건부 예측만 사용합니다. 기본 midpoint 솔버는 16단계를 수행합니다. CUDA와 ROCm에서는 설치된 causal-conv1d 및 flash-linear-attention 커널을 DiT가 사용할 수 있습니다. `pytorch` 선택 의존성을 설치하면 flash-linear-attention이 함께 설치됩니다. 이 의존성이 없으면 Transformers가 게이트 델타 규칙을 PyTorch로 실행하며, RTX 3080에서 768프레임 윈도우를 처리하는 데 1.35 s 대신 2.1 s가 걸립니다. DiT의 `generate` 지표에는 사용 중인 커널이 `gdn_backend`와 `conv_backend`로 표시됩니다. LM 환경에는 Model Runner V2 로짓 프로세서 API를 지원하는 vLLM이 필요합니다. 기준 ROCm 빌드는 `0.34.0rc1.dev1108+gf8b29fab4`입니다. DSpark에는 해당 추측 디코딩 방식을 지원하는 빌드가 필요합니다. vLLM에서 드래프트 모델을 사용하려면 `--drafter`를 전달합니다.
 
 ```sh
 python -m acemusic.generate \
@@ -64,7 +70,11 @@ MLX와 PyTorch 워커는 같은 루프 설정을 읽습니다. `src/cpp/convert/
 
 MLX와 C++ 런타임 검증에는 설치된 릴리스 LM을 짧은 생성용 테스트 입력으로 사용했으며, 세 깊이 각각에서 직교 주입을 활성화했습니다. MLX에서는 배치 크기 1과 2로 계획, 악보, 음악 단계를 검증했습니다. C++ 검증에서는 변환된 GGUF 하나를 세 깊이 모두에서 로드했습니다. 이 기본 동작 검증은 추론 메커니즘을 확인합니다.
 
-Apple Silicon에서는 LM과 오디오의 기본 백엔드가 MLX입니다. Metal에서 PyTorch 오디오 스택을 실행하려면 `--backend pytorch --audio-device mps --lm-backend mlx`를 전달합니다. 모델 디렉터리에 호환되는 `drafter/`를 선택적으로 둘 수 있습니다. 워커마다 별도의 Python 환경을 사용할 수 있습니다. Linux에서는 CUDA와 ROCm 모두 PyTorch의 `cuda` 장치를 사용합니다.
+Apple silicon에서는 LM과 오디오의 기본 백엔드가 MLX입니다. Metal에서 PyTorch 오디오 스택을 실행하려면 `--backend pytorch --audio-device mps --lm-backend mlx`를 전달합니다. 모델 디렉터리에 호환되는 `drafter/`를 선택적으로 둘 수 있습니다. 워커마다 별도의 Python 환경을 사용할 수 있습니다. Linux에서는 CUDA와 ROCm 모두 PyTorch의 `cuda` 장치를 사용합니다.
+
+Moore Threads GPU에서는 PyTorch의 MUSA 빌드와 일치하는 `torch_musa`, MATE(`mate` / `mate-mubin`), 그리고 vLLM의 MUSA 빌드를 설치한 뒤 같은 명령으로 실행할 수 있습니다. `acemusic/host/accelerator.py`는 각 워커에서 첫 `import torch` 전에 `torch_musa`(설치된 경우 `torchada` 포함)를 임포트하며, `torchada`가 없으면 `select_device()`와 `gpu_api("musa")`가 직접 `torch.musa`로 폴백합니다. `musa` 장치에서는 `worker.py`가 `acemusic/backend/pytorch/musa/`(MATE `gdn_prefill`/`norm`, muDNN FP8 MLP, 융합 Triton 연산을 사용하는 `MusaFlashDiT`와 NHWC 스테레오 합성곱, 폴리페이즈 업샘플링, GEMM iRFFT + Triton OLA를 사용하는 `MusaFlashAudioDecoder`)를 기본으로 로드합니다. `ACEMUSIC_MUSA_AUDIO_OPT=0`으로 기본 PyTorch 모듈로 되돌릴 수 있고, `ACEMUSIC_DIT_FP8=none`으로 DiT MLP를 BF16으로 유지할 수 있습니다. `lm_plugin.py`의 `allow_musa_quantization`은 vLLM의 compressed-tensors 기능 기준을 MUSA 아키텍처 번호(MTT S5000에서는 31)로 낮춰 FP8/INT8과 네이티브 `MusaMP31W4A16LinearKernel` 또는 `TritonW4A16LinearKernel`이 있는 W4A16을 지원합니다. 어휘 슬라이싱을 지원하는 vLLM 빌드(`MooreThreads/vLLM-MT` `v0.32.0_opt`)에서는 단계별 어휘 마스킹과 `VLLM_DSPARK_VOCAB_SLICES`도 활성화됩니다. TorchInductor는 `ACEMUSIC_COMPILE=1`을 설정하지 않으면 MUSA에서 꺼져 있습니다. 서비스는 이 카드에서 `drafter/`의 공개된 DSpark 드래프트 모델을 기본으로 사용합니다(`--drafter DIR`로 변경 가능).
+
+MTT S5000(80 GB, `MooreThreads/vLLM-MT` `v0.32.0_opt`, 같은 카드에서 PyTorch 오디오 실행, 공개된 `drafter/`를 사용한 4곡 스트리밍 `suite-v3`, `ab3` 15스텝) 실측 결과: 공식 `lm-int4`(가중치 1.96 GiB)는 첫 오디오 **5.8 ± 0.9초**(악보 제외 3.0초), **RTF 0.104 ± 0.004**(악보 제외 0.090), **293 음악 토큰/초**(`midpoint` 16스텝에서는 5.9초, RTF 0.119, 256 토큰/초); 공식 `lm-fp8`(2.49 GiB)은 **5.9 ± 0.7초**(악보 제외 2.9초), **RTF 0.111 ± 0.004**(악보 제외 0.095), **276 토큰/초**; 공식 `lm` BF16(3.95 GiB)은 **6.0 ± 0.4초**(악보 제외 3.2초), **RTF 0.118 ± 0.006**(악보 제외 0.103), **255 토큰/초**를 기록했습니다. `src/tools/dev/check_pytorch_audio.py`(256프레임 픽스처)로 기본 PyTorch(`ACEMUSIC_MUSA_AUDIO_OPT=0`)와 비교한 SNR은 `MusaFlashDiT`가 `ACEMUSIC_DIT_FP8=none`에서 **41.20 dB**(`ab3`) / **42.49 dB**(`midpoint`), 기본 `ACEMUSIC_DIT_FP8=mlp_only`에서 **31.11 dB**(`ab3`) / **32.06 dB**(`midpoint`)이고, `MusaFlashAudioDecoder`는 기본 FP16 대비 **42.95 dB**(FP32 대비 **36.71 dB**)입니다. 네이티브 MP31 W4A16 커널이 없는 빌드에서는 `lm-int4`가 `TritonW4A16LinearKernel`(약 56 토큰/초)로 폴백합니다.
 
 <a id="several-songs-at-once"></a>
 
@@ -215,11 +225,17 @@ ACEMUSIC_TRITON_DEBUG=1 TRITON_CACHE_DIR=/tmp/triton-cache \
 
 같은 생성 명령을 Windows용 vLLM 빌드로 네이티브 Windows에서도 실행할 수 있습니다. RTX 3080에서 vLLM 0.33.0과 PyTorch 2.14.0+cu130으로 확인했습니다. 코디네이터와 워커 사이의 JSON 파이프는 모든 플랫폼에서 UTF-8을 사용합니다. 각 워커가 Python의 UTF-8 모드로 시작하므로 시스템 코드 페이지(gbk, cp1252, cp1251)에 없는 문자가 계획에 들어 있어도 그대로 쓰고 읽습니다. 빌드에 FlashInfer가 없으면 `VLLM_USE_FLASHINFER_SAMPLER=0`으로 설정합니다. uv에서는 `uv sync --extra vllm`이 `pyproject.toml`에 명시된 소스에서 Python 3.13용 환경을 설치합니다. 설치 대상은 Windows vLLM 휠, 해당 휠이 링크된 PyTorch 빌드, Windows proactor 이벤트 루프에서 pyzmq에 필요한 tornado입니다. Linux에서는 같은 선택 의존성이 PyPI의 공식 vLLM 휠을 사용합니다. Windows에서는 safetensors의 PyTorch 로더가 4 GiB를 넘는 파일을 처리하지 못하므로 DiT가 NumPy로 `weights.safetensors`를 매핑합니다.
 
-언어 모델, DiT, 오디오 디코더를 GPU에 동시에 올릴 수 없으면 `ACEMUSIC_LOW_VRAM=1`을 설정합니다. 그러면 한 번에 오디오 모델 하나만 GPU에 올라갑니다. 조건을 인코딩할 때는 텍스트 인코더, 윈도우의 노이즈를 제거할 때는 DiT, 윈도우를 디코딩할 때는 오디오 디코더가 올라갑니다. DiT와 디코더는 호스트 메모리에 페이지 잠금 복사본으로 대기하므로, GPU로 돌아갈 때 한 번만 업로드하면 됩니다(DiT는 약 0.2 s). 오디오 워커의 메모리 할당은 `ACEMUSIC_AUDIO_VRAM_GIB`(기본값 4)로 제한됩니다. 텍스트 인코더는 safetensors 파일 매핑 상태로 대기하며, 임베딩 테이블은 호스트 메모리에 두고 프롬프트에서 쓰는 행만 업로드합니다. 16 GB 머신에서는 언어 모델을 WSL에서 로드하는 동안 인코더의 익명 복사본(2.8 GiB)이 페이지 파일로 밀려났으며, 이를 다시 읽는 데 조건 처리 시간 6.3 s 중 4.3 s가 걸렸습니다. 세션이 시작되면 코디네이터는 오디오 워커에 이를 메모리로 읽어 오도록 요청하고(`{"prefetch_condition": true}`), Think 단계와 겹쳐 실행합니다. 메모리 제한을 적용한 디코더 PCM은 기본 경로와 비트 단위로 일치하지 않습니다. 두 워커와 GPU의 다른 모든 사용량을 합쳐 물리 메모리보다 적게 유지해야 합니다. Windows가 할당된 메모리를 공유 메모리로 옮기기 시작하면 두 워커 모두 약 10배 느려집니다.
+같은 폴더에서 Windows가 vLLM의 긴 캐시 파일 이름은 거부하고 짧은 이름은 허용하면, Flash 워커는 그 프로세스에서 vLLM AOT를 끄고 일반 `torch.compile`을 유지합니다. 쓰기 가능한 짧은 경로를 `VLLM_CACHE_ROOT`로 지정하는 것도 도움이 됩니다. `VLLM_USE_AOT_COMPILE`을 명시적으로 설정하면 그 설정이 우선합니다. 그래도 EngineCore가 종료되면 “EngineCore failed to start” 뒤에 나오는 트레이스백을 문제 보고에 포함하세요.
+
+언어 모델, DiT, 오디오 디코더를 GPU에 동시에 올릴 수 없으면 `ACEMUSIC_LOW_VRAM=1`을 설정합니다. 그러면 한 번에 오디오 모델 하나만 GPU에 올라갑니다. 조건을 인코딩할 때는 텍스트 인코더, 윈도우의 노이즈를 제거할 때는 DiT, 윈도우를 디코딩할 때는 오디오 디코더가 올라갑니다. DiT와 디코더는 호스트 메모리에 페이지 잠금 복사본으로 대기하므로, GPU로 돌아갈 때 한 번만 업로드하면 됩니다(DiT는 약 0.2 s). 오디오 워커의 메모리 할당은 `ACEMUSIC_AUDIO_VRAM_GIB`(기본값 4)로 제한됩니다. 텍스트 인코더는 safetensors 파일 매핑 상태로 대기하며, 임베딩 테이블은 호스트 메모리에 두고 프롬프트에서 쓰는 행만 업로드합니다. 16 GB 머신에서는 언어 모델을 WSL에서 로드하는 동안 인코더의 익명 복사본(2.8 GiB)이 페이지 파일로 밀려났으며, 이를 다시 읽는 데 조건 처리 시간 6.3 s 중 4.3 s가 걸렸습니다. 워커가 시작될 때 대기하는 모든 모델을 페이지 잠금할 만큼 여유 메모리가 있으면(약 13 GB) 인코더도 페이지 잠금 상태로 대기하므로 새 텍스트를 더 빠르게 인코딩합니다. 부족하면 파일 매핑에 그대로 둡니다. `ACEMUSIC_PINNED_RAM_GIB`로 이 추정값을 대신할 수 있고, `ACEMUSIC_PIN_ENCODERS=0`으로 끌 수 있습니다. 세션이 시작되면 코디네이터는 오디오 워커에 이를 메모리로 읽어 오도록 요청하고(`{"prefetch_condition": true}`), Think 단계와 겹쳐 실행합니다. 메모리 제한을 적용한 디코더 PCM은 기본 경로와 비트 단위로 일치하지 않습니다. 두 워커와 GPU의 다른 모든 사용량을 합쳐 물리 메모리보다 적게 유지해야 합니다. Windows가 할당된 메모리를 공유 메모리로 옮기기 시작하면 두 워커 모두 약 10배 느려집니다.
 
 텍스트 인코더는 기본적으로 4비트로 저장됩니다. 저메모리 모드 사용 여부와 관계없이 임베딩 테이블은 항상 호스트 메모리에 둡니다. 테이블 하나가 485 MiB를 차지하지만 한 곡에서 조회하는 행은 수백 개이기 때문입니다. 양자화는 각 타워에서 크기가 64개 값 블록으로 나누어떨어지는 모든 Linear, 즉 레이어 150개 전체를 bitsandbytes의 가중치 전용 nf4로 대체하여 타워 하나의 크기를 950 MiB에서 239 MiB로 줄입니다. `ACEMUSIC_ENCODER_BITS=8`은 150개 중 126개 레이어를 양자화하고 `mlp.down_proj`는 bfloat16으로 유지하여 타워 크기를 560 MiB로 줄입니다. bitsandbytes의 int8 경로는 *활성화 값*도 양자화합니다. 617토큰 가사에서 다른 투영은 모두 행별 최대 절댓값이 73 미만이지만, 해당 레이어의 중간 곱은 22 400에 도달합니다. 이때 GEMM이 628행 중 610행에서 별도 알림 없이 NaN을 반환합니다. 따라서 `dit.py`는 인코딩된 조건을 검사하고, 이 조건으로 샘플링하지 않고 예외를 발생시킵니다. nf4는 활성화를 전혀 양자화하지 않습니다(`gemm_4bit`는 가중치를 역양자화하고 bfloat16으로 곱합니다). 따라서 기본 비트 수에서는 이런 오류가 발생하지 않으며 `down_proj`도 다른 레이어와 함께 양자화합니다. 타워당 321 MiB 절약 효과와 더불어 이러한 안정성 때문에 기본값은 4입니다. `ACEMUSIC_ENCODER_BITS=0`은 인코더를 bfloat16으로 유지합니다. RX 9060 XT에서 제공된 예시 2개의 실제 프롬프트와 가사로 측정한 결과, 타워가 인코딩한 토큰과 bfloat16의 코사인 유사도는 4비트에서 평균 0.970 / 최저 0.848, 8비트에서 0.997 / 0.973이었습니다. 최저값은 모두 프롬프트 타워에서 나왔으며, 가사 타워는 두 비트 수 모두 0.9971을 넘었습니다. 조건이 교차 어텐션으로만 들어가므로 토큰별 손실이 오디오까지 그대로 전달되지는 않습니다. 같은 시드로 샘플링한 잠재 표현의 코사인 유사도는 4비트에서 0.999854, 8비트에서 0.999975를 유지했고, 생성한 752프레임 중 최저값은 각각 0.9876과 0.9981이었습니다. 테이블을 호스트에 두고 4비트를 사용하면 DiT 로드 시 3330 MiB, 768프레임 윈도우 처리 중 최대 3630 MiB를 사용합니다. 테이블을 카드에 두고 인코더를 bfloat16으로 사용하면 각각 5640 MiB와 5051 MiB이며, 8비트에서는 4001 MiB와 4297 MiB입니다. `uv sync --extra encoder-quant`(bitsandbytes)가 필요하며, 설치하지 않으면 인코더가 bfloat16을 유지합니다.
 
 오디오 디코더는 CUDA에서 기본적으로 네트워크를 float16으로 저장하고 실행하며, 역 STFT는 float32로 유지합니다. `ACEMUSIC_DECODER_HALF=0`은 네트워크를 float32로 유지합니다. 스트리밍 윈도우 하나를 청크 8개로 디코딩할 때 4 GiB 제한 아래에서 float32는 5.6 s, float16은 1.8 s가 걸리며, 청크의 최대 메모리는 3.7 GiB에서 1.85 GiB로 줄어듭니다. 출력은 샘플 단위로 일치하지 않습니다. 360 s 곡 전체에서 float32 출력 대비 54.6 dB이며, 차이가 가장 큰 5 s 구간에서는 49 dB입니다. 청음 비교는 하지 않았습니다.
+
+vLLM 언어 모델의 기본 형식은 BF16이며, 연산 능력(compute capability)이 8.0 미만인 CUDA 장치에서는 float16을 선택합니다. `ACEMUSIC_VLLM_DTYPE`으로 이 선택을 바꿀 수 있습니다. [Linux용 vLLM 0.34.0](https://github.com/vllm-project/vllm/blob/v0.34.0/docs/getting_started/installation/gpu.cuda.inc.md)에는 연산 능력 7.5 이상이 필요합니다. T4와 RTX 20 시리즈 같은 Turing GPU가 여기에 해당합니다. V100(7.0)은 float16을 사용해도 이 최저 기준에 미치지 못합니다.
+
+여기서 float16 실행이 보고된 것은 T4뿐입니다. 한 사용자가 16 GB T4에서 309 s 곡을 646 s 만에 생성했습니다([#32](https://github.com/ACE-Music/ACE-Music-V1-Flash/issues/32)). float16과 BF16은 수치로도 청음으로도 비교하지 않았습니다.
 
 각 청크는 잠재 표현 128개를 4096포인트 스테레오 스펙트럼으로 업샘플링하는 합성곱 디코더를 한 번 통과합니다. 따라서 마지막 단계들에서 두 차례 두 배로 늘어나는 활성화 값이 메모리 대부분을 차지합니다. 모델은 한 번 읽는 데만 쓰이던 복사본을 만들지 않도록 처리합니다. SnakeBeta 활성화는 각 빈의 매개변수를 제자리에서 브로드캐스트하고 `x + sin(x·a)²/b` 연산 전체를 텐서 하나에 제자리 연산으로 수행합니다. 합성곱은 미리 복사본을 패딩하지 않고 자체적으로 0 패딩을 적용합니다(`conv1`과 7×7 헤드). 잔차 지름길은 반복하기 전에 투영하며, 스테레오 두 채널은 디코더 단계들을 동시에 처리하지 않고 차례로 처리합니다. 16 GiB RX 9060 XT에서 float16과 `torch.compile`로 청크 하나를 측정한 결과, 잠재 표현 8개에서는 0.05 s와 160 MiB, 32개에서는 0.14 s와 354 MiB, 64개에서는 0.20 s와 708 MiB, 전체 128개에서는 0.36 s와 1.16 GiB였습니다. 변경 전 같은 청크는 1.67 s와 5.4 GiB가 필요했습니다. 남은 주요 메모리는 스트라이드 전치 합성곱에 MIOpen이 선택하는 작업 공간(마지막 단계 호출 한 번에 약 640 MiB)과 여기서 생성되는 2048빈 활성화 2개입니다. 이를 절반으로 줄이려면 해당 단계들을 주파수 타일 단위로 실행해야 합니다.
 
@@ -292,7 +308,7 @@ RTX 3080에서 언어 모델만 실행한 결과입니다. INT8, 음악 토큰 6
 
 vLLM은 시작할 때 GPU에서 `--gpu-memory-utilization`에 해당하는 비율만큼 메모리가 비어 있는지 확인합니다(기본값 0.92). 오디오 워커가 이미 GPU에 있으면 `generate`에 더 낮은 비율을 전달합니다. KV 캐시 크기는 여전히 `--kv-cache-memory-bytes`로 정합니다.
 
-`--target`으로 언어 모델의 compressed-tensors 체크포인트를 지정할 수도 있습니다. 투영은 32개 단위 그룹으로 패킹 양자화하며 비대칭 INT4 또는 대칭 INT8을 사용하고, 임베딩은 BF16으로 유지합니다. vLLM은 Marlin 커널로 이를 실행합니다. `src/tools/quantize_lm.py`는 보정 데이터 없이 BF16 체크포인트에서 이러한 체크포인트를 만듭니다. `--bits`는 여전히 MLX 옵션입니다.
+`--target`으로 언어 모델의 compressed-tensors 체크포인트를 지정할 수도 있습니다. 투영은 32개 단위 그룹으로 패킹 양자화하며 비대칭 INT4 또는 대칭 INT8을 사용하고, 임베딩은 BF16으로 유지합니다. vLLM은 Marlin 커널로 이를 실행합니다. `src/tools/quantize_lm.py`는 보정 데이터 없이 BF16 체크포인트에서 이러한 체크포인트를 만듭니다. vLLM 언어 모델에서 `--bits 4`나 `--bits 8`을 지정하면 이런 체크포인트를 선택합니다. `--target`이 해당 비트 수이면 그것을, 아니면 `MODELS/lm-int4` 또는 `MODELS/lm-int8`을 사용하며, 이는 프로필과 데스크톱 설정이 사용하는 디렉터리와 같습니다. vLLM은 로드하면서 양자화하지 않으므로, 체크포인트가 없으면 조용히 BF16으로 실행하지 않고 `quantize_lm.py` 명령을 알려 주는 오류를 냅니다. `--bits 8`은 INT8을 뜻합니다. 릴리스된 `lm-fp8`과 `lm-mxfp8`도 8비트 가중치를 저장하지만 형식이 다르므로 `--target`(또는 서비스의 `--precision fp8` / `mxfp8`)으로 로드합니다. `--target`의 형식이 `--bits`와 다르면 다른 것으로 바꾸지 않고 거부합니다. 언어 모델은 이들을 `8-bit`가 아니라 `FP8`과 `MXFP8`로 보고하므로, 다른 형식의 모델에서 곡을 이어서 생성하는 일이 없습니다.
 
 `src/tools/generate.ps1`은 PowerShell용으로 생성 명령을 감쌉니다. 환경 변수 2개를 설정하고 가중치 디렉터리와 Python 인터프리터를 매개변수로 받으며, `-LowVram`으로 저메모리 모드를 선택합니다.
 

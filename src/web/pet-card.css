@@ -1,0 +1,25 @@
+/* What is known about a pet: a card to collect. It is the same in the small window and in the
+   settings, on any background, and takes its colours from the egg. */
+.pet-card { position:relative; width:276px; box-sizing:border-box; padding:14px; border-radius:22px; color:#24202c; background:#fffdf8; box-shadow:0 0 0 1px rgb(0 0 0 / .08),0 6px 18px rgb(0 0 0 / .35); font-size:12.5px; line-height:1.35; text-align:start }
+.pet-card header { display:flex; align-items:baseline; gap:8px; margin:0 2px 10px }
+.pet-card strong { font-size:19px; font-weight:750; letter-spacing:-.01em }
+.pet-card b { padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700; color:#5a3d00; background:linear-gradient(100deg,#ffe08a,#ffc6e4 50%,#b5e6ff) }
+.pet-card header span { margin-inline-start:auto; font:600 11.5px/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace; color:#7b7484 }
+.pet-card .portrait { position:relative; height:212px; border-radius:15px; overflow:hidden; background:#fff }
+.pet-card .portrait::before { content:""; position:absolute; inset:0; background:radial-gradient(circle at 50% 118%,var(--spots),transparent 62%),linear-gradient(var(--shell),var(--shell)); opacity:.3 }
+.pet-card .portrait svg { position:absolute; left:50%; top:9px; width:176px; height:196px; margin-left:-88px; overflow:visible }
+.pet-card dl { display:grid; grid-template-columns:1fr 1fr; gap:9px 12px; margin:13px 2px 0 }
+.pet-card dl div { min-width:0 }
+.pet-card dt { font-size:11px; color:#7b7484 }
+.pet-card dd { margin:0; font-weight:650; overflow-wrap:anywhere }
+.pet-card small { margin-inline-start:5px; font-size:11px; font-weight:500; color:#7b7484; font-variant-numeric:tabular-nums }
+.pet-card footer { margin:12px 2px 0; padding-top:10px; border-top:1px solid rgb(0 0 0 / .09); text-align:center; font-weight:700 }
+.pet-card.shiny { background:linear-gradient(#fffdf8,#fffdf8) padding-box,linear-gradient(120deg,#ffd76a,#ff9ecb,#9fdcff,#c9b2ff,#ffd76a) border-box; border:3px solid transparent; padding:11px }
+.pet-card.shiny .portrait::after { content:""; position:absolute; inset:0; background:linear-gradient(110deg,transparent 35%,rgb(255 255 255 / .55) 48%,transparent 60%); background-size:260% 100%; animation:card-shine 4.5s ease-in-out infinite; pointer-events:none }
+/* While the egg is whole nobody knows what is in it. */
+.hatching .pet-card :is(strong,b,header span,dl,footer) { animation:card-told .5s ease-out 3s backwards }
+.hatching .pet-card.shiny .portrait::after { animation-delay:3.2s; opacity:0; animation-fill-mode:none }
+.hatching .pet-card.shiny { animation:card-plain 3s linear }
+@keyframes card-plain { 0%,100% { background:#fffdf8 } }
+@keyframes card-told { from { opacity:0; transform:translateY(5px) } }
+@keyframes card-shine { 0%,40% { background-position:150% 0 } 85%,100% { background-position:-60% 0 } }

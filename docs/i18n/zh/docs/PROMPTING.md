@@ -1,8 +1,14 @@
+<a id="prompting-ace-music-v1-flash"></a>
+
 # ACE Music V1 Flash 提示词写法
+
+[English](../../../PROMPTING.md) · 简体中文 · [日本語](../../ja/docs/PROMPTING.md) · [한국어](../../ko/docs/PROMPTING.md)
 
 一首歌由两段文字生成：一段**描述**（caption），说明歌应该听起来怎样；一段可选的**歌词**，带段落标签。本文说明模型读到的是什么、每部分怎么写，以及文字不够用时哪些参数可以直接指定。
 
 200 个内置示例（`acemusic examples`，`acemusic/data/examples.json`）是最好的参考：覆盖 30 种语言和 40 首纯音乐，也是[结果](RESULTS.md)中 ACE Music SongBench 使用的提示词。从一个接近你想要的示例开始改，最省事。
+
+<a id="what-the-model-reads"></a>
 
 ## 模型读到什么
 
@@ -22,6 +28,8 @@
 
 - 描述必填。描述和歌词合计最多 **4096 个字符**。
 - 歌词为空，或只有 `[Intro]`、`[Guitar Solo]` 这样的标签时，会被当作 `[Instrumental]`：这首歌没有唱词。
+
+<a id="the-description"></a>
 
 ## 描述
 
@@ -49,7 +57,7 @@ brass orchestra, saxophone solo, electric guitar solo, staccato strings
 3. **乐器。** 写出撑起这首歌的乐器（“fingerpicked acoustic guitar, upright bass, brushed drums”）。少见的乐器直接写名字也可以（“oud, guzheng, pan flute”）。
 4. **情绪和能量。** “warm”“melancholic”“confident and forward-moving”，以及它怎么变化（“builds to a powerful final chorus”）。
 5. **制作。** “lo-fi”“clean modern drums”“wide, spacious mix”“vinyl crackle”。
-6. **速度。** “96 BPM”或“slow ballad tempo”。描述里的文字只是提示；要固定速度，用[用参数代替文字](#用参数代替文字)里的参数。
+6. **速度。** “96 BPM”或“slow ballad tempo”。描述里的文字只是提示；要固定速度，用[用参数代替文字](#settings-that-override-the-text)里的参数。
 
 示例中描述的长度约 30 到 600 个字符，中位数约 350。一两句具体的细节通常就够了。描述写得长，在 4096 字符的限制内留给歌词的空间就少。
 
@@ -58,6 +66,8 @@ brass orchestra, saxophone solo, electric guitar solo, staccato strings
 - 描述声音本身，而不是写一个参考歌手的名字。训练用的描述写的是听到的东西，所以关于声音的具体词语才是模型学会去遵循的。
 - 避免自相矛盾，比如“slow, high-energy dance track”。计划会选其中一边，但不一定是你想要的那一边。
 - 描述可以用任何语言，但示例和训练用的描述大多是英文。描述用英文、歌词用歌曲本身的语言，是最稳妥的组合。
+
+<a id="lyrics"></a>
 
 ## 歌词
 
@@ -82,6 +92,8 @@ Hey hey hey hey
 [Outro - Piano Fades Out]
 ```
 
+<a id="section-tags"></a>
+
 ### 段落标签
 
 示例里最常用的标签有 `[Intro]`、`[Verse 1]`、`[Verse 2]`、`[Pre-Chorus]`、`[Chorus]`、`[Post-Chorus]`、`[Bridge]`、`[Breakdown]`、`[Instrumental Break]`、`[Guitar Solo]`、`[Interlude]`、`[Final Chorus]` 和 `[Outro]`。
@@ -103,6 +115,8 @@ Hey hey hey hey
 [Outro - Beat Drops Out, Synth Tail]
 ```
 
+<a id="lines"></a>
+
 ### 歌词行
 
 - 唱词按要唱的样子写：一行一个乐句，用歌曲本身的语言。模型从歌词判断语言并写进计划；可以唱约 30 种语言。
@@ -111,9 +125,13 @@ Hey hey hey hey
 - 让歌词好唱：同一段里各行长度相近，不要写特别长的行。太长的行会唱得很赶。
 - 不要写不属于标签的舞台说明，也不要写不该唱出来的字符，比如编号或表情符号。
 
+<a id="length"></a>
+
 ### 长度
 
 不指定时长时，歌词的多少和段落的数量决定歌的长度：计划会选一个容得下所写内容的时长，最短 30 秒。用 `--duration` 指定时长时，歌词写到大致容得下的量就好：一首 3 分钟的流行歌通常有两段主歌、一段预副歌、两到三次副歌和一段桥段。歌词超出时长时可能唱得很赶，或者唱不完；歌词太短会留下很长的器乐段。
+
+<a id="settings-that-override-the-text"></a>
 
 ## 用参数代替文字
 
@@ -124,7 +142,7 @@ Hey hey hey hey
 | 时长 | `--duration 180`（秒，最多 600） | `duration`、`max_duration` |
 | 速度 | | `bpm` |
 | 调性 | | `keyscale`，写成 `"B♭ major"` 或 `"F# minor"` |
-| 拍号 | | `timesignature`，每小节拍数（`3`、`4`、`6`） |
+| 拍号 | | `timesignature`：`3/4`、`6/8`，或只写每小节拍数（`3`、`4`、`6`） |
 | 先写乐谱 | `--abc` | `abc: true` |
 | 按乐谱生成 | `--score song.abc` | `score` |
 | 种子 | `--seed 42` | `seed` |
@@ -137,10 +155,14 @@ Hey hey hey hey
 - **种子。** 同一个提示词，每个种子是一首不同的歌。提示词差不多对的时候，先多换几个种子，再考虑改写。只有在权重、后端、精度和并发都相同时，同一个种子才能复现同一首歌。
 - **采样参数**（HTTP API 和网页中的 `sampling`）按阶段设置：计划、乐谱和音乐。默认值是评测时用的设置，只在做实验时才改。音乐阶段的 temperature 调低，歌更稳妥也更重复；调高，变化更多，错误也更多。
 
+<a id="covers-and-retakes"></a>
+
 ## 翻唱与重写
 
 - **翻唱**（`--cover song.mp3`）：通过原曲的乐谱保留旋律与和弦，其余一切来自你的描述。只需描述新的风格、人声和乐器；翻唱沿用原曲的长度，不提供歌词时也沿用原曲的歌词。见[翻唱](COVER.md)。
 - **重写**（`acemusic retake ID --at 30`）：保留歌曲到这个时间点为止的部分，用新的种子把后面重新写一遍。开头不错、后面跑偏时用它。
+
+<a id="checklist"></a>
 
 ## 检查清单
 

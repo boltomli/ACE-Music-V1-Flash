@@ -2,10 +2,10 @@
 #
 #   irm https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.ps1 | iex
 #
-# Run that way this does what the desktop client does on first start: it downloads
+# On a first install from a release the script downloads
 # acemusic.exe from the latest release, checks it against the published checksum, prepares
 # the Python environment (acemusic setup) and downloads the model files this computer's
-# GPU needs (acemusic download).
+# GPU needs (acemusic download). Later installs only replace the CLI.
 #
 #   powershell -ExecutionPolicy Bypass -File install.ps1                 (in a source checkout: build it)
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Archive acemusic-windows-amd64.zip
@@ -75,9 +75,8 @@ function Install-AceMusic {
     $staging = Join-Path ([IO.Path]::GetTempPath()) ("acemusic-" + [IO.Path]::GetRandomFileName())
     # The script's own folder; empty when the script was piped into iex.
     $manifest = if ($PSScriptRoot) { Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) "src\crates\acemusic\Cargo.toml" } else { "" }
-    # Only an install from the release goes on to the environment and the models.
+    # Only a first install from a release prepares an environment and fetches models.
     $complete = $false
-    # Whether an earlier program was replaced: only then can a service still be running it.
     $replaced = $false
 
     try {
@@ -133,6 +132,8 @@ function Install-AceMusic {
         # renamed. The installed program therefore becomes the previous one by a rename, and a
         # service that is still running keeps its own file until it is restarted.
         if (Test-Path -LiteralPath $destination -PathType Leaf) {
+            $replaced = $true
+            $complete = $false
             if (Test-Path -LiteralPath $previous -PathType Leaf) {
                 try {
                     Remove-Item -LiteralPath $previous -Force
@@ -142,7 +143,6 @@ function Install-AceMusic {
                 }
             }
             Move-Item -LiteralPath $destination -Destination $previous
-            $replaced = $true
         }
         Move-Item -LiteralPath $temporary -Destination $destination
     } finally {
@@ -174,9 +174,9 @@ function Install-AceMusic {
         Write-Host "  $program run `"Warm jazz piano`" -o piano.flac"
     } else {
         if ($replaced) {
-            Write-Host "A service that is already running keeps the program it was started with: acemusic service stop, then start it again."
-        }
-        if (-not $Rollback) {
+            Write-Host "Existing settings and models were left unchanged."
+            Write-Host "If a service is running, let any songs finish before restarting it."
+        } elseif (-not $Rollback) {
             Write-Host "Next: acemusic setup (Python environment), then acemusic download (models)."
             Write-Host "For a developer-managed environment, set ACEMUSIC_PYTHON to its interpreter."
         }

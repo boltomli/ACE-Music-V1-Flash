@@ -1,6 +1,11 @@
 // The source-file help must also work before the local HTTP server is running.
 (() => {
   const copy = {
+    de: [
+      "Du hast die Quelldatei geöffnet. Starte den lokalen Dienst, um die Bibliothek zu öffnen, Benchmarks auszuführen und vollständige Berichte zu lesen.",
+      "Lokalen Leistungsbericht öffnen",
+      "Falls du einen anderen Port verwendest, öffne die im Terminal angezeigte Adresse."
+    ],
     zh: [
       "你打开了工作台的源文件。启动本机服务后，可以查看曲库、开始测速和阅读完整报告。",
       "打开本机工作台的性能评测",

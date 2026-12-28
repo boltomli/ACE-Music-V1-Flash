@@ -242,6 +242,20 @@ class Bottleneck1D(nn.Module):
         return x + shortcut
 
 
+def _tiled_output_conv(conv: nn.Conv2d, z: torch.Tensor, tile_rows: int = 32) -> torch.Tensor:
+    """Limit the 7x7 head's convolution workspace without changing its zero padding."""
+    rows = z.shape[2]
+    tiles = []
+    for start in range(0, rows, tile_rows):
+        end = min(start + tile_rows, rows)
+        # Three real rows on either side keep interior seams out of the retained
+        # output. Only the true edges of the song see the convolution's padding.
+        left, right = max(0, start - 3), min(rows, end + 3)
+        result = conv(z[:, :, left:right, :].contiguous())
+        tiles.append(result[:, :, start - left : end - left, :])
+    return torch.cat(tiles, dim=2)
+
+
 class SpecDecoder(nn.Module):
     """Predict the left and right complex spectra from the shared audio latent."""
 
@@ -297,4 +311,8 @@ class SpecDecoder(nn.Module):
             z = block(z)
         # The 7x7 head pads with zeros itself, which keeps the time and frequency sizes
         # and avoids copying the activation at full resolution first.
+        # On ROCm a full-resolution 7x7 convolution can request several GiB of
+        # temporary storage (#56). Leave other backends on their original path.
+        if torch.version.hip is not None and z.is_cuda and z.shape[2] > 32:
+            return _tiled_output_conv(self.output_conv, z)
         return self.output_conv(z)

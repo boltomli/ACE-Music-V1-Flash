@@ -178,7 +178,9 @@ def load_looped_model(checkpoint, *, device, dtype):
     prefix = "model.language_model."
     canonical = {physical: layout.index(physical) for physical in layout}
     state, dropped = {}, []
-    for name, value in weights.items():
+    from ...lora import flash_weights
+
+    for name, value in flash_weights(weights.items()):
         if name.startswith("model.visual."):
             # A checkpoint saved from the multimodal wrapper: this runtime runs the text tower.
             continue
@@ -361,6 +363,7 @@ class AceMusicFlashTransformersLM(LMStages):
 
         As on MLX and C++: the plan may write any token but a music token (it ends with
         ``</think>``, a control token above the text limit), the ABC stage only text.
+        "endless" is the music stage without its end tokens.
         """
         if stage not in self.masks:
             allowed = torch.ones(self.config.vocab_size, dtype=torch.bool)
@@ -368,11 +371,12 @@ class AceMusicFlashTransformersLM(LMStages):
                 allowed[self.first : self.last + 1] = False
             elif stage == "abc":
                 allowed[self.text_limit :] = False
-            elif stage == "music":
+            elif stage in ("music", "endless"):
                 allowed[:] = False
                 allowed[self.first : self.last + 1] = True
-                for token in self.stops:
-                    allowed[token] = True
+                if stage == "music":
+                    for token in self.stops:
+                        allowed[token] = True
             self.masks[stage] = (~allowed).to(self.device)
         return self.masks[stage]
 
@@ -397,6 +401,7 @@ class AceMusicFlashTransformersLM(LMStages):
         recipe = self.sampling[stage]
         # The penalty window covers the stage's own tokens, including those of a resumed stage.
         history = list(state["ids"])
+        vocabulary = "endless" if stage == "music" and state.get("no_end") else stage
         generator = torch.Generator(device=self.device).manual_seed(int(seed))
         cache = DynamicCache(config=self.config)
         tokens = torch.tensor([prefix], dtype=torch.long, device=self.device)
@@ -419,7 +424,7 @@ class AceMusicFlashTransformersLM(LMStages):
             for index in range(remaining):
                 if cancel.exists():
                     raise Paused
-                token = self.pick(logits, stage, recipe, history, generator)
+                token = self.pick(logits, vocabulary, recipe, history, generator)
                 history.append(token)
                 state["ids"].append(token)
                 if stage == "music":

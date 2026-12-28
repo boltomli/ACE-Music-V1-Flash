@@ -1,0 +1,107 @@
+---
+// The front page. Its words about the app, its pictures and its figures are the guides' own:
+// prepare.py collects them in src/data/home.json.
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+
+const all = JSON.parse(readFileSync(join(process.cwd(), "src/data/home.json"), "utf8"));
+const locale = Astro.locals.starlightRoute.locale ?? "en";
+const {text, shown, files, facts, figures, columns, commands, links, base, version} = all[locale];
+const say = (words: string, values: Record<string, string>) => words.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+const systems = Object.keys(files);
+const film = `${base}/film`;
+const looks = ["city", "record", "piano", "kaleido", "aurora"];
+---
+
+<div class="front not-content">
+  <section class="opening">
+    <video class="film" autoplay muted loop playsinline preload="auto" poster={`${film}/flash.jpg`} aria-hidden="true">
+      <source src={`${film}/flash.mp4`} type="video/mp4" />
+    </video>
+    <div class="opening-words">
+      <h1 id="_top" data-page-title>{text.title}</h1>
+      <p>{text.lead}</p>
+      <div class="download" data-files={JSON.stringify(files)}>
+        {systems.map((system, i) => <a class="get" href={files[system]} data-system={system} data-main={i === 0 ? "" : undefined}>
+          <span class="long">{say(text.download, {system})}</span><span class="brief">{system}</span>
+        </a>)}
+      </div>
+      <a class="online" href="https://acemusic.ai/" target="_blank" rel="noopener"><b>{text.online}</b><span>{say(text.online_text, {place: "acemusic.ai"})}</span></a>
+      <p class="after"><a href={links.first}>{text.guide}</a><a href={links.changelog}>{say(text.version, {version})}</a></p>
+    </div>
+  </section>
+
+  <section class="can">
+    <h2>{text.do}</h2>
+    <ul class="tracks">
+      {shown.map((item: any, i: number) => <li data-on={i === 0 ? "" : undefined}>
+        <a class="track" href={item.href}>
+          <img src={item.image} alt="" loading="lazy" width="56" height="56" />
+          <span>{item.title}</span>
+        </a>
+        <div class="now">
+          <a href={item.href} tabindex="-1" aria-hidden="true"><img src={item.image} alt="" loading="lazy" /></a>
+          <p>{item.about}</p>
+        </div>
+      </li>)}
+    </ul>
+  </section>
+
+  <section class="looks">
+    <div class="strip">{looks.map((look) => <img src={`${film}/${look}.jpg`} alt="" loading="lazy" width="720" height="406" />)}</div>
+    <div class="looks-words">
+      <h2>{text.watch}</h2>
+      <p>{text.watch_text}</p>
+      <a class="more" href={links.videos}>{text.watch_link}</a>
+    </div>
+  </section>
+
+  <section class="measured">
+    <h2>{text.measured}</h2>
+    <div class="figures">
+      {figures.slice(0, 2).map((figure: any) => <div>
+        <img class="light-only" src={figure.light} alt={figure.alt} loading="lazy" /><img class="dark-only" src={figure.dark} alt={figure.alt} loading="lazy" />
+      </div>)}
+    </div>
+    <dl>{facts.map(([name, words]: string[]) => <div><dt>{name}</dt><dd>{words}</dd></div>)}</dl>
+    <p class="after"><a href={links.results}>{text.measured_results}</a><a href={links.speed}>{text.measured_speed}</a></p>
+  </section>
+
+  <section class="terminal">
+    <h2>{text.terminal}</h2>
+    {commands.map((command: string, i: number) => <div class="command"><b>{i ? "Windows" : "macOS, Linux"}</b><code dir="ltr">{command}</code></div>)}
+    <p class="after"><a href={links.install}>{text.terminal_link}</a></p>
+  </section>
+
+  <section class="contents">
+    <h2>{text.all}</h2>
+    <div class="columns">
+      {columns.map((column: any) => <div>
+        <h3>{column.title}</h3>
+        <ul>{column.pages.map((page: any) => <li><a href={page.href}>{page.title}</a></li>)}</ul>
+      </div>)}
+    </div>
+  </section>
+</div>
+
+<script>
+  // This computer's download stands first; without a script all three are there.
+  const agent = navigator.userAgent, box = document.querySelector<HTMLElement>(".download")!;
+  const system = /Windows/.test(agent) ? "Windows" : /Linux/.test(agent) && !/Android/.test(agent) ? "Linux" : "macOS";
+  for (const link of box.querySelectorAll<HTMLElement>(".get")) {
+    link.toggleAttribute("data-main", link.dataset.system === system);
+  }
+  box.prepend(box.querySelector(`[data-system=${system}]`)!);
+
+  // The row under the pointer, or with the focus, is what the large picture shows.
+  const rows = [...document.querySelectorAll<HTMLElement>(".tracks > li")];
+  for (const row of rows) {
+    const show = () => { for (const other of rows) other.toggleAttribute("data-on", other === row); };
+    row.querySelector(".track")!.addEventListener("pointerenter", show);
+    row.querySelector(".track")!.addEventListener("focus", show);
+  }
+
+  const film = document.querySelector<HTMLVideoElement>(".film")!;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) film.pause();
+  else new IntersectionObserver(([entry]) => { if (entry.isIntersecting) film.play().catch(() => {}); else film.pause(); }).observe(film);
+</script>

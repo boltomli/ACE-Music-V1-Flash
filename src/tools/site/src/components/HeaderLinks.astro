@@ -1,0 +1,10 @@
+---
+// The header's icons, after a way to the online version that every page carries.
+import Default from "@astrojs/starlight/components/SocialIcons.astro";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+const text = JSON.parse(readFileSync(join(process.cwd(), "text.json"), "utf8"))[Astro.locals.starlightRoute.locale ?? "en"];
+---
+
+<a class="try-online" href="https://acemusic.ai/" target="_blank" rel="noopener">{text.online}</a>
+<Default><slot /></Default>

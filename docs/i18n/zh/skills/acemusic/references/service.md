@@ -62,9 +62,9 @@ acemusic service start \
 | `--lm-backend nanovllm` | 使用 PyTorch 音频模型和手写实现的 Qwen3.5 主干网络，并捕获解码计算图 | 适用于 ROCm 下的 AMD GPU，在该环境中速度最快：权重位宽相同时，速度为 llama.cpp 的 1.2x、可移植基线的 2x；仅支持一个序列，不使用草稿模型；`--bits` 选择打包位宽，`--lm-device` 和 `ACEMUSIC_NANOVLLM_*` 开关均生效 |
 | `--backend cpp` | 使用 C++ LM、DiT 和解码器 | 先安装匹配的 [C++ 包](../../../acemusic/backend/README.md#run-the-c-backend)，并准备 GGUF 权重 |
 | `--backend pytorch --lm-backend cpp` | 使用 PyTorch DiT 和解码器，由 `acemusic-lm` 生成音乐 token | 安装 `acemusic-lm` 并转换 GGUF 文件（默认使用 4 位 `lm-Q4_K_M.gguf`，推测解码还需要 `drafter.gguf`）；音频部分仍使用已发布的 PyTorch 权重，因此两套权重都需要 |
-| `--bits 4`、`8`、`16` | MLX 语言模型和草稿模型的精度 | 默认 4；不会量化 DiT 或解码器 |
+| `--bits 4`、`8`、`16` | MLX 语言模型和草稿模型的精度 | 默认 4；不会量化 DiT 或解码器。已由 MLX 量化的语言模型（`src/tools/quantize_lm_mlx.py`）按写入时的位宽加载，指定其他 `--bits` 会被拒绝 |
 | C++ 下的 `--bits 4`、`8`、`16` | `lm-Q4_K_M.gguf`、`lm-Q8_0.gguf`、`lm.gguf` | 默认 4；由于语言模型与音频模型共用显卡，会回退到已安装的转换文件中最小的一个 |
-| vLLM 下的 `--bits` | 可不设置，或设为 16 | 通过 `--target` 选择量化的 vLLM 检查点；不接受 `--bits 4` |
+| vLLM 下的 `--bits 4`、`8`、`16` | `lm-int4`、`lm-int8`、`lm` | vLLM 加载时不做量化，位宽决定使用哪个文件夹。不设置时由启动配置选择。FP8 和 MXFP8 通过 `--precision` 或 `--target` 选择 |
 | Transformers 基线下的 `--bits` | 可不设置，或设为 16 | 基线运行 BF16 检查点；量化是 MLX 提供的选项 |
 | nanovllm 运行时下的 `--bits` | 4、8、16 | 为解码步骤打包线性层：默认 4，速度最快、占用最小，所得 logits 与 BF16 的余弦相似度为 0.992；设为 8 时为 0.9998，速度慢三分之一；设为 16 时保留 BF16 |
 | `--draft-text N`、`--draft-music N` | 草稿模型每轮为文本（构思和乐谱）及音乐 token 提出的候选数量 | 范围为 0 到 8；0 表示禁用该阶段的候选生成。两项均为 0 时，MLX 和 C++ 不加载草稿模型。默认值由各后端自行决定；请在你的环境中实测 |
@@ -88,8 +88,8 @@ acemusic download --models /path/to/models --source modelscope --precision int4
 
 | 选择项 | 选择方式 |
 | --- | --- |
-| 子目录 | NVIDIA GPU：下载启动配置所选精度的语言模型（`lm`、`lm-int8` 或 `lm-int4`；若仓库没有该精度，则按服务的同一规则替换）、`dit` 和 `decoder`。Apple 芯片：下载 `lm`、`drafter`、`dit` 和 `decoder`。AMD GPU：下载 `lm`、`dit` 和 `decoder`；Linux 上的 ROCm vLLM 构建读取 `lm`，Windows 上的图捕获运行时会自行将其打包为 4 位。`--precision` 可指定其他精度的语言模型。 |
-| 下载平台 | `--source huggingface`、`modelscope` 或 `auto`（默认）：Hugging Face 在五秒内响应时使用它，否则使用 ModelScope。`HF_ENDPOINT` 和 `MODELSCOPE_DOMAIN` 用于指定镜像。 |
+| 子目录 | NVIDIA GPU：下载启动配置所选精度的语言模型（`lm`、`lm-int8` 或 `lm-int4`；若仓库没有该精度，则按服务的同一规则替换）、`dit` 和 `decoder`。Apple 芯片：先下载 MLX 预先量化好的语言模型 `lm-mlx-4bit`（使用 `--precision int8` 时为 `lm-mlx-8bit`；使用 `--precision bf16`，或仓库中没有这个文件夹时为 `lm`），再下载 `drafter`、`dit` 和 `decoder`。AMD GPU：下载 `lm`、`dit` 和 `decoder`；Linux 上的 ROCm vLLM 构建读取 `lm`，Windows 上的图捕获运行时会自行将其打包为 4 位。`--precision` 可指定其他精度的语言模型。 |
+| 平台 | `--source huggingface`、`modelscope` 或 `auto`（默认）：Hugging Face 响应正常时使用它，否则使用 ModelScope 或 hf-mirror.com。下载中断或过慢时换一个源从断点继续。`ACEMUSIC_DOWNLOAD_SOURCE=auto\|official\|mirror` 或 `POST /api/downloads` 决定是否使用镜像，对引擎和依赖包同样有效。`HF_ENDPOINT` 和 `MODELSCOPE_DOMAIN` 可指定其他地址。 |
 | 仓库 | Hugging Face 上为 `ACE-Music/ACE-Music-V1-Flash`，ModelScope 上为 `ACEMusic/ACE-Music-V1-Flash`；`ACEMUSIC_MODEL_REPOSITORY` 可指定其他仓库。 |
 | 访问令牌 | `HF_TOKEN` 或登录 Hugging Face 时保存的令牌；`MODELSCOPE_API_TOKEN`。访问私有仓库时，没有令牌的请求会被拒绝。 |
 | 存放目录 | 优先使用 `--models`，其次是已保存的模型文件夹，最后是 `$XDG_DATA_HOME/acemusic/models`（默认 `~/.local/share/acemusic/models`）。 |
@@ -101,6 +101,8 @@ acemusic download --models /path/to/models --source modelscope --precision int4
 ## 根据 GPU 选择启动配置
 
 在配有 NVIDIA GPU 的电脑上，服务启动时会根据显存大小，选择语言模型精度、流式或分阶段生成方式，以及内存相关开关。在 Apple 芯片上，则根据芯片型号选择流式或分阶段生成。`acemusic hardware` 会显示检测结果和推荐配置，不会启动任何服务或模型（加上 `--json` 可输出相同内容的数据形式）；运行中服务的 `GET /api/launch` 还会列出本次启动实际应用的配置。服务日志开头也会记录这些信息。
+
+有多块 NVIDIA 显卡时，计划使用的那块列在最前，并保留原来的 GPU 编号。所有显卡都有 UUID 时，自动选择优先采用总显存最大的一块；显存相同或驱动较旧时保持原有顺序。要自己选卡，请在启动应用前设置 `CUDA_VISIBLE_DEVICES`，由其中第一个编号、GPU UUID 或能唯一识别的 UUID 前缀决定配置。值为空或无效时，不会给出 NVIDIA 推荐配置。使用 MIG 实例，或在不报告 UUID 的驱动上使用 UUID 时，保持原来的设备顺序。服务不会替换你设置的可见设备，也不会改写已保存的手动选择；想使用新的推荐配置，请切换回自动配置。
 
 | 显存 | 语言模型 | 生成方式 | 开关 | 依据 |
 | --- | --- | --- | --- | --- |
@@ -114,7 +116,7 @@ acemusic download --models /path/to/models --source modelscope --precision int4
 
 服务会在模型目录中查找对应精度：`lm`（BF16）、`lm-int8`、`lm-int4`、`lm-fp8`、`lm-mxfp8`。所选精度未安装时，先加载内存需求不高于它、且最接近它的版本，再回退到 `lm`，并在日志中说明。FP8 和 MXFP8 根据 GPU 名称选择；目前尚不会检查已安装的 vLLM 是否能运行它们。运行 `acemusic setup --with-drafter` 可准备可选的 vLLM 草稿模型。使用 `--models DIR` 可选择已有的模型安装目录。LM 或草稿模型缺失时，安装过程会通过模型下载器获取所需检查点。在新机器上，使用 `acemusic download` 下载音频模型。Python 环境和两个源检查点均已就绪后，安装过程便可离线准备缓存。下次自动启动服务时，会将该缓存与匹配的 LM 一起使用。显式指定 `--drafter PATH` 会覆盖缓存。
 
-在 Apple 芯片上，服务只根据芯片名称选择流式或分阶段生成。MLX 在加载语言模型时进行量化（通过 `--bits` 或页面上的精度开关选择），内存相关开关则属于 NVIDIA 运行时。
+在 Apple 芯片上，服务只根据芯片名称选择流式或分阶段生成。位宽由 `--bits` 或页面上的精度开关决定。装有对应位宽的 `lm-mlx-4bit` 或 `lm-mlx-8bit`（由 `src/tools/quantize_lm_mlx.py` 写出）时，MLX 直接加载它，否则在加载 `lm` 时进行量化；用 `--target` 指定的模型按原样加载。内存相关开关属于 NVIDIA 运行时。
 
 | 芯片 | 生成方式 | 依据 |
 | --- | --- | --- |
@@ -123,7 +125,7 @@ acemusic download --models /path/to/models --source modelscope --precision int4
 
 流式生成要求 DiT 和音频解码器在上一段音频播放完之前完成下一个窗口，每次产生 20.48 s 的新音频。在 M2 上，语言模型生成期间，一个 768 帧窗口的 DiT 耗时为 41 到 68 s，解码器耗时为 18 到 33 s，首段音频在 71 s 后就绪。分阶段生成时，语言模型先独立写完整首歌并卸载，再加载音频模型。分阶段配置本身尚未在 M2 上计时。
 
-各项设置按以下优先级生效：本次启动的参数（`--precision bf16|int8|int4|fp8|mxfp8`、`--target`、`--staged`、`--kv-cache-memory-bytes`、`--gpu-memory-utilization`）、你设置的环境变量（`ACEMUSIC_LOW_VRAM`、`ACEMUSIC_SPLIT_VOCAB`、`ACEMUSIC_DECODER_HALF`、`ACEMUSIC_AUDIO_VRAM_GIB`；保留任何已设置的值，包括 `0`）、已保存的手动选择、推荐配置。以下情况不自动选择配置：使用 `--commands`；使用本机常规后端以外的后端（Apple 芯片的常规后端为 MLX，其他平台为 vLLM 配合 PyTorch 音频模型，且未指定 `--bits`）；电脑既没有 NVIDIA GPU，也没有 Apple 芯片或 AMD GPU。在 ROCm 下，AMD GPU 以 `--backend pytorch` 启动，语言模型后端由服务指定：Linux 使用 ROCm vLLM wheel 提供的 `--lm-backend vllm`；Windows 使用 `--lm-backend nanovllm`，通过 PyTorch 运行已发布的权重，并在加载时打包为 4 位（无需构建 C++ 或转换 GGUF）。这两个运行时也都能在另一个平台上运行。DiT 和解码器仍使用 ROCm 版 PyTorch。需要手动准备该环境，并将 `ACEMUSIC_PYTHON` 指向它：`acemusic setup` 安装的是 NVIDIA CUDA 依赖，遇到 AMD 显卡时会停止。
+各项设置按以下优先级生效：本次启动的参数（`--precision bf16|int8|int4|fp8|mxfp8`、`--target`、`--staged`、`--kv-cache-memory-bytes`、`--gpu-memory-utilization`）、你设置的环境变量（`ACEMUSIC_LOW_VRAM`、`ACEMUSIC_SPLIT_VOCAB`、`ACEMUSIC_DECODER_HALF`、`ACEMUSIC_AUDIO_VRAM_GIB`；保留任何已设置的值，包括 `0`）、已保存的手动选择、推荐配置。以下情况不自动选择配置：使用 `--commands`；使用本机常规后端以外的后端（Apple 芯片的常规后端为 MLX，其他平台为 vLLM 配合 PyTorch 音频模型，且未指定 `--bits`）；电脑既没有 NVIDIA GPU，也没有 Apple 芯片或 AMD GPU。在 ROCm 下，AMD GPU 以 `--backend pytorch` 启动，语言模型后端由服务指定：Linux 使用 ROCm vLLM wheel 提供的 `--lm-backend vllm`；Windows 使用 `--lm-backend nanovllm`，通过 PyTorch 运行已发布的权重，并在加载时打包为 4 位（无需构建 C++ 或转换 GGUF）。这两个运行时也都能在另一个平台上运行。DiT 和解码器仍使用 ROCm 版 PyTorch。Linux 上由 `acemusic setup` 安装这个环境；Windows 上它遇到 AMD 显卡会停止，需要手动准备环境（见[安装说明](../../../docs/INSTALL.md#amd-gpu-on-windows)），并将 `ACEMUSIC_PYTHON` 指向它。
 
 要保留自己的选择，可在 `settings.json` 中添加 `launch` 对象：
 
@@ -157,7 +159,7 @@ acemusic run "Instrumental jazz trio" -o jazz.flac --json
 - `acemusic stop ID` 停止一首歌的生成，并保留已完成的音频。它不会关闭服务或释放所有模型内存。
 - `pause` 和 `stop` 可从其他终端或脚本控制已有服务；服务未运行时，这两个命令都不会启动它。`resume` 可以重新启动服务，继续生成已保存的歌曲。
 - `acemusic service stop` 关闭 `ACEMUSIC_HOST` 指定的服务并释放模型，适用于前台服务和自动启动的后台服务。它直接发送关闭请求，无需等待模型就绪，然后等待服务端口拒绝连接；关闭操作不会启动尚未运行的服务。成功时，`--json` 返回 `{"running":false,"host":"…"}`，包括端口已经拒绝连接的情况。网络超时和地址解析错误会作为错误报告，不会被视为关闭成功。`--quiet` 隐藏进度，保留结果和错误输出。
-- 页面也能停止服务：打开**设置**，再点击**停止服务**。页面会发送相同的关闭请求，然后显示服务已停止。桌面客户端则在托盘菜单中提供**停止服务并退出**。
+- 页面也能停止服务：打开**设置**，再点击**停止服务**。页面会发送相同的关闭请求，然后显示服务已停止。桌面客户端则在图标菜单中提供**完全退出**。
 - 关闭请求被接受后，CLI 会轮询最多约 45 秒。如果服务仍在响应，命令以退出码 1 退出，并报告超时。等待期间按 Ctrl-C 会以退出码 130 退出，但不会取消关闭请求。执行器现有的清理流程最多等待 30 秒，然后终止其余受管进程。
 - 在运行 `serve` 的终端中按 Ctrl-C，会关闭前台服务。受限的 `--upstream-port` 网页代理不会转发关闭请求。
 - 要更改启动时使用的模型或后端，先完成或停止正在生成的歌曲，关闭该服务，再使用新参数启动。在同一端口启动另一个服务器不会重新配置原服务。

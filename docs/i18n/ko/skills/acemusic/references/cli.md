@@ -23,17 +23,28 @@ Commands:
   serve       Run the resident service in the foreground
   service     Start or stop the resident model service
   run         Make a song and save its audio
+  plan        Write only the plan, as a file to edit for run --plan
   profile     Benchmark four fixed songs on the selected backend
   examples    List built-in or saved example prompts
   prompt      Save or delete a reusable prompt
   list        List the song library
   show        Show song details, lyrics and score
   score       Read, transcribe or export a song's score
+  separate    Split a library song into stems with an audio.cpp separation model
+  picture     Draw artwork or video clips for a library song with an image or video model on this computer
+  video       Make a music video of a library song, drawn from its sound
+  project     Edit a film of songs, stems, speech, sounds, pictures, videos, themes, texts and code on many tracks
+  mcp         Serve these commands as tools to an assistant such as ChatGPT or Claude (MCP over standard input and output)
   ps          Show model and task status without starting models
   pause       Pause a generation from another terminal or script; keep models loaded
   stop        Stop a song; keep models loaded (use service stop to exit the service)
   resume      Resume a paused song
   retake      Keep a prefix and regenerate the rest
+  replace     Write part of a finished song again, insert music or cut a part out
+  remix       Make a song again in another style, with its melody and words
+  encode      Encode an uploaded song so it can be retaken or rendered again
+  reference   Prepare a song as the voice or the style of new songs
+  rerender    Make a finished song's audio again from its music tokens
   export      Save a song's audio
   upload      Add an audio file to the library
   edit        Change song title or uploaded lyrics/description
@@ -58,8 +69,14 @@ Usage: acemusic setup [OPTIONS]
 Options:
       --json                   Print one JSON result
   -q, --quiet                  Suppress progress on stderr
+      --model <model>          Generation model (default flash) [possible values: flash, ace-step-1.5, yue2, ace-step-1.0]
+      --step-lm <step-lm>      ACE-Step 1.5 LM size (default 4B) [possible values: 0.6B, 4B]
+      --step-vae <step-vae>    ACE-Step 1.5 VAE (default official) [possible values: official, scragvae]
+      --step-dit <step-dit>    ACE-Step 1.5 DiT (default xl-sft). Repeat to install multiple weights [possible values: turbo, sft, xl-turbo, xl-sft]
+      --sheetsage2             Include SheetSage2 and MERT for covers (non-commercial)
+      --audio-encoder          Include the audio encoder for uploaded songs, the Hissyfilter and the BF16 language model (research, learning and personal use only)
       --models <models>        Folder to download into; defaults to the saved models folder
-      --source <source>        Where to download from; auto takes Hugging Face when it answers, else ModelScope [default: auto] [possible values: auto, huggingface, modelscope]
+      --source <source>        Where to download from; auto takes the source that answers best, Hugging Face first [default: auto] [possible values: auto, huggingface, modelscope]
       --precision <precision>  Language model precision instead of the choice for this GPU [possible values: bf16, int8, int4, fp8, mxfp8]
       --with-drafter           Enable DSpark for the selected LM; prepare the vLLM music drafter locally
   -h, --help                   Print help
@@ -107,8 +124,14 @@ Usage: acemusic download [OPTIONS]
 Options:
       --json                   Print one JSON result
   -q, --quiet                  Suppress progress on stderr
+      --model <model>          Generation model (default flash) [possible values: flash, ace-step-1.5, yue2, ace-step-1.0]
+      --step-lm <step-lm>      ACE-Step 1.5 LM size (default 4B) [possible values: 0.6B, 4B]
+      --step-vae <step-vae>    ACE-Step 1.5 VAE (default official) [possible values: official, scragvae]
+      --step-dit <step-dit>    ACE-Step 1.5 DiT (default xl-sft). Repeat to install multiple weights [possible values: turbo, sft, xl-turbo, xl-sft]
+      --sheetsage2             Include SheetSage2 and MERT for covers (non-commercial)
+      --audio-encoder          Include the audio encoder for uploaded songs, the Hissyfilter and the BF16 language model (research, learning and personal use only)
       --models <models>        Folder to download into; defaults to the saved models folder
-      --source <source>        Where to download from; auto takes Hugging Face when it answers, else ModelScope [default: auto] [possible values: auto, huggingface, modelscope]
+      --source <source>        Where to download from; auto takes the source that answers best, Hugging Face first [default: auto] [possible values: auto, huggingface, modelscope]
       --precision <precision>  Language model precision instead of the choice for this GPU [possible values: bf16, int8, int4, fp8, mxfp8]
       --dry-run                Show what would be downloaded and stop
   -h, --help                   Print help
@@ -124,16 +147,38 @@ Run the resident service in the foreground
 Usage: acemusic serve [OPTIONS]
 
 Options:
+      --model <model>
+          Generation model (default flash) [possible values: flash, ace-step-1.5, yue2, ace-step-1.0, acemusic-api]
+      --step-lm <step-lm>
+          ACE-Step 1.5 LM size (default 4B) [possible values: 0.6B, 4B]
+      --step-vae <step-vae>
+          ACE-Step 1.5 VAE (default official) [possible values: official, scragvae]
+      --step-dit <step-dit>
+          ACE-Step 1.5 DiT (default xl-sft) [possible values: turbo, sft, xl-turbo, xl-sft]
       --port <port>
           Listen port; defaults to ACEMUSIC_HOST's, else the first free one from 23765
+      --audiocpp <audiocpp>
+          Run a local audio.cpp recipe (MODELS/audio.cpp/ID.json) instead of the recommended backend
+      --audiocpp-version <audiocpp-version>
+          Installed audio.cpp build ID (default: recommended)
+      --api-model <api-model>
+          Model of the ACE Music API, with --model acemusic-api (default acemusic1.0); needs an API key from Settings or ACE_API_KEY [possible values: acemusic1.0, acemusic1.1-preview]
       --backend <backend>
           Audio backend; cpp renders audio in C++ [possible values: mlx, pytorch, cpp]
       --lm-backend <lm-backend>
           Language model runtime; vLLM where installed, else the captured-graph runtime on an AMD GPU [possible values: mlx, vllm, transformers, cpp, nanovllm]
+      --lora <lora>
+          Local LoRA .safetensors file or adapter folder
+      --lora-scale <lora-scale>
+          LoRA strength above 0 and up to 2 (default 1)
+      --dit-lora <dit-lora>
+          Local LoRA for the Flash DiT, next to a language model --lora (PyTorch and MLX audio)
+      --dit-lora-scale <dit-lora-scale>
+          DiT LoRA strength above 0 and up to 2 (default 1)
       --loop-depth <loop-depth>
           Recurrent-block passes per token: 1, 2 (default), or 3
       --bits <bits>
-          LM precision: MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
+          LM precision. ACE-Step 1.5 and YuE2 on MLX automatically select 4 or 8 bits. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
       --draft-text <draft-text>
           Draft proposals per round for text tokens; 0 disables drafting
       --draft-music <draft-music>
@@ -209,16 +254,38 @@ Options:
           Print one JSON result
   -q, --quiet
           Suppress progress on stderr
+      --model <model>
+          Generation model (default flash) [possible values: flash, ace-step-1.5, yue2, ace-step-1.0, acemusic-api]
+      --step-lm <step-lm>
+          ACE-Step 1.5 LM size (default 4B) [possible values: 0.6B, 4B]
+      --step-vae <step-vae>
+          ACE-Step 1.5 VAE (default official) [possible values: official, scragvae]
+      --step-dit <step-dit>
+          ACE-Step 1.5 DiT (default xl-sft) [possible values: turbo, sft, xl-turbo, xl-sft]
       --port <port>
           Listen port; defaults to ACEMUSIC_HOST's, else the first free one from 23765
+      --audiocpp <audiocpp>
+          Run a local audio.cpp recipe (MODELS/audio.cpp/ID.json) instead of the recommended backend
+      --audiocpp-version <audiocpp-version>
+          Installed audio.cpp build ID (default: recommended)
+      --api-model <api-model>
+          Model of the ACE Music API, with --model acemusic-api (default acemusic1.0); needs an API key from Settings or ACE_API_KEY [possible values: acemusic1.0, acemusic1.1-preview]
       --backend <backend>
           Audio backend; cpp renders audio in C++ [possible values: mlx, pytorch, cpp]
       --lm-backend <lm-backend>
           Language model runtime; vLLM where installed, else the captured-graph runtime on an AMD GPU [possible values: mlx, vllm, transformers, cpp, nanovllm]
+      --lora <lora>
+          Local LoRA .safetensors file or adapter folder
+      --lora-scale <lora-scale>
+          LoRA strength above 0 and up to 2 (default 1)
+      --dit-lora <dit-lora>
+          Local LoRA for the Flash DiT, next to a language model --lora (PyTorch and MLX audio)
+      --dit-lora-scale <dit-lora-scale>
+          DiT LoRA strength above 0 and up to 2 (default 1)
       --loop-depth <loop-depth>
           Recurrent-block passes per token: 1, 2 (default), or 3
       --bits <bits>
-          LM precision: MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
+          LM precision. ACE-Step 1.5 and YuE2 on MLX automatically select 4 or 8 bits. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
       --draft-text <draft-text>
           Draft proposals per round for text tokens; 0 disables drafting
       --draft-music <draft-music>
@@ -296,16 +363,57 @@ Options:
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
-      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav]
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
       --example <example>            Built-in example number or saved prompt ID
       --duration <duration>          Seconds, capped at 600 (model decides when omitted)
       --seed <seed>                  Sampling seed; replay also depends on backend and concurrency
       --abc                          Write an ABC score before the music
       --score <score>                ABC file to follow
+      --plan-caption <plan-caption>  Replace the plan's description
+      --plan-caption-file <file>     UTF-8 file for --plan-caption
+      --plan <file>                  Plan file from `acemusic plan`; fixes its fields
       --cover <cover>                Library song or audio file to cover
+      --style <style>                Library song or audio file whose sound the new song follows
+      --style-as <style-as>          Where the model finds the style: the prompt's reference slot, an earlier chat turn, or both [default: slot] [possible values: slot, turn, both]
+      --voice <voice>                Library song or audio file whose singer sings the new lyrics
       --whole-song                   Render once after all music tokens
+      --no-think                     ACE-Step 1.5: the language model writes only the plan, and the DiT makes the song from it without music tokens
+      --hissyfilter <hissyfilter>    Filter strength after the audio decoder, 0 to 1 (0 turns it off)
+      --plan-caption-prompt          After the plan, use its given description in place of the prompt's
       --concurrency <concurrency>    Allow grouping with other requests; does not create N songs
   -h, --help                         Print help
+```
+
+<a id="plan"></a>
+
+## plan
+
+```text
+Write only the plan, as a file to edit for run --plan
+
+Usage: acemusic plan [OPTIONS] [description]
+
+Arguments:
+  [description]  Style, instruments, mood, voice and tempo
+
+Options:
+      --json                         Print one JSON result
+  -q, --quiet                        Suppress progress on stderr
+      --lyrics <lyrics>              Lyrics text
+      --lyrics-file <lyrics-file>    UTF-8 lyrics file; '-' reads stdin
+      --example <example>            Built-in example number or saved prompt ID
+      --duration <duration>          Seconds, capped at 600 (model decides when omitted)
+      --seed <seed>                  Sampling seed; replay also depends on backend and concurrency
+      --score <score>                ABC file to follow
+      --plan-caption <plan-caption>  Replace the plan's description
+      --plan-caption-file <file>     UTF-8 file for --plan-caption
+      --plan <file>                  Plan file from `acemusic plan`; fixes its fields
+      --cover <cover>                Library song or audio file to cover
+      --from <from>                  Write the plan of this library song instead; makes nothing
+  -o, --output <output>              Plan file; defaults to stdout
+  -h, --help                         Print help
+
+Fields: bpm, caption, duration, keyscale, language, timesignature. Lines starting with # are ignored.
 ```
 
 <a id="profile"></a>
@@ -434,6 +542,165 @@ Options:
   -h, --help             Print help
 ```
 
+<a id="separate"></a>
+
+## separate
+
+```text
+Split a library song into stems with an audio.cpp separation model
+
+Usage: acemusic separate [OPTIONS] <song>
+
+Arguments:
+  <song>  Song ID, unique ID prefix or exact title
+
+Options:
+      --json             Print one JSON result
+  -q, --quiet            Suppress progress on stderr
+      --model <model>    Installed separation model ID; see --list
+  -o, --output <output>  Folder for one file per stem
+      --format <format>  Stem file format with -o (default flac) [possible values: flac, mp3, wav, m4a, opus, ogg]
+      --again            Separate again even if this song already has stems from the model
+      --list             List installed separation models and their licenses
+      --cancel           Cancel this song's running separation
+  -h, --help             Print help
+
+Stems are kept with the song and open in the editor. Saved stems keep the song's loudness, so they add up to the exported song. Each model's license applies to its output.
+```
+
+<a id="picture"></a>
+
+## picture
+
+```text
+Draw artwork or video clips for a library song with an image or video model on this computer
+
+Usage: acemusic picture [OPTIONS] [song]
+
+Arguments:
+  [song]  Song ID, unique ID prefix or exact title
+
+Options:
+      --json               Print one JSON result
+  -q, --quiet              Suppress progress on stderr
+      --style <style>      Style of the pictures; see --list. Default: one that suits the song
+      --scene <scene>      What to draw. Default: a scene chosen from the title, description and lyrics. A clip described here without --style is made of these words alone
+      --video              Make video clips of a few seconds with a video model instead of pictures
+      --from <from>        With --video: names of this song's pictures the clips begin with, separated by commas
+      --last <last>        With --from and an online model: the picture of this song the clips end with
+      --seconds <seconds>  Length of a clip, for online models; --list shows the lengths
+      --count <count>      How many, 1 to 8 [default: 4]
+      --shape <shape>      Shape; square for pictures and wide for video when left out [possible values: square, wide, tall]
+      --model <model>      Installed image or video model ID; see --list
+      --seed <seed>        Seed of the first picture
+  -o, --output <output>    Folder to save the pictures or clips in
+      --use                Make the first picture the song's artwork
+      --list               List image and video models, their licenses and the styles
+      --install <install>  Download an image or video model by ID
+      --engines            List the installed sd.cpp versions and the newest published ones
+      --engine <engine>    Draw with this sd.cpp version from now on, installing it when it is missing
+      --cancel             Stop drawing for this song
+  -h, --help               Print help
+
+Pictures stay with the song; choose among them with Change artwork in the page. Songs come first: a drawing waits while a song is made. Each model's license applies to its pictures.
+```
+
+<a id="video"></a>
+
+## video
+
+```text
+Make a music video of a library song, drawn from its sound
+
+Usage: acemusic video [OPTIONS] [song]
+
+Arguments:
+  [song]  Song ID, unique ID prefix or exact title
+
+Options:
+      --json               Print one JSON result
+  -q, --quiet              Suppress progress on stderr
+      --themes <themes>    Themes in order, separated by commas; see --list. Default: the cuts made on the page, or themes chosen for the song
+      --clips              Fill the film with the clips a video model made for this song; see picture --video
+      --ratio <ratio>      Shape of the picture [default: 16:9] [possible values: 16:9, 9:16, 1:1]
+      --length <length>    Only the best part, in seconds; 0 is the whole song [default: 0] [possible values: 0, 15, 30, 60]
+      --quality <quality>  Lines of the picture [default: 1080] [possible values: 720, 1080, 2160]
+      --fps <fps>          Pictures in a second [default: 30] [possible values: 30, 60]
+      --style <style>      Filter over the picture [possible values: ascii, dots, tube]
+      --no-title           Leave out the title at the start
+  -o, --output <output>    MP4 file; defaults to the song's title
+      --list               List the themes
+  -h, --help               Print help
+
+A browser draws the video on this computer's graphics card: Chrome, Edge, Chromium or Brave without a window, or the usual browser when none of them is installed.
+```
+
+<a id="project"></a>
+
+## project
+
+```text
+Edit a film of songs, stems, speech, sounds, pictures, videos, themes, texts and code on many tracks
+
+Usage: acemusic project [OPTIONS] <action> [project] [input]
+
+Arguments:
+  <action>   What to do [possible values: list, new, show, edit, make, captions, look, add, undo, join, changes, export, delete]
+  [project]  Project id, the beginning of one, or its exact name
+  [input]    edit: the changes as JSON, a file with them, or - for standard input. make: the words of one clip, or a list of clips as JSON, as for edit; nothing shows what can be made here. add: a picture, video or sound file
+
+Options:
+      --json                 Print one JSON result
+  -q, --quiet                Suppress progress on stderr
+      --name <name>          new: name of the project
+      --song <song>          new: begin with this library song
+      --shape <shape>        new: shape of the picture [possible values: 16:9, 9:16, 1:1, 4:5, 3:4, 4:3, 21:9]
+      --by <by>              Who makes the change. Give each agent its own name [default: cli]
+      --note <note>          edit: what the change is for, in a few words
+      --doing <doing>        edit, join: what this agent works on, shown to the others
+      --base <base>          edit: the revision the changes were decided on. A clip somebody else has changed since is then refused
+      --dry-run              edit: say what would happen and change nothing
+      --kind <kind>          make: what the words are for [possible values: speech, sound, music, picture, video]
+      --model <model>        make, captions: model ID
+      --language <language>  captions: the language spoken, such as Chinese; found by itself otherwise
+      --lyrics               captions: write down what is sung in the songs instead of what is said
+      --clear                captions: take the captions away that are there
+      --voice <voice>        make: voice of the speech model
+      --seconds <seconds>    make: length of a sound, music or video
+      --start <start>        make: where the clip begins, in seconds, or 'end', 'after:CLIP' (default end)
+      --clip <clip>          make: make this clip again, with other words or as it was. captions: listen to this clip alone
+      --cancel <cancel>      make: stop making this clip
+      --paid                 make: you agreed to pay for clips or music made online
+      --no-wait              make: return at once; show lists what is being made
+      --at <at>              look: times in seconds, separated by commas
+      --from <from>          look, export: begin here, in seconds
+      --to <to>              look, export: end here, in seconds
+      --count <count>        look: how many pictures between --from and --to (default 12)
+      --width <width>        look: width of each picture
+      --since <since>        changes: only those after this revision
+      --revision <revision>  undo: this change instead of the last one of --by
+      --quality <quality>    export: lines of the picture [default: 1080] [possible values: 720, 1080, 2160]
+  -o, --output <output>      look: JPEG file; export: MP4 file
+  -h, --help                 Print help
+
+Several agents can work on one project at once, beside the person who has it open in the page. Changes to different clips are both kept. Seeing and exporting a project needs Chrome, Edge, Chromium or Brave.
+```
+
+<a id="mcp"></a>
+
+## mcp
+
+```text
+Serve these commands as tools to an assistant such as ChatGPT or Claude (MCP over standard input and output)
+
+Usage: acemusic mcp
+
+Options:
+  -h, --help  Print help
+
+An assistant starts this by itself. Connect one in the page under Settings, Assistants.
+```
+
 <a id="ps"></a>
 
 ## ps
@@ -503,7 +770,7 @@ Options:
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
-      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav]
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
   -h, --help                         Print help
 ```
 
@@ -525,13 +792,144 @@ Options:
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
-      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav]
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
       --at <at>                      Seconds to keep
       --seed <seed>                  New sampling seed
+      --hissyfilter <hissyfilter>    Filter strength after the audio decoder, 0 to 1 (0 turns it off)
+      --lyrics <lyrics>              Lyrics text
+      --lyrics-file <lyrics-file>    UTF-8 lyrics file; '-' reads stdin
+      --description <description>    New description for the music to be made; default: the song's
   -h, --help                         Print help
 ```
 
 <a id="export"></a>
+
+<a id="replace"></a>
+
+## replace
+
+```text
+Write part of a finished song again, insert music or cut a part out
+
+Usage: acemusic replace [OPTIONS] --from <from> --to <to> <song>
+
+Arguments:
+  <song>  Song ID, unique ID prefix or exact title
+
+Options:
+      --json                         Print one JSON result
+  -q, --quiet                        Suppress progress on stderr
+      --score-output <score-output>  Score file; defaults to the audio filename with a score extension
+      --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
+  -o, --output <output>              Audio file; '-' writes binary stdout
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
+      --from <from>                  Start of the section in seconds
+      --to <to>                      End of the section in seconds; the same as --from inserts music there
+      --next-line <next-line>        Number of the lyrics line sung right after the section; default: the line after the changed words, or 0 (not used) when they begin a verse
+      --length <length>              Seconds of new music; default: as long as the section, 0 cuts it out
+      --seed <seed>                  New sampling seed
+      --hissyfilter <hissyfilter>    Filter strength after the audio decoder, 0 to 1 (0 turns it off)
+      --lyrics <lyrics>              Lyrics text
+      --lyrics-file <lyrics-file>    UTF-8 lyrics file; '-' reads stdin
+      --description <description>    New description for the music to be made; default: the song's
+  -h, --help                         Print help
+
+Give all of the song's lyrics with --lyrics or --lyrics-file, with the section's words changed. The song outside the section keeps its audio, except for up to 0.64 seconds next to each join.
+```
+
+## remix
+
+```text
+Make a song again in another style, with its melody and words
+
+Usage: acemusic remix [OPTIONS] <song> <description>
+
+Arguments:
+  <song>         Song ID, unique ID prefix or exact title
+  <description>  The new style; the song follows it word for word
+
+Options:
+      --json                         Print one JSON result
+  -q, --quiet                        Suppress progress on stderr
+      --lyrics <lyrics>              Lyrics text
+      --lyrics-file <lyrics-file>    UTF-8 lyrics file; '-' reads stdin
+      --score-output <score-output>  Score file; defaults to the audio filename with a score extension
+      --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
+  -o, --output <output>              Audio file; '-' writes binary stdout
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
+      --style <style>                Library song or audio file whose sound the new song follows
+      --style-as <style-as>          Where the model finds the style: the prompt's reference slot, an earlier chat turn, or both [default: slot] [possible values: slot, turn, both]
+      --bpm <bpm>                    New tempo, 30 to 300; the melody keeps the nearest pace
+      --speed <speed>                How many times faster the song plays, 0.5 to 2; 1.2 is 20% faster
+      --melody-only                  Keep the melody and let the model choose the chords
+      --seed <seed>                  Sampling seed
+  -h, --help                         Print help
+
+The song's score is what stays: its melody and, without --melody-only, its chords. A song without a score needs SheetSage2 (`acemusic sheetsage2`). Name instruments, drums and bass in the description, and what should be gone.
+```
+
+## encode
+
+```text
+Encode an uploaded song so it can be retaken or rendered again
+
+Usage: acemusic encode [OPTIONS] <song>
+
+Arguments:
+  <song>  Song ID, unique ID prefix or exact title
+
+Options:
+      --json   Print one JSON result
+  -q, --quiet  Suppress progress on stderr
+  -h, --help   Print help
+
+Needs `acemusic setup --audio-encoder`. The song's description and lyrics help the tokenizer; set them first with `acemusic edit`.
+```
+
+## reference
+
+```text
+Prepare a song as the voice or the style of new songs
+
+Usage: acemusic reference [OPTIONS] --as <as> <song>
+
+Arguments:
+  <song>  Song ID, unique ID prefix, exact title, or an audio file
+
+Options:
+      --json                       Print one JSON result
+  -q, --quiet                      Suppress progress on stderr
+      --lyrics <lyrics>            Lyrics text
+      --lyrics-file <lyrics-file>  UTF-8 lyrics file; '-' reads stdin
+      --as <as>                    What new songs take from it [possible values: voice, style]
+      --start <start>              Where the clip starts, in seconds; default: the passage with the most singing or sound
+  -h, --help                       Print help
+
+Needs `acemusic setup --audio-encoder`. A clip has up to 20 seconds. A voice is separated from its song first, and its words are transcribed unless --lyrics or --lyrics-file gives them. `acemusic run --voice SONG` and `--style SONG` prepare a song that has no clip yet.
+```
+
+## rerender
+
+```text
+Make a finished song's audio again from its music tokens
+
+Usage: acemusic rerender [OPTIONS] <song>
+
+Arguments:
+  <song>  Song ID, unique ID prefix or exact title
+
+Options:
+      --json                         Print one JSON result
+  -q, --quiet                        Suppress progress on stderr
+      --score-output <score-output>  Score file; defaults to the audio filename with a score extension
+      --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
+  -o, --output <output>              Audio file; '-' writes binary stdout
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
+      --seed <seed>                  New DiT seed
+      --strength <strength>          How far the audio may move from the song's, above 0 and up to 1 (default 1: made from noise alone)
+      --hissyfilter <hissyfilter>    Filter strength after the audio decoder, 0 to 1 (0 turns it off)
+  -h, --help                         Print help
+```
 
 ## export
 
@@ -549,7 +947,7 @@ Options:
       --score-output <score-output>  Score file; defaults to the audio filename with a score extension
       --score-format <score-format>  Score export format; defaults to score extension, otherwise abc [possible values: abc, midi, musicxml]
   -o, --output <output>              Audio file; '-' writes binary stdout
-      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav]
+      --format <format>              Audio format; defaults to output extension, otherwise flac [possible values: flac, mp3, wav, m4a, opus, ogg]
   -h, --help                         Print help
 ```
 

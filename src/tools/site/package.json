@@ -1,0 +1,17 @@
+{
+  "name": "acemusic-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-pages": "python3 prepare.py",
+    "dev": "npm run prepare-pages && astro dev",
+    "build": "npm run prepare-pages && astro build && python3 prepare.py --check dist",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "astro": "^7.3.8",
+    "sharp": "^0.35.6"
+  }
+}

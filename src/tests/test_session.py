@@ -1,5 +1,6 @@
 """Ensure resumed versions keep real token IDs and immutable PCM."""
 
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 from queue import Queue
@@ -59,7 +60,7 @@ class SessionTests(unittest.TestCase):
 
     def test_dit_sampling_controls(self):
         options = validate_options({"caption": "piano"})
-        self.assertEqual((options["sampler"], options["steps"], options["cfg_scale"]), ("ab3", 15, 1.0))
+        self.assertEqual((options["sampler"], options["steps"], options["cfg_scale"]), ("midpoint", 16, 1.0))
         options = validate_options({"caption": "piano", "sampler": "euler", "steps": "23", "cfg_scale": "2.5"})
         self.assertEqual((options["steps"], options["cfg_scale"]), (23, 2.5))
         with self.assertRaises(ValueError):
@@ -69,6 +70,9 @@ class SessionTests(unittest.TestCase):
         with TemporaryDirectory() as path:
             root = Path(path)
             parent = Session(root, validate_options({"caption": "drums", "seed": 1}))
+            # The executor records the actual model depth after request validation.
+            parent.options["loop_depth"] = 3
+            parent.options["lora"] = {"name": "Jazz", "scale": 0.8, "sha256": "abc"}
             parent.started -= 60
             frames = 300
             pcm = np.arange(frames * SAMPLES_PER_FRAME * 2, dtype=np.float32).reshape(-1, 2)
@@ -90,6 +94,8 @@ class SessionTests(unittest.TestCase):
             saved.emit("status", status="running")
             self.assertGreaterEqual(saved.events[-1]["elapsed"], parent.events[-1]["elapsed"])
             branch = saved.fork(root, 7, 8)
+            self.assertEqual(Session.restore(root, branch.id).options["loop_depth"], 3)
+            self.assertEqual(branch.options["lora"], parent.options["lora"])
             self.assertEqual(branch.timeline.committed, 200 * SAMPLES_PER_FRAME)
             self.assertEqual(branch.options["seed"], 7)
             self.assertEqual(branch.state["ids"], [3, *range(2000, 2200)])
@@ -97,10 +103,125 @@ class SessionTests(unittest.TestCase):
             self.assertEqual(branch.pcm.read_bytes(), parent.pcm.read_bytes()[: 200 * SAMPLES_PER_FRAME * 8])
             self.assertEqual(len(saved.state["music_tokens"]), frames)
 
+    def test_audio_retake_duration_override_preserves_source(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            options = validate_options({"caption": "piano", "abc": False, "duration": 12, "seed": 1})
+            options["loop_depth"] = 3
+            options["lora"] = {"name": "Jazz", "scale": 0.8, "sha256": "abc"}
+            parent = Session(root, options)
+            frames = 100
+            pcm = np.ones((frames * SAMPLES_PER_FRAME, 2), dtype=np.float32)
+            parent.timeline.latent = np.ones((frames, 128), np.float32)
+            parent.timeline.committed = len(pcm)
+            parent.append(0, pcm)
+            parent.state = {
+                "stage": "music",
+                "prefix": [2],
+                "ids": [3, *range(2000, 2100)],
+                "music_tokens": list(range(frames)),
+                "music_id_range": [2000, 34767],
+                "condition": {"duration_seconds": 12},
+                "lm_complete": True,
+            }
+            branch = parent.fork(root, 7, 2, overrides={"duration": 24, "max_duration": 30})
+            self.assertEqual((branch.options["duration"], branch.options["max_duration"]), (24, 30))
+            self.assertEqual(branch.options["loop_depth"], 3)
+            self.assertEqual(branch.options["lora"], parent.options["lora"])
+            self.assertEqual(branch.state["retake_plan_duration"], 24)
+            self.assertEqual(branch.state["ids"], [3, *range(2000, 2050)])
+            self.assertEqual(branch.state["music_tokens"], list(range(50)))
+            self.assertEqual(branch.pcm.read_bytes(), pcm[: 50 * SAMPLES_PER_FRAME].tobytes())
+            self.assertEqual(parent.options["duration"], 12)
+            self.assertNotIn("retake_plan_duration", parent.state)
+            self.assertEqual(len(parent.state["music_tokens"]), frames)
+            with self.assertRaisesRegex(ValueError, "extend beyond"):
+                parent.fork(root, 7, 2, overrides={"duration": 1})
+            with self.assertRaisesRegex(ValueError, "extend beyond"):
+                parent.fork(root, 7, 2, overrides={"max_duration": 1})
+            with self.assertRaisesRegex(ValueError, "Only duration and max_duration"):
+                parent.fork(root, 7, 2, overrides={"caption": "another song"})
+            parent.options["abc"] = True
+            with self.assertRaisesRegex(ValueError, "audio-only"):
+                parent.fork(root, 7, 2, overrides={"duration": 24})
+            parent.options["abc"] = False
+            ordinary = parent.fork(root, 7, 2)
+            self.assertNotIn("retake_plan_duration", ordinary.state)
+            self.assertEqual(ordinary.options["loop_depth"], 3)
+
+    def test_retake_maps_the_source_and_does_not_pin_it_after_return(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            song = Session(root, validate_options({"caption": "piano"}))
+            frames = CONTEXT + 60
+            song.state = {
+                "stage": "music",
+                "ids": [2001] * frames,
+                "music_tokens": [1] * frames,
+                "music_id_range": [2000, 34767],
+            }
+            song.timeline.latent = np.zeros((frames, 128), np.float32)
+            empty = song.fork(root, 2, 0)
+            self.assertEqual(empty.timeline.pending.shape, (0, 2))
+            self.assertFalse(any(e["event"] == "audio" for e in empty.events))
+
+            # Also exercise a non-contiguous input to the PCM writer.
+            samples = frames * SAMPLES_PER_FRAME
+            pcm = np.arange(samples * 4, dtype=np.float32).reshape(-1, 4)[:, ::2]
+            song.append(0, pcm)
+            song.timeline.committed = samples
+            with patch("acemusic.session.np.fromfile", side_effect=AssertionError("full recording read")):
+                branch = song.fork(root, 3, 2)
+            song.pcm.rename(song.directory / "old.f32")
+            cut = 50 * SAMPLES_PER_FRAME
+            self.assertEqual(branch.pcm.read_bytes(), pcm[:cut].astype("<f4").tobytes())
+            restored = Session.restore(root, branch.id)
+            np.testing.assert_array_equal(restored.timeline.pending, pcm[cut : cut + CONTEXT * SAMPLES_PER_FRAME])
+            self.assertFalse(branch.first_pcm)
+            audio = [e for e in branch.events if e["event"] == "audio"]
+            self.assertEqual([(e["start"], e["end"], e["retained"]) for e in audio], [(0, cut, True)])
+
+    def test_retake_rejects_truncated_source(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            song = Session(root, validate_options({"caption": "piano"}))
+            song.state = {"stage": "music"}
+            song.timeline.committed = 1
+            with self.assertRaisesRegex(ValueError, "PCM length"):
+                song.fork(root, 2, 0)
+            self.assertEqual(list(root.iterdir()), [song.directory])
+
+    def test_final_tail_is_published_under_the_retake_lock(self):
+        with TemporaryDirectory() as path:
+            root = Path(path)
+            song = Session(root, validate_options({"caption": "piano"}))
+            song.state = {"condition": {"caption": "piano"}, "music_tokens": [1, 2]}
+            song.timeline.latent = np.zeros((2, 128), np.float32)
+            song.timeline.pending = np.ones((2 * SAMPLES_PER_FRAME, 2), np.float32)
+            pipeline = Pipeline({}, root / "logs")
+            append = song.append
+
+            def can_snapshot():
+                if not song.lock.acquire(blocking=False):
+                    return False
+                song.lock.release()
+                return True
+
+            def append_tail(*args):
+                # The cursor has advanced, but the recording is still missing its tail.
+                self.assertFalse(pool.submit(can_snapshot).result(timeout=2))
+                append(*args)
+
+            with ThreadPoolExecutor(1) as pool, patch.object(song, "append", append_tail):
+                pipeline.render_ready(song, closed=True)
+            self.assertEqual(song.pcm.stat().st_size, song.timeline.committed * 8)
+
     def test_score_retake_keeps_token_cursor(self):
         with TemporaryDirectory() as path:
             root = Path(path)
             parent = Session(root, validate_options({"caption": "piano", "seed": 1}))
+            parent.options["loop_depth"] = 1
+            parent.options["lora"] = {"name": "Jazz", "scale": 0.8, "sha256": "abc"}
             parent.state = {
                 "stage": "music",
                 "condition": {"caption": "piano"},
@@ -113,6 +234,8 @@ class SessionTests(unittest.TestCase):
                 "lm_complete": True,
             }
             branch = parent.fork_score(root, 2, "X:1\nK:C\nC|")
+            self.assertEqual(branch.options["loop_depth"], 1)
+            self.assertEqual(branch.options["lora"], parent.options["lora"])
             self.assertEqual(branch.state["stage"], "abc")
             self.assertEqual(branch.state["prefix"], [1, 2])
             self.assertEqual(branch.state["abc_cut"], "X:1\nK:C\nC|")

@@ -40,9 +40,46 @@ fn append(builder: &mut tar::Builder<GzEncoder<Vec<u8>>>, root: &Path, path: &Pa
     }
 }
 
+/// Add the page's and the program's own sources to the build's fingerprint.
+fn fingerprint(hash: &mut Sha256, root: &Path, path: &Path) {
+    if path.is_dir() {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let mut entries: Vec<_> = fs::read_dir(path)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        entries.sort();
+        for entry in entries {
+            fingerprint(hash, root, &entry);
+        }
+    } else if matches!(
+        path.extension().and_then(|s| s.to_str()),
+        Some("rs" | "html" | "css" | "js")
+    ) {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let name = path.strip_prefix(root).unwrap().to_string_lossy();
+        hash.update(name.replace('\\', "/").as_bytes());
+        hash.update(fs::read(path).unwrap());
+    }
+}
+
 fn main() {
     let manifest = env::var("CARGO_MANIFEST_DIR").unwrap();
     let root = Path::new(&manifest).join("../../..");
+    // WildSongBench is optional local evaluation data. Keep it out of release builds.
+    let web = root.join("src/web");
+    let local = web.join("wsb.local.json");
+    println!("cargo:rerun-if-changed={}", web.display());
+    let wsb = if env::var("PROFILE").as_deref() == Ok("debug") && local.is_file() {
+        fs::read(local).expect("read local WildSongBench examples")
+    } else {
+        b"[]".to_vec()
+    };
+    fs::write(
+        Path::new(&env::var("OUT_DIR").unwrap()).join("wsb.json"),
+        wsb,
+    )
+    .unwrap();
     assert!(
         root.join("uv.lock").is_file(),
         "Run uv lock before building a native release"
@@ -61,4 +98,11 @@ fn main() {
     )
     .unwrap();
     println!("cargo:rustc-env=ACEMUSIC_RUNTIME_REVISION={revision}");
+    // Tells two builds of one version apart: a client asks a running service for it.
+    let mut hash = Sha256::new();
+    hash.update(revision.as_bytes());
+    fingerprint(&mut hash, &root, &web);
+    fingerprint(&mut hash, &root, &root.join("src/crates/acemusic/src"));
+    let build = format!("{:x}", hash.finalize());
+    println!("cargo:rustc-env=ACEMUSIC_BUILD={}", &build[..16]);
 }

@@ -1,0 +1,14 @@
+Checked against audio.cpp b677fc9b75177cc4cafb23a0912c0668f74039ee
+(install.py --check-patches; a test fails when PIN moves until this line does)
+
+--- a/src/models/yingmusic_singer_plus/denoiser.cpp
++++ b/src/models/yingmusic_singer_plus/denoiser.cpp
+@@ -129,7 +129,7 @@
+                     // Existing linear CFG uses negative + scale * (positive-negative).
+                     prediction = modules::FlowSamplerCfgGraphModule().build(ctx, positive, negative, guidance_);
+                 }
+-                auto updated = modules::FlowSamplerEulerGraphModule({}).build(ctx, state, prediction, dt_);
++                auto updated = modules::FlowSamplerEulerGraphModule().build(ctx, state, prediction, dt_);
+                 return modules::DeviceDenoiserGraph{state, prediction, updated};
+             });
+         frames_ = frames;

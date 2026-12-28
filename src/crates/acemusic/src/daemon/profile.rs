@@ -336,6 +336,7 @@ impl App {
         let response = json!({"id":id, "created":true});
         let app = self.clone();
         let handle = std::thread::spawn(move || {
+            app.make_way();
             let result = app
                 .engine()
                 .call(

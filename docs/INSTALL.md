@@ -12,7 +12,8 @@ The [README](../README.md#install) has the one-line install. This page covers wh
 | NVIDIA GPU, Linux | vLLM for the language model, PyTorch for the DiT and audio decoder | Both workers stay on the GPU. vLLM's cache and memory share are sized to the card (`--kv-cache-memory-bytes`, `--gpu-memory-utilization`). |
 | AMD GPU, Windows | the captured-graph runtime for the language model, PyTorch for the DiT and audio decoder | Language model 2.5 GiB at 4 bits, measured on an RX 9060 XT with the ROCm build of PyTorch; no C++ build and no GGUF conversion. |
 | AMD GPU, Linux | vLLM for the language model, PyTorch for the DiT and audio decoder | Both workers share the card. The service sizes vLLM's KV cache and memory share to the card (2 GiB and 0.5 of a 16 GiB one); `--lm-backend nanovllm` runs without the ROCm wheel. |
-| Moore Threads GPU, Linux | the MUSA build of vLLM for the language model, PyTorch for the DiT and audio decoder | Both workers share the card, and the released DSpark drafter is used by default. Language model weights 3.95 GiB at bfloat16 and 2.49 GiB at FP8, plus the 2.9 GB drafter, on an MTT S5000; no C++ build and no GGUF conversion. [Steps and precisions](MUSA.md). |
+| Hygon DCU, Linux | vLLM's DTK build for the language model, PyTorch for the DiT and audio decoder | 9.9 GB of weights on a 64 GB card; `--lm-backend nanovllm` runs without the DTK vLLM wheel. [Steps and precisions](HYGON_DCU.md). |
+| Moore Threads GPU, Linux | the MUSA build of vLLM for the language model, PyTorch for the DiT and audio decoder | Both workers share the card, and the released DSpark drafter is used by default. Language model weights 1.96 GiB at INT4, 2.49 GiB at FP8 and 3.95 GiB at bfloat16, plus the 2.9 GB drafter, on an MTT S5000; no C++ build and no GGUF conversion. [Steps and precisions](MUSA.md). |
 | NVIDIA GPU with 10 GB, Windows or Linux | the same, with `ACEMUSIC_LOW_VRAM=1` and an INT8 language model | 4.2 GiB + 4.2 GiB at once on an RTX 3080 |
 | GPU with 8 GB | the same, with `--staged` | 4.2 GiB, one worker at a time (emulated on an RTX 3080) |
 | Anything else: other GPUs through Vulkan, or CPU | `--backend cpp` (you ask for it) | On an M5 Max, with the draft model: language model 6.6 GB at F16, 4.9 GB at 8-bit, 4.3 GB at 4-bit; DiT and audio decoder 5.2 GB of their own, plus up to 4.5 GB of weight-file pages the system can drop. Other devices not measured. |
@@ -21,13 +22,13 @@ With an NVIDIA GPU the service picks the precision and the memory switches from 
 
 The backend is picked from the platform: Apple silicon gets MLX, and everything else gets PyTorch with vLLM where the environment has vLLM. `--backend` and `--lm-backend` override the choice. The C++ package workflow builds Metal, Vulkan and CPU worker programs. `--lm-backend transformers` runs the language model in stock Transformers instead of vLLM or MLX, on any device Transformers supports (`--lm-device`, default `cuda`, then `mps`, then `cpu`); it is a slower, portable baseline that keeps Transformers' own attention-backend selection. `--lm-backend nanovllm` runs a hand-written Qwen3.5 backbone whose decode step is a single captured HIP graph (AOTriton for the prefill, a Triton kernel that reads the live cache length for the decode), with the linear layers packed to 4 bits as it loads (`--bits 8` keeps a rounding closer to bfloat16, `--bits 16` keeps bfloat16); it is the fastest option on an AMD GPU under ROCm — 1.2× llama.cpp at the same weight width — and keeps the same sampling recipe. An AMD GPU has no vLLM build for Windows, so there the service pins `--lm-backend nanovllm`, which needs no C++ build and no GGUF conversion; on Linux it pins `--lm-backend vllm`, the ROCm wheel installed below. `ACEMUSIC_AUTO_CONFIG=0` hands every choice back to you, and `--lm-backend nanovllm` or `cpp` still run where you prefer them. On Linux, automatic `acemusic setup` installs the ROCm vLLM build below for an AMD GPU; on Windows it stops on an AMD GPU, naming the environment to prepare instead (see [AMD GPU on Windows](#amd-gpu-on-windows)); that path was checked with `torch 2.14.0+rocm10.1.0` and the `rocm-sdk-*` 10.1.0 wheels on CPython 3.14 x64. See the backend README for measurements.
 
-A Moore Threads GPU has no automatic plan and no `acemusic setup` path: the service recognises NVIDIA, Apple and AMD cards only, so it stops and points at [Moore Threads GPU (MUSA)](MUSA.md). That page installs PyTorch's MUSA build, vLLM's MUSA build and the MATE kernels with pip in an environment you own; this page has no uv or requirements step for it. Start the service from that environment with `ACEMUSIC_PYTHON` set: the service starts vLLM and PyTorch and uses the released drafter in `drafter/` by default. bfloat16 has the best support on that platform; FP8 also runs, and INT4 is not supported on an MTT S5000.
+A Moore Threads GPU has no automatic plan and no `acemusic setup` path: the service recognises NVIDIA, Apple and AMD cards only, so it stops and points at [Moore Threads GPU (MUSA)](MUSA.md). That page installs PyTorch's MUSA build, vLLM's MUSA build and the MATE kernels with pip in an environment you own; this page has no uv or requirements step for it. Start the service from that environment with `ACEMUSIC_PYTHON` set: the service starts vLLM and PyTorch and uses the released drafter in `drafter/` by default. bfloat16, FP8 and INT4 (`lm-int4`) all run on an MTT S5000; with the native MP31 W4A16 kernel in Moore Threads' optimized vLLM build, INT4 is the fastest and smallest.
 
 Native clients prepare their Python environment with uv. Developers need Python 3.12 or later (Windows vLLM: 3.13, ROCm on Linux or Windows: 3.14); building the CLI needs Rust 1.89 or later (the desktop app 1.90). Disk: about 13 GB for the four model directories, plus the inference environment.
 
 ## Install
 
-One line installs the `acemusic` program, its Python environment and the models for your GPU, the same steps the desktop client runs on first start:
+On a first install, one line installs the `acemusic` program, its Python environment and the models for your GPU. If a CLI already exists at the install path, the scripts replace only the program. They leave the running service, settings and models alone:
 
 ```sh
 curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh    # macOS (Apple silicon), Linux (x86-64)
@@ -39,7 +40,7 @@ irm https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/ins
 
 Then `acemusic run "Warm jazz piano" -o piano.flac`. The scripts are [install.sh](../src/tools/install.sh) and [install.ps1](../src/tools/install.ps1); they check the download against its published checksum and leave PATH and shell startup files alone.
 
-The desktop client lives in `src/desktop/` and reuses the current web page. The CLI and desktop share one Rust service and one uv-managed Python environment. See [desktop and environment setup](desktop.md) for native installation, first launch, supported platforms and developer builds.
+The desktop client lives in `src/desktop/` and reuses the current web page. The CLI and desktop share one Rust service and the same set of uv-managed Python environments. See [desktop and environment setup](desktop.md) for native installation, first launch, supported platforms and developer builds.
 
 The following steps are for developers working from source.
 
@@ -53,10 +54,11 @@ Then install the part that matches your machine. With [uv](https://docs.astral.s
 | Machine | Command |
 | --- | --- |
 | Mac with Apple silicon | `uv sync --extra mlx` |
-| Linux with an NVIDIA GPU | `uv sync --extra pytorch --extra vllm` |
+| Linux with an NVIDIA GPU | `uv sync --managed-python --extra pytorch --extra vllm` (a system Python also needs its headers, such as `python3-dev`, for vLLM's Triton) |
 | Windows with an NVIDIA GPU | `uv sync --extra vllm` (Python 3.13) |
 | Linux with an AMD GPU | the three commands below (Python 3.14) |
 | Windows with an AMD GPU | [AMD GPU on Windows](#amd-gpu-on-windows) below (Python 3.14) |
+| Linux with a Hygon DCU | no uv extra: prepare the DTK environment with pip first, see [Hygon DCU](HYGON_DCU.md) (Python 3.12, or 3.11 on DTK 26.04) |
 | Linux with a Moore Threads GPU | no uv extra: prepare the MUSA environment with pip first, see [Moore Threads GPU (MUSA)](MUSA.md) |
 | C++ backend | `uv sync`, then install the matching [prebuilt C++ programs](../acemusic/backend/README.md#run-the-c-backend) and prepare the GGUF weights. |
 
@@ -128,7 +130,7 @@ powershell -ExecutionPolicy Bypass -File src/tools/install.ps1 -Rollback
 
 Run from a source checkout without `-Archive`, `install.ps1` builds the program with `cargo build --release --locked` (Rust and the MSVC build tools) and installs the result.
 
-Both scripts write to `~/.local/bin` (`%USERPROFILE%/.local/bin`; `--prefix DIR`, `-Prefix DIR` or `ACEMUSIC_INSTALL_DIR` choose another directory), keep the previous program, and do not touch `PATH`, shell configuration, models or songs. They install the program; `acemusic setup` prepares Python and dependencies. Supply the model files separately. A service that is running during an installation keeps the program it was started with until it is stopped and started again.
+Both scripts write to `~/.local/bin` (`%USERPROFILE%/.local/bin`; `--prefix DIR`, `-Prefix DIR` or `ACEMUSIC_INSTALL_DIR` choose another directory), keep the previous program, and do not touch `PATH`, shell configuration, models or songs. They install the program; `acemusic setup` prepares Python and dependencies. `acemusic download` fetches the models. A service that is running during an installation keeps the program it was started with until it is stopped and started again.
 
 `acemusic service start` always starts a detached background process. It waits for
 model readiness, then returns the terminal; Ctrl-C during that wait only exits the
@@ -139,7 +141,61 @@ See the [command reference](../skills/acemusic/references/cli.md) and the [servi
 
 ## Models
 
+Apple silicon uses the same MLX environment for Flash, both ACE-Step versions and YuE2. Install the `mlx` extra from source. The model-specific Torch extras below apply to PyTorch installations. The original model files work directly. Switching backends needs no converted weights. SheetSage2 stays separate.
+
+On MLX, ACE-Step 1.5 automatically uses 8-bit LM projections for the 0.6B LM, and on Macs with at least 24 GiB of memory. Below 24 GiB, ACE-Step 1.5 runs in stages. The staged 4B LM and YuE2 use 8 bits with at least 16 GiB, otherwise 4 bits. These thresholds are estimates. Override with `--bits 4`, `--bits 8` or `--bits 16`. This is an in-memory choice. It leaves the audio models and files unchanged. ACE-Step 1.0 has no music LM. Use `--backend pytorch` for the Torch path. On Linux with NVIDIA, ACE-Step 1.5 can automatically use an installed vLLM profile with at least 24 GiB of available GPU memory and no explicit device or staging override. Otherwise it uses Transformers. The built-in C++ backend is specific to Flash. [audio.cpp](AUDIOCPP.md) is a separate backend for compatible GGUF models. See the [model guide](MODELS.md) to choose by task.
+
 All backends read one models directory: the saved setting, otherwise `models/` in a source checkout or `~/.local/share/acemusic/models/` in a package installation. `--models` overrides it. You can also set it from the page, under the directory settings.
+
+Flash defaults to 16 midpoint steps. For cover transcription, add SheetSage2 and MERT in Setup or run the following commands.
+
+```sh
+acemusic download --sheetsage2
+acemusic setup --sheetsage2
+```
+
+YuE2 renders the full song before playback. On a graphics card it needs 8 GB. Below 12 GB its two models take turns there, and the one that waits stays in your computer's memory; keep about 7 GB of that free. Choose melody and chords, melody only or direct generation without ABC. Include tempo, key and meter in the description.
+
+```sh
+acemusic setup --model yue2
+acemusic service start --model yue2
+```
+
+The [YuE2 weights](https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE) use CC BY-NC 4.0 with additional permissions for individual creators.
+For PyTorch from source, add `--extra yue2` to your usual sync command. Keep a device-specific PyTorch
+build if you installed one manually and add tiktoken if missing. SheetSage2 uses its own Python 3.11 environment.
+
+Leave target length blank or enter `-1` for automatic length on the optional models. YuE2 stops on its end token, up to 360 seconds. ACE-Step 1.5 plans a duration with its LM before generating five codes per second. ACE-Step 1.0 draws a duration between 30 and 240 seconds using the song seed. Set a maximum to limit any of these, or enter a positive whole number of seconds for a fixed length.
+
+**ACE-Step 1.5 (optional)**
+
+Select ACE-Step 1.5 in desktop Setup, on its own or alongside Flash. The default 4B LM, XL SFT DiT, shared text encoder and official VAE need 18.58 GiB.
+
+Choose [ScragVAE](https://huggingface.co/scragnog/Ace-Step-1.5-ScragVAE) in Setup or pass `--step-vae scragvae` to both setup and service start to use the community decoder. Switch back in Settings or use `--step-vae official`. Each decoder has its own folder. Installing both keeps your selection.
+
+Setup downloads the selected files from Hugging Face and, on PyTorch, prepares an isolated environment for all 1.5 recipes. Managed environments reuse the uv cache. Explicit developer interpreters are checked and left unchanged. For PyTorch from source use the `step15` extra. To preview an installation or run the model from the command line, use
+
+```sh
+acemusic download --model ace-step-1.5 --dry-run --json
+acemusic setup --model ace-step-1.5
+acemusic service start --model ace-step-1.5
+```
+
+Choose `--step-lm 0.6B` for the smaller LM. Repeat `--step-dit` with `turbo`, `sft`, `xl-turbo` or `xl-sft` to install more weights. Serve one DiT at a time. Turbo uses 8 steps with no guidance. SFT uses 50 steps with guidance 7. The LM runs without CFG. Choose a duration from 10 to 600 seconds in whole seconds, or leave it blank for the LM to choose. Use Flash for ABC output and retakes.
+
+To make a cover, drag a library song into **Reference song** or use `acemusic run "jazz" --cover song.wav`. ACE-Step 1.5 encodes the recording into 5 Hz music codes and skips the LM. It needs no transcription. Flash and YuE2 follow the song's ABC score. If none is available, install SheetSage2 in Setup to transcribe it. ACE-Step 1.0 does not support covers.
+
+On ACE-Step 1.5, enable streaming in the composer to listen before the song finishes. The CLI streams by default. Use `--whole-song` for a single render. Every streamed window costs as much DiT time as the whole song, so stream with a Turbo DiT; with SFT on a Mac a whole song is finished sooner. Short songs may fit in one window. With `--staged`, 1.5 finishes generating codes before loading the DiT.
+
+**ACE-Step 1.0 (optional)**
+
+Choose ACE-Step 1.0 in Setup or reopen Setup from Settings. This downloads 7.71 GiB and, on PyTorch, prepares a separate environment. PyTorch source installs use `--extra step15 --extra step10`. The text encoder and DiT generate whole songs of 10–240 seconds. This model has no music LM. Lyrics use simplified normalization with Mandarin pinyin.
+
+```sh
+acemusic download --model ace-step-1.0 --dry-run --json
+acemusic setup --model ace-step-1.0
+acemusic service start --model ace-step-1.0
+```
 
 To choose a model set and LM precision explicitly, start the service before running a song:
 
@@ -154,7 +210,41 @@ MLX and PyTorch/vLLM also accept individual `--target`, `--drafter`, `--dit` and
 | `lm/` | the language model, its tokenizer and the loop weights |
 | `drafter/` | the DSpark draft model that speeds the language model up |
 | `dit/` | the DiT and its text tokenizer |
-| `decoder/` | the audio decoder |
+| `decoder/` | the Flash audio decoder |
+| `step10/` | ACE-Step 1.0 UMT5, DiT, MusicDCAE, vocoder |
+| `step15/` | ACE-Step 1.5 LM, DiT, Qwen3-Embedding, VAE |
+| `yue2/` and `yue2/vae/` | the YuE2 models, tokenizer and verified inference code |
+| `sheetsage2/` | optional transcription models and environment |
+| `audio-encoder/` | optional encoder and tokenizer for uploaded songs, and the Hissyfilter ([Covers](COVER.md)) |
 | `gguf/` | the converted files for the C++ backend |
 
 On Apple silicon, MLX uses the full `drafter/`. On NVIDIA, the default vLLM configuration generates songs with the language model alone. To enable optional drafting, run `acemusic setup --with-drafter`. Setup prepares the music vocabulary locally from the full drafter and enables it for the matching language model at the next automatic service start. The reviewed release supplies the BF16 drafter in `drafter/` for these target precisions.
+
+### Download sources
+
+Some networks do not reach Hugging Face or GitHub, or only slowly. ACE Music tries the official address and its mirrors when a download begins and takes the official one when it answers well. If a download stops, is refused for too many requests or stays below 256 KB/s, it goes on from another source where it was. With **Mirrors** the order is turned around, and **Official sources** never asks a mirror. Choose in Setup, or in **Settings → General → Download source**; `ACEMUSIC_DOWNLOAD_SOURCE=auto|official|mirror` does the same for a command.
+
+| What | Official source | Mirrors |
+| --- | --- | --- |
+| ACE Music V1 Flash | Hugging Face | ModelScope, hf-mirror.com |
+| Other models | Hugging Face | hf-mirror.com |
+| llama.cpp, stable-diffusion.cpp, audio.cpp, uv, Python, updates of the app | GitHub | gh-proxy.com, ghproxy.net |
+| Python packages | PyPI | Alibaba Cloud, Tsinghua University |
+| PyTorch for Windows | download.pytorch.org | Alibaba Cloud, Nanjing University |
+
+Files are checked against their published checksums, and updates of the app against its signature, wherever they come from. An access token is sent to its own hub only, so a private repository needs the official source. A proxy set in the system or in `HTTPS_PROXY` is used, and `HF_ENDPOINT` names a Hugging Face mirror of your own. The ROCm packages for AMD GPUs have no mirror.
+
+## LoRA
+
+Choose **LoRA ＋** beside the running model. Browse the community on Hugging Face, download a matching adapter, then paste the absolute path to its `.safetensors` file or PEFT folder on the service machine. Flash takes an LM adapter (arrangement, melody, singing), a DiT adapter (timbre and sound), or one of each. YuE2 uses LM adapters. ACE-Step 1.0 and 1.5 use DiT adapters. Match the 1.5 size and variant.
+
+One standard linear LoRA is active at a time, or one per model on Flash. A Flash DiT LoRA needs the PyTorch or MLX audio backend. Strength defaults to 1 and must be above 0 and at most 2. Loading and unloading restart the service. Changing models clears the adapter. Songs keep their LoRA label and strength. To resume, restore the same weights and strength.
+
+For a command-line launch, use `acemusic service start --lora /path/to/style.safetensors --lora-scale 0.75`. Add `--dit-lora /path/to/sound.safetensors --dit-lora-scale 0.75` for the Flash DiT, with or without `--lora`. Restart from the command line to change that choice. Flash on C++ also needs the Python `gguf` package.
+
+## If Flash fails to warm up
+
+When a model switch fails, the app restores the previous selection. Look for the service log path in the notice or in Settings. For a foreground service, check the terminal.
+
+- **Linux, NVIDIA.** For `nvcc fatal: Unknown option '--compress-mode=size'` while building FlashInfer sampling, check the compiler path in the log and run that compiler with `--version`. Flash checks `FLASHINFER_NVCC`, then `CUDA_HOME`, `CUDA_PATH` and `PATH`. If the compiler probe is inconclusive, set `VLLM_USE_FLASHINFER_SAMPLER=0` before starting a new service to try native sampling. An explicit setting takes precedence.
+- **Windows.** If the error mentions `libtorchcodec_core5.dll` and `av_channel_layout`, run `where.exe ffmpeg` and `where.exe avutil-57.dll` in the same terminal you launch from. Record the paths and `ffmpeg -version` output. If multiple installations appear, retry from a fresh terminal with only one compatible FFmpeg installation on that terminal’s PATH. Keep the original DLLs in place.

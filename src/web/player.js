@@ -7,15 +7,147 @@ export const clock = (value) => {
 // Whether a song that should start by itself starts now, after one stretch of an audio
 // event has been appended.
 //
-// Stored audio starts at once. A song being generated first sends a short packet (about
+// Stored audio starts at once. Flash first sends a short packet (about
 // 4.5 s) cut from its first window, and the rest of that window when the decoder has
 // finished it. Starting on the short packet lets the playback reach the end of the first
 // window before a slow machine has rendered the second one; starting when the first
 // window is complete gives the second window that much more time. `windowDecoded` says
 // that a decoder event has been seen for this song, `last` that the stretch just
 // appended ends the event.
-export const startsPlayback = (event, windowDecoded, last) =>
-  Boolean(event.retained) || (windowDecoded && last);
+// ACE-Step 1.5 and the ACE Music API publish whole packets without a separate
+// Flash decoder event. Use the song's model even when replaying on another service.
+export const startsPlayback = (event, windowDecoded, last, model) =>
+  Boolean(event.retained) || (last && (windowDecoded || ["ace-step-1.5","acemusic-api"].includes(model)));
+
+// Plain HTTP and browsers that cannot load the worklet use scheduled Web Audio
+// buffers. Store each range once so seeking never copies the rest of the song.
+class BufferedOutput {
+  constructor(context, output) {
+    this.context = context;
+    this.output = output;
+    this.chunks = [];
+    this.sources = new Set();
+    this.position = 0;
+    this.play = false;
+    this.finished = false;
+    this.port = {postMessage: (data) => this.receive(data), onmessage: null};
+  }
+  connect() {}  // Each scheduled source connects to the volume control directly.
+
+  receive(data) {
+    if (data.kind === "chunk") {
+      const {start, end, samples} = data;
+      const buffer = this.context.createBuffer(2, end - start, 48000);
+      const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
+      for (let i = 0; i < end - start; i++) {
+        left[i] = samples[2 * i];
+        right[i] = samples[2 * i + 1];
+      }
+      const chunk = {start, end, buffer};
+      this.chunks.push(chunk);
+      if (this.play) {
+        if (this.sources.size) this.schedule(chunk);
+        else this.start();
+      }
+    }
+    if (data.kind === "play") {
+      this.play = data.value;
+      if (this.play && this.sources.size) return;
+      if (this.play) this.start();
+      else { this.stop(); this.report("paused"); }
+    }
+    if (data.kind === "seek") {
+      this.stop();
+      this.position = data.position;
+      if (this.play) this.start();
+    }
+    if (data.kind === "end") {
+      this.finished = true;
+      if (this.play && !this.sources.size) this.start();
+    }
+    if (data.kind === "reset") {
+      this.stop();
+      this.chunks = [];
+      this.position = 0;
+      this.finished = false;
+      this.play = false;
+      this.report("paused");
+    }
+  }
+
+  now() {
+    if (!this.sources.size) return this.position;
+    const elapsed = (this.context.currentTime - this.began) * 48000;
+    return Math.min(this.position + elapsed, this.chunks.at(-1).end);
+  }
+
+  stop() {
+    this.position = this.now();
+    for (const source of this.sources) {
+      source.onended = null;
+      source.stop();
+    }
+    this.sources.clear();
+    clearInterval(this.timer);
+  }
+
+  schedule(chunk) {
+    const source = this.context.createBufferSource();
+    source.buffer = chunk.buffer;
+    source.connect(this.output);
+    source.onended = () => {
+      if (!this.sources.delete(source) || this.sources.size) return;
+      clearInterval(this.timer);
+      this.position = this.chunks.at(-1).end;
+      this.start();
+    };
+    // Use the same audio clock for all ranges. A delayed network packet may
+    // arrive after the last frame played but before its ended event fires.
+    const delay = Math.max(0, chunk.start - this.position) / 48000;
+    const offset = Math.max(0, this.position - chunk.start) / 48000;
+    const when = this.began + delay;
+    if (delay && when < this.context.currentTime) this.began += this.context.currentTime - when;
+    this.sources.add(source);
+    source.start(this.began + delay, offset);
+  }
+
+  start() {
+    const end = this.chunks.at(-1)?.end ?? 0;
+    if (this.position >= end) {
+      if (this.finished) this.play = false;
+      this.report(this.finished ? "ended" : "buffering");
+      return;
+    }
+    this.began = this.context.currentTime;
+    for (const chunk of this.chunks) {
+      if (chunk.end > this.position) this.schedule(chunk);
+    }
+    this.timer = setInterval(() => this.report("playing"), 250);
+    this.report("playing");
+  }
+
+  report(state) { this.port.onmessage?.({data: {state, position: this.now()}}); }
+}
+
+// Some devices reject a 48 kHz context. Playback can resample.
+export function playbackContext() {
+  try {
+    return new AudioContext({sampleRate: 48000});
+  } catch (error) {
+    if (error.name !== "NotSupportedError") throw error;
+    return new AudioContext();
+  }
+}
+
+// Safari on iPhone and iPad treats Web Audio as "ambient" sound, which the ring/silent switch
+// mutes while the clock keeps running. Music is playback, like an <audio> element. The session
+// belongs to the page, so this also covers the score, the Studio and the compared takes.
+export function playThroughSilentSwitch(browser = globalThis.navigator) {
+  try {
+    if (browser?.audioSession) browser.audioSession.type = "playback";
+  } catch { /* Playback still works with the switch off. */ }
+}
+playThroughSilentSwitch();
 
 export class AudioPlayer {
   constructor(canvas, onPosition) {
@@ -25,61 +157,105 @@ export class AudioPlayer {
     this.peaks = [];
     this.position = 0;
     this.frontier = 0;
+    this.length = 0;     // how long the song will be, when known before all of it is here
     this.cut = 0;
+    this.until = 0;
     this.state = "paused";
     this.finished = false;
     this.requested = false;
     this.playbackGain = 1;
+    this.volume = 1;
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
+  // Keep the server's playback level separate from the listener's preference.
+  // Smooth live changes to avoid clicks without altering the buffered PCM.
+  setVolume(volume, playbackGain = this.playbackGain) {
+    this.volume = volume;
+    this.playbackGain = playbackGain;
+    this.output?.gain.setTargetAtTime(volume * playbackGain, this.context.currentTime, 0.01);
+  }
+  async setupOutput() {
+    this.output = this.context.createGain();
+    if (this.context.audioWorklet) {
+      try {
+        await this.context.audioWorklet.addModule("/worklet.js");
+        this.node = new AudioWorkletNode(this.context, "ace-stream-player", {outputChannelCount: [2]});
+      } catch (error) {
+        console.warn("Could not start AudioWorklet, using buffered playback", error);
+      }
+    }
+    this.node ??= new BufferedOutput(this.context, this.output);
+    this.output.gain.value = this.playbackGain * this.volume;
+    this.node.connect(this.output);
+    this.output.connect(this.context.destination);
+    this.node.port.onmessage = ({data}) => {
+      this.state = data.state;
+      this.position = data.position / 48000;
+      if (data.state === "ended") this.requested = false;
+      this.onPosition(data.state, this.position, this.frontier);
+      this.draw();
+    };
+    for (const chunk of this.data) this.node.port.postMessage(chunk, [chunk.samples.buffer]);
+    this.data = [];
+    if (this.finished) this.node.port.postMessage({kind:"end"});
+    if (this.position) this.node.port.postMessage({kind:"seek", position:Math.round(this.position * 48000)});
+  }
+
   async initialize() {
     if (!this.context) {
-      this.context = new AudioContext({sampleRate: 48000});
-      this.setup = this.context.audioWorklet.addModule("/worklet.js").then(() => {
-        this.node = new AudioWorkletNode(this.context, "ace-stream-player", {outputChannelCount: [2]});
-        const gain = this.context.createGain();
-        gain.gain.value = this.playbackGain;
-        // What is heard also goes to an analyser, for the visual pulse of the play bar.
-        this.analyser = this.context.createAnalyser();
-        this.analyser.fftSize = 1024;
-        this.analyser.smoothingTimeConstant = 0.55;
-        this.spectrum = new Uint8Array(this.analyser.frequencyBinCount);
-        this.node.connect(gain);
-        gain.connect(this.context.destination);
-        gain.connect(this.analyser);
-        this.node.port.onmessage = ({data}) => {
-          this.state = data.state;
-          this.position = data.position / 48000;
-          if (data.state === "ended") this.requested = false;
-          this.onPosition(data.state, this.position, this.frontier);
-          this.draw();
-        };
-        this.data.forEach((chunk) => this.node.port.postMessage(chunk, [chunk.samples.buffer]));
-        this.data = [];
-        if (this.finished) this.node.port.postMessage({kind:"end"});
-      });
+      this.context = playbackContext();
+      this.setup = this.setupOutput();
     }
     // Resume synchronously from the click, before waiting for module loading.
     await Promise.all([this.context.resume(), this.setup]);
   }
-  // Level of the lowest bands being played (about 45 to 190 Hz), 0..1.
-  bass() {
-    if (!this.analyser) return 0;
-    this.analyser.getByteFrequencyData(this.spectrum);
-    return (this.spectrum[1] + this.spectrum[2] + this.spectrum[3] + this.spectrum[4]) / (4 * 255);
+  // A manual Play click can also grant permission to an earlier autoplay
+  // request. Follow the visible button until playback actually starts.
+  toggle() { return this.setPlaying(!this.requested); }
+  replay() { return this.setPlaying(true, true); }
+
+  // A native player can take over even while the browser is blocking resume().
+  pause() {
+    this.pending = null;
+    this.requested = false;
+    this.node?.port.postMessage({kind:"play", value:false});
+    this.state = "paused";
+    this.onPosition(this.state, this.position, this.frontier);
   }
-  async toggle() {
-    await this.initialize();
-    this.requested = !this.requested;
-    if (this.requested && this.finished && this.position >= this.frontier) this.seek(0);
-    this.node.port.postMessage({kind:"play", value:this.requested});
+
+  async setPlaying(play, restart = false) {
+    // A browser can hold resume() until the next gesture. A later click or
+    // song switch must win even if the older promise settles last.
+    const intent = {};
+    this.pending = intent;
+    try {
+      await this.initialize();
+      if (this.pending !== intent) return;
+      if (play) this.beforePlay?.();
+      this.requested = play;
+      if (restart || (play && this.finished && this.position >= this.frontier)) this.seek(0);
+      this.node.port.postMessage({kind:"play", value:play});
+    } finally {
+      if (this.pending === intent) this.pending = null;
+    }
   }
-  async replay() {
-    await this.initialize();
-    this.requested = true;
-    this.seek(0);
-    this.node.port.postMessage({kind:"play", value:true});
+  /** The spectrum of what is playing now, before the volume, for pictures that move with it. */
+  spectrum() {
+    if (!this.requested || !this.output) return null;
+    if (!this.analyser) {
+      this.analyser = this.context.createAnalyser();
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0;
+      this.analyser.minDecibels = -85;
+      this.analyser.maxDecibels = -15;
+      (this.node instanceof BufferedOutput ? this.output : this.node).connect(this.analyser);
+      this.bins = new Uint8Array(this.analyser.frequencyBinCount);
+    }
+    this.analyser.getByteFrequencyData(this.bins);
+    return {bins: this.bins, width: this.context.sampleRate / this.analyser.fftSize};
   }
+  // The seconds the waveform spans. It stays the same while a song of known length loads.
+  get duration() { return this.finished ? Math.max(1, this.frontier) : Math.max(this.length || 10, this.frontier); }
   seek(seconds) {
     this.position = Math.max(0, Math.min(seconds, this.frontier));
     this.node?.port.postMessage({kind:"seek", position:Math.round(this.position * 48000)});
@@ -87,8 +263,9 @@ export class AudioPlayer {
     this.draw();
   }
   reset() {
-    this.position = 0; this.frontier = 0; this.cut = 0; this.state = "paused"; this.requested = false;
-    this.finished = false; this.data = []; this.peaks = [];
+    this.pending = null;
+    this.position = 0; this.frontier = 0; this.cut = 0; this.until = 0; this.state = "paused"; this.requested = false;
+    this.finished = false; this.length = 0; this.data = []; this.peaks = []; this.shown = null;
     this.node?.port.postMessage({kind:"reset"});
     this.draw();
   }
@@ -109,38 +286,39 @@ export class AudioPlayer {
       this.peaks.push(peak);
     }
   }
-  replaceRecording(chunks) {
-    // Replace the buffered source atomically while retaining the playback and edit positions.
-    this.peaks = [];
-    for (const chunk of chunks) this.addPeaks(chunk.samples);
-    if (this.node) {
-      this.node.port.postMessage({kind:"recording", chunks}, chunks.map(chunk => chunk.samples.buffer));
-    } else {
-      this.data = chunks;
-    }
+  finish() {
+    this.finished = true;
+    this.node?.port.postMessage({kind:"end"});
+    // Short recordings switch away from the ten-second streaming scale.
     this.draw();
   }
-  finish() { this.finished = true; this.node?.port.postMessage({kind:"end"}); }
   draw() {
     const canvas = this.canvas;
     const width = Math.round(canvas.clientWidth * devicePixelRatio);
     const height = Math.round(canvas.clientHeight * devicePixelRatio);
+    const bars = Math.max(1, Math.floor(width / (3 * devicePixelRatio)));
+    const duration = this.duration;
+    // The position moves on every report, but a 3-pixel bar changes colour only every few
+    // hundred milliseconds: draw only when something visible has changed.
+    const played = Math.floor(this.position * bars / duration);
+    const view = [width, height, devicePixelRatio, bars, duration, played, this.peaks.length, this.cut, this.until].join();
+    if (view === this.shown) return;
+    this.shown = view;
     if (width !== canvas.width || height !== canvas.height) { canvas.width = width; canvas.height = height; }
     const ctx = canvas.getContext("2d");
     ctx.clearRect(0,0,width,height);
-    const bars = Math.max(1, Math.floor(width / (3 * devicePixelRatio)));
-    const duration = this.finished ? Math.max(1,this.frontier) : Math.max(10,this.frontier);
     for (let i = 0; i < bars; i++) {
       const a = Math.floor(i * duration * 100 / bars);
       const b = Math.max(a + 1, Math.floor((i + 1) * duration * 100 / bars));
       let peak = 0;
       for (let j = a; j < Math.min(b, this.peaks.length); j++) peak = Math.max(peak,this.peaks[j]);
       const h = Math.max(2,Math.min(height,peak * height * 1.3));
-      ctx.fillStyle = i * duration / bars <= this.position ? "#f6f6f6" : "#3d3d3d";
+      ctx.fillStyle = i <= played ? "#f6f6f6" : "#3d3d3d";
       ctx.fillRect(i * width / bars, (height - h) / 2, Math.max(1, devicePixelRatio), h);
     }
-    if (this.cut > 0 && this.cut <= this.frontier) {
-      const x = Math.min(width - 1, this.cut / duration * width);
+    for (const mark of [this.cut, this.until]) {
+      if (!(mark > 0 && mark <= this.frontier)) continue;
+      const x = Math.min(width - 1, mark / duration * width);
       ctx.fillStyle = "#2f5bff";
       ctx.fillRect(x, 0, Math.max(1,devicePixelRatio), height);
     }

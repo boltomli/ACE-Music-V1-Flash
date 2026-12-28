@@ -344,19 +344,23 @@ def load_looped(checkpoint, *, device, dtype, context=DEFAULT_CONTEXT, depth=Non
     model.injection = LoopInjection(checkpoint / "loop", config.hidden_size, context, dtype)
 
     state, packed, prefix = {}, {}, "model.language_model."
-    for shard in sorted(checkpoint.glob("*.safetensors")):
-        from safetensors.torch import load_file
+    from ....lora import flash_weights
+    from safetensors.torch import load_file
 
-        for name, value in load_file(str(shard)).items():
-            if not name.startswith(prefix):
-                raise ValueError(f"the checkpoint holds weights this runtime does not use: {name}")
-            local = _rename(name[len(prefix) :])
-            head, _, kind = local.rpartition(".")
-            # A W8A8 checkpoint keeps the name ``weight`` but stores an int8 tensor there.
-            if kind in PACKED_SUFFIXES or (kind == "weight" and value.dtype is torch.int8):
-                packed.setdefault(head, {})[kind] = value
-            else:
-                state[local] = value.to(dtype)
+    def tensors():
+        for shard in sorted(checkpoint.glob("*.safetensors")):
+            yield from load_file(str(shard)).items()
+
+    for name, value in flash_weights(tensors()):
+        if not name.startswith(prefix):
+            raise ValueError(f"the checkpoint holds weights this runtime does not use: {name}")
+        local = _rename(name[len(prefix) :])
+        head, _, kind = local.rpartition(".")
+        # A W8A8 checkpoint keeps the name ``weight`` but stores an int8 tensor there.
+        if kind in PACKED_SUFFIXES or (kind == "weight" and value.dtype is torch.int8):
+            packed.setdefault(head, {})[kind] = value
+        else:
+            state[local] = value.to(dtype)
     result = model.load_state_dict(state, strict=False, assign=True)
     if result.unexpected_keys:
         raise ValueError(f"the checkpoint keys do not match Qwen3.5: {sorted(result.unexpected_keys)[:4]}")

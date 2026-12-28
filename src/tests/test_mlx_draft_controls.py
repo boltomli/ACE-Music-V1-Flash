@@ -21,5 +21,5 @@ class MlxDraftControls(unittest.TestCase):
             )
         self.assertIs(actual, result)
         self.assertIsNone(sample.call_args.args[2])
-        self.assertIs(sample.call_args.kwargs["stage"], runtime.music_stage)
+        self.assertIs(sample.call_args.kwargs["stage"], runtime.music_vocabulary.return_value)
         self.assertEqual(sample.call_args.kwargs["prior_history"], [[3]])

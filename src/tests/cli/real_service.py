@@ -15,7 +15,7 @@ REPO = Path(__file__).resolve().parents[3]
 OUT = Path(os.environ.get("ACEMUSIC_TEST_OUT", REPO / "outputs/rust-production-validation/real-service"))
 OUT.mkdir(parents=True, exist_ok=True)
 BINARY = Path(os.environ.get("ACEMUSIC_TEST_BINARY", REPO / "target/debug/acemusic"))
-PORT = 8778
+PORT = int(os.environ.get("ACEMUSIC_TEST_PORT", "8778"))
 HOST = f"http://127.0.0.1:{PORT}"
 ENV = dict(
     os.environ,
@@ -110,6 +110,8 @@ try:
     key = first["id"]
     detail = call("Details and score", ["show", key, "--json"])
     assert detail["id"] == key and detail["status"] == "complete"
+    options = http(f"/api/sessions/{key}")["options"]
+    assert (options["sampler"], options["steps"]) == ("midpoint", 16)
     call("MP3 export", ["export", key, "-o", OUT / "song.mp3", "--json"])
     call("WAV export", ["export", key, "-o", OUT / "song.wav", "--json"])
     retake = call(
@@ -146,7 +148,17 @@ try:
     )
     ids = batch["batch"]
     wait(lambda: len(http("/api/info")["running"]) == 2)
-    wait(lambda: any(e["event"] == "audio" for e in http(f"/api/sessions/{ids[0]}/events")["events"]))
+    # A long plan or a busy machine can put the first packet past page one.
+    cursor = 0
+
+    def heard_audio():
+        global cursor
+        events = http(f"/api/sessions/{ids[0]}/events?since={cursor}")["events"]
+        if events:
+            cursor = events[-1]["seq"]
+        return any(e["event"] == "audio" for e in events)
+
+    wait(heard_audio)
     paused = call("Pause one of two concurrent songs", ["pause", ids[0], "--json"])
     assert paused["status"] == "paused"
     assert http(f"/api/sessions/{ids[1]}")["status"] == "running"

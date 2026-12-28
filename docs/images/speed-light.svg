@@ -10,37 +10,37 @@
 <text x="450.0" y="458" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">40</text>
 <path d="M550.0 40V442" stroke="#d1d9e0" stroke-width="1"/>
 <text x="550.0" y="458" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">60</text>
-<rect x="250" y="52" width="22.0" height="13" rx="3" fill="#bc4c00"/>
-<text x="278.0" y="63" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">4.4</text>
+<rect x="250" y="52" width="14.5" height="13" rx="3" fill="#bc4c00"/>
+<text x="270.5" y="63" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">2.9</text>
 <rect x="250.7" y="68.7" width="28.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
 <text x="285.5" y="77.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">5.9</text>
 <rect x="250" y="88" width="22.0" height="13" rx="3" fill="#bc4c00"/>
-<path d="M270.5 94.5H273.5M270.5 91V98M273.5 91V98" stroke="#1f2328" stroke-width="1.2" fill="none"/>
-<text x="279.5" y="99" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">4.4</text>
-<rect x="250.7" y="104.7" width="33.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="291.0" y="113.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">7.0</text>
-<rect x="250" y="124" width="26.5" height="13" rx="3" fill="#bc4c00"/>
-<text x="282.5" y="135" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">5.3</text>
-<rect x="250.7" y="140.7" width="38.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="296.0" y="149.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">8.0</text>
-<rect x="250" y="160" width="29.5" height="13" rx="3" fill="#bc4c00"/>
-<path d="M277.0 166.5H282.0M277.0 163V170M282.0 163V170" stroke="#1f2328" stroke-width="1.2" fill="none"/>
-<text x="288.0" y="171" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">5.9</text>
-<rect x="250.7" y="176.7" width="44.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="302.0" y="185.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">9.2</text>
-<rect x="250" y="196" width="34.5" height="13" rx="3" fill="#bc4c00"/>
-<path d="M282.0 202.5H287.0M282.0 199V206M287.0 199V206" stroke="#1f2328" stroke-width="1.2" fill="none"/>
-<text x="293.0" y="207" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">6.9</text>
-<rect x="250.7" y="212.7" width="85.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="342.5" y="221.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">17.3</text>
-<rect x="250" y="232" width="30.5" height="13" rx="3" fill="#bc4c00"/>
-<text x="286.5" y="243" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">6.1</text>
-<rect x="250.7" y="248.7" width="52.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="309.5" y="257.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">10.7</text>
-<rect x="250" y="268" width="42.5" height="13" rx="3" fill="#bc4c00"/>
-<text x="298.5" y="279" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">8.5</text>
-<rect x="250.7" y="284.7" width="69.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="327.0" y="293.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">14.2</text>
+<text x="278.0" y="99" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">4.4</text>
+<rect x="250.7" y="104.7" width="28.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="285.5" y="113.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">5.9</text>
+<rect x="250" y="124" width="22.0" height="13" rx="3" fill="#bc4c00"/>
+<path d="M270.5 130.5H273.5M270.5 127V134M273.5 127V134" stroke="#1f2328" stroke-width="1.2" fill="none"/>
+<text x="279.5" y="135" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">4.4</text>
+<rect x="250.7" y="140.7" width="33.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="291.0" y="149.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">7.0</text>
+<rect x="250" y="160" width="26.5" height="13" rx="3" fill="#bc4c00"/>
+<text x="282.5" y="171" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">5.3</text>
+<rect x="250.7" y="176.7" width="38.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="296.0" y="185.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">8.0</text>
+<rect x="250" y="196" width="29.5" height="13" rx="3" fill="#bc4c00"/>
+<path d="M277.0 202.5H282.0M277.0 199V206M282.0 199V206" stroke="#1f2328" stroke-width="1.2" fill="none"/>
+<text x="288.0" y="207" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">5.9</text>
+<rect x="250.7" y="212.7" width="44.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="302.0" y="221.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">9.2</text>
+<rect x="250" y="232" width="34.5" height="13" rx="3" fill="#bc4c00"/>
+<path d="M282.0 238.5H287.0M282.0 235V242M287.0 235V242" stroke="#1f2328" stroke-width="1.2" fill="none"/>
+<text x="293.0" y="243" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">6.9</text>
+<rect x="250.7" y="248.7" width="85.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="342.5" y="257.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">17.3</text>
+<rect x="250" y="268" width="30.5" height="13" rx="3" fill="#bc4c00"/>
+<text x="286.5" y="279" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">6.1</text>
+<rect x="250.7" y="284.7" width="52.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="309.5" y="293.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">10.7</text>
 <rect x="250" y="304" width="34.5" height="13" rx="3" fill="#bc4c00"/>
 <path d="M281.0 310.5H288.0M281.0 307V314M288.0 307V314" stroke="#1f2328" stroke-width="1.2" fill="none"/>
 <text x="294.0" y="315" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">6.9</text>
@@ -71,37 +71,37 @@
 <text x="880.0" y="458" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">0.75</text>
 <path d="M960.0 40V442" stroke="#d1d9e0" stroke-width="1"/>
 <text x="960.0" y="458" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">1.0</text>
-<rect x="640" y="52" width="37.1" height="13" rx="3" fill="#bc4c00"/>
-<text x="683.12" y="63" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.116</text>
-<rect x="640.7" y="68.7" width="38.0" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="685.36" y="77.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.123</text>
-<rect x="640" y="88" width="40.6" height="13" rx="3" fill="#bc4c00"/>
-<path d="M677.4 94.5H683.8M677.4 91V98M683.8 91V98" stroke="#1f2328" stroke-width="1.2" fill="none"/>
-<text x="689.84" y="99" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.127</text>
-<rect x="640.7" y="104.7" width="46.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="694.0" y="113.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.150</text>
-<rect x="640" y="124" width="50.9" height="13" rx="3" fill="#bc4c00"/>
-<text x="696.88" y="135" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.159</text>
-<rect x="640.7" y="140.7" width="53.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="701.04" y="149.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.172</text>
-<rect x="640" y="160" width="56.6" height="13" rx="3" fill="#bc4c00"/>
-<path d="M692.8 166.5H700.5M692.8 163V170M700.5 163V170" stroke="#1f2328" stroke-width="1.2" fill="none"/>
-<text x="706.48" y="171" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.177</text>
-<rect x="640.7" y="176.7" width="62.9" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="710.32" y="185.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.201</text>
-<rect x="640" y="196" width="63.4" height="13" rx="3" fill="#bc4c00"/>
-<path d="M700.5 202.5H706.2M700.5 199V206M706.2 199V206" stroke="#1f2328" stroke-width="1.2" fill="none"/>
-<text x="712.24" y="207" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.198</text>
-<rect x="640.7" y="212.7" width="78.9" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="726.3199999999999" y="221.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.251</text>
-<rect x="640" y="232" width="74.2" height="13" rx="3" fill="#bc4c00"/>
-<text x="720.24" y="243" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.232</text>
-<rect x="640.7" y="248.7" width="79.2" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="726.64" y="257.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.252</text>
-<rect x="640" y="268" width="86.4" height="13" rx="3" fill="#bc4c00"/>
-<text x="732.4" y="279" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.270</text>
-<rect x="640.7" y="284.7" width="94.9" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
-<text x="742.3199999999999" y="293.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.301</text>
+<rect x="640" y="52" width="30.4" height="13" rx="3" fill="#bc4c00"/>
+<text x="676.4" y="63" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.095</text>
+<rect x="640.7" y="68.7" width="34.1" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="681.52" y="77.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.111</text>
+<rect x="640" y="88" width="37.1" height="13" rx="3" fill="#bc4c00"/>
+<text x="683.12" y="99" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.116</text>
+<rect x="640.7" y="104.7" width="38.0" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="685.36" y="113.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.123</text>
+<rect x="640" y="124" width="40.6" height="13" rx="3" fill="#bc4c00"/>
+<path d="M677.4 130.5H683.8M677.4 127V134M683.8 127V134" stroke="#1f2328" stroke-width="1.2" fill="none"/>
+<text x="689.84" y="135" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.127</text>
+<rect x="640.7" y="140.7" width="46.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="694.0" y="149.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.150</text>
+<rect x="640" y="160" width="50.9" height="13" rx="3" fill="#bc4c00"/>
+<text x="696.88" y="171" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.159</text>
+<rect x="640.7" y="176.7" width="53.6" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="701.04" y="185.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.172</text>
+<rect x="640" y="196" width="56.6" height="13" rx="3" fill="#bc4c00"/>
+<path d="M692.8 202.5H700.5M692.8 199V206M700.5 199V206" stroke="#1f2328" stroke-width="1.2" fill="none"/>
+<text x="706.48" y="207" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.177</text>
+<rect x="640.7" y="212.7" width="62.9" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="710.32" y="221.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.201</text>
+<rect x="640" y="232" width="63.4" height="13" rx="3" fill="#bc4c00"/>
+<path d="M700.5 238.5H706.2M700.5 235V242M706.2 235V242" stroke="#1f2328" stroke-width="1.2" fill="none"/>
+<text x="712.24" y="243" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.198</text>
+<rect x="640.7" y="248.7" width="78.9" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="726.3199999999999" y="257.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.251</text>
+<rect x="640" y="268" width="74.2" height="13" rx="3" fill="#bc4c00"/>
+<text x="720.24" y="279" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.232</text>
+<rect x="640.7" y="284.7" width="79.2" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
+<text x="726.64" y="293.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.252</text>
 <rect x="640" y="304" width="89.6" height="13" rx="3" fill="#bc4c00"/>
 <path d="M723.2 310.5H736.0M723.2 307V314M736.0 307V314" stroke="#1f2328" stroke-width="1.2" fill="none"/>
 <text x="742.0" y="315" font-size="12" fill="#1f2328" font-weight="400" text-anchor="start">0.280</text>
@@ -122,20 +122,20 @@
 <rect x="640.7" y="428.7" width="168.8" height="8.6" rx="3" fill="none" stroke="#bc4c00" stroke-width="1.4"/>
 <text x="816.24" y="437.5" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="start">0.532</text>
 <text x="960" y="34" font-size="11.5" fill="#59636e" font-weight="400" text-anchor="middle">real time</text>
-<text x="228" y="63" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">NVIDIA H20</text>
-<text x="228" y="77" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
-<text x="228" y="99" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">RTX 5090, 32 GB</text>
+<text x="228" y="63" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">MTT S5000, 80 GB</text>
+<text x="228" y="77" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM FP8, FP8 DiT MLP + FP16 decoder</text>
+<text x="228" y="99" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">NVIDIA H20</text>
 <text x="228" y="113" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
-<text x="228" y="135" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">NVIDIA A800, 80 GB</text>
+<text x="228" y="135" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">RTX 5090, 32 GB</text>
 <text x="228" y="149" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
-<text x="228" y="171" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">RTX 4090, 24 GB</text>
+<text x="228" y="171" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">NVIDIA A800, 80 GB</text>
 <text x="228" y="185" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
-<text x="228" y="207" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">NVIDIA A100, 40 GB</text>
+<text x="228" y="207" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">RTX 4090, 24 GB</text>
 <text x="228" y="221" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
-<text x="228" y="243" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">Apple M5 Max, 48 GB</text>
-<text x="228" y="257" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">MLX, 4-bit</text>
-<text x="228" y="279" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">MTT S5000, 80 GB</text>
-<text x="228" y="293" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, BF16, MUSA</text>
+<text x="228" y="243" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">NVIDIA A100, 40 GB</text>
+<text x="228" y="257" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
+<text x="228" y="279" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">Apple M5 Max, 48 GB</text>
+<text x="228" y="293" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">MLX, 4-bit</text>
 <text x="228" y="315" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">RTX 3080 Ti, 12 GB</text>
 <text x="228" y="329" font-size="11" fill="#59636e" font-weight="400" text-anchor="end">vLLM, INT4</text>
 <text x="228" y="351" font-size="13" fill="#1f2328" font-weight="600" text-anchor="end">RTX 2080 Ti, 11 GB</text>

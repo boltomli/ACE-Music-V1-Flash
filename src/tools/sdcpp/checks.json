@@ -1,0 +1,492 @@
+{
+ "flux2-klein": {
+  "engine": "master-1282-96eeca1",
+  "digest": "5a77332252a13474",
+  "seconds": 5.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-klein-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "bddb322c83223804",
+  "seconds": 5.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-klein-base": {
+  "engine": "master-1282-96eeca1",
+  "digest": "989bb602b8480ab9",
+  "seconds": 15.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-klein-base-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "3f8267d77267ef2f",
+  "seconds": 17.2,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-klein-9b": {
+  "engine": "master-1282-96eeca1",
+  "digest": "800b8f194e2f6df3",
+  "seconds": 7.9,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-klein-9b-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "c9fb11684380353f",
+  "seconds": 9.4,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-dev": {
+  "engine": "master-1282-96eeca1",
+  "digest": "b918a2f5fcd374ba",
+  "seconds": 90.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux2-dev-q2": {
+  "engine": "master-1282-96eeca1",
+  "digest": "4f3b8f983cce0d7d",
+  "seconds": 65.7,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux3-klein": {
+  "engine": "master-1282-96eeca1",
+  "digest": "3445583b10ac3056",
+  "seconds": 10.5,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux3-klein-q6": {
+  "engine": "master-1282-96eeca1",
+  "digest": "d3d5bd315bd52217",
+  "seconds": 11.7,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux3-klein-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "192c10e0f0b218e7",
+  "seconds": 11.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux3-klein-base": {
+  "engine": "master-1282-96eeca1",
+  "digest": "8f29101c5776f821",
+  "seconds": 19.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux3-klein-base-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "52eaf8c250249cff",
+  "seconds": 20.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux1-schnell": {
+  "engine": "master-1282-96eeca1",
+  "digest": "1b04790ecc1bb166",
+  "seconds": 8.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux1-schnell-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "d84dc298886ee948",
+  "seconds": 10.5,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux1-dev": {
+  "engine": "master-1282-96eeca1",
+  "digest": "dbcfbaef1fb75c82",
+  "seconds": 20.5,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "flux1-dev-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "f54f7f5e31741c4c",
+  "seconds": 21.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "z-image-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "3a2b9851d0209bb8",
+  "seconds": 17.4,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "z-image-turbo-q6": {
+  "engine": "master-1282-96eeca1",
+  "digest": "f39210ef82a6a768",
+  "seconds": 23.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "z-image-turbo-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "3ee96f9061cc5a6e",
+  "seconds": 9.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "z-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "eddb7276867e599d",
+  "seconds": 35.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "z-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "bfdaa72bc249bd35",
+  "seconds": 39.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "qwen-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "32063dcc21083007",
+  "seconds": 67.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "qwen-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "c9dec68bb46f235d",
+  "seconds": 56.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "qwen-image-2-1": {
+  "engine": "master-1282-96eeca1",
+  "digest": "f04c394dc2a1308c",
+  "seconds": 56.2,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "qwen-image-2-1-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "2cb0e552eb5d3cbc",
+  "seconds": 54.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "qwen-image-2-1-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "f44c59c22fff9220",
+  "seconds": 20.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "moss-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "04a55439af46a22a",
+  "seconds": 24.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "moss-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "e7e3946a6e580092",
+  "seconds": 24.9,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ernie-image-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "336d6e52ed15d1ff",
+  "seconds": 11.4,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ernie-image-turbo-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "d2466e2f69b15259",
+  "seconds": 12.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ernie-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "c1394b5be9567b69",
+  "seconds": 36.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ernie-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "dbd4808e6a08e35b",
+  "seconds": 35.5,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "krea2-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "eda91611a4f49c90",
+  "seconds": 13.4,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "krea2-turbo-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "5eae953c21418df2",
+  "seconds": 15.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "chroma": {
+  "engine": "master-1282-96eeca1",
+  "digest": "1ad7835eb4e391b2",
+  "seconds": 72.9,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "chroma-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "4e3ee65e25f78b15",
+  "seconds": 69.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "anima": {
+  "engine": "master-1282-96eeca1",
+  "digest": "1ad4f349c25924dd",
+  "seconds": 24.9,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "anima-aesthetic": {
+  "engine": "master-1282-96eeca1",
+  "digest": "d8b0aacd2896ef69",
+  "seconds": 24.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "anima-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "42e9d2cf6a53c8a0",
+  "seconds": 7.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "longcat-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "dae5a9989c91a853",
+  "seconds": 22.4,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "longcat-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "5f814fa242052c17",
+  "seconds": 22.5,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ovis-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "fac2431e5ba8e923",
+  "seconds": 33.7,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ovis-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "3b215c505eb07271",
+  "seconds": 41.9,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "mage-flow-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "b63bc25347d80824",
+  "seconds": 5.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "mage-flow-turbo-bf16": {
+  "engine": "master-1282-96eeca1",
+  "digest": "66f720864568fe15",
+  "seconds": 6.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "boogu-image-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "97f6e9ba914f721e",
+  "seconds": 22.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "hidream-o1-dev": {
+  "engine": "master-1282-96eeca1",
+  "digest": "ea692e663139f455",
+  "seconds": 13.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ideogram-4-6": {
+  "engine": "master-1282-96eeca1",
+  "digest": "29643199a48844fa",
+  "seconds": 16.4,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ideogram-4-6-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "75b1112297bf2a7a",
+  "seconds": 19.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "fibo2": {
+  "engine": "master-1282-96eeca1",
+  "digest": "a61612f7bdcbd41d",
+  "seconds": 86.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "lens-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "ac73b27a27872c58",
+  "seconds": 15.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ming-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "a21ad5a8ab280b7e",
+  "seconds": 40.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "nucleus-image": {
+  "engine": "master-1282-96eeca1",
+  "digest": "59a3476287cc55ab",
+  "seconds": 94.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "nucleus-image-q8": {
+  "engine": "master-1282-96eeca1",
+  "digest": "d6bcba943c85fd67",
+  "seconds": 97.1,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "iris-3b": {
+  "engine": "master-1282-96eeca1",
+  "digest": "4763c62f05ebb924",
+  "seconds": 28.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "pixart-sigma": {
+  "engine": "master-1282-96eeca1",
+  "digest": "a382fb51826f0c88",
+  "seconds": 9.7,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "minit2i": {
+  "engine": "master-1282-96eeca1",
+  "digest": "9f4e3f114014f84a",
+  "seconds": 8.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "sd35-medium": {
+  "engine": "master-1282-96eeca1",
+  "digest": "ea45b978fbe3a3ed",
+  "seconds": 20.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "sd35-large": {
+  "engine": "master-1282-96eeca1",
+  "digest": "f4b401ed2a50ddf8",
+  "seconds": 38.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "sdxl": {
+  "engine": "master-1282-96eeca1",
+  "digest": "b866cdb2c7e7a973",
+  "seconds": 11.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "sdxl-turbo": {
+  "engine": "master-1282-96eeca1",
+  "digest": "96165bf27a841831",
+  "seconds": 4.3,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ssd-1b": {
+  "engine": "master-1282-96eeca1",
+  "digest": "8e068c36ff607f9c",
+  "seconds": 7.7,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "sd15": {
+  "engine": "master-1282-96eeca1",
+  "digest": "b68151835aea79a0",
+  "seconds": 4.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "fastwan-5b": {
+  "engine": "master-1282-96eeca1",
+  "digest": "e78c0432e8ac59eb",
+  "seconds": 28.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "fastwan-5b-720p": {
+  "engine": "master-1282-96eeca1",
+  "digest": "4e288b25e14647b9",
+  "seconds": 93.0,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "ltx-23": {
+  "engine": "master-1282-96eeca1",
+  "digest": "145b94ae0ac5907e",
+  "seconds": 100.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-23"
+ },
+ "h3-flash": {
+  "engine": "master-1282-96eeca1",
+  "digest": "b236d5e94e639f76",
+  "seconds": 101.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-26"
+ },
+ "h3-flash-768p": {
+  "engine": "master-1282-96eeca1",
+  "digest": "91c8ad0d58923062",
+  "seconds": 428.6,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-26"
+ },
+ "h3": {
+  "engine": "master-1282-96eeca1",
+  "digest": "ba375e13eaa84ec9",
+  "seconds": 275.8,
+  "device": "NVIDIA H100, Vulkan",
+  "date": "2026-12-26"
+ }
+}

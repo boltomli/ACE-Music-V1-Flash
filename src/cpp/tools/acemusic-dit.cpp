@@ -2,7 +2,7 @@
 //
 //   acemusic-dit --model dit.gguf --prompt-ids prompt.npy --lyric-ids lyric.npy --music-tokens music_tokens.npy
 //                 --out latent.npy [--seed N | --noise noise.npy] [--reference ref.npy --redo N]
-//                 [--sampler ab3] [--steps N] [--full-context] [--dump DIR] [--device MTL0]
+//                 [--sampler midpoint] [--steps N] [--full-context] [--dump DIR] [--device MTL0]
 //
 // The inputs are what the PyTorch and MLX DiT workers receive after tokenization, so the
 // output can be compared value by value with theirs. --dump also writes the two encoder
@@ -51,7 +51,7 @@ int main(int argc, char ** argv) {
 
     DitRequest request;
     request.music_tokens = npy_read_ints(option["music-tokens"].c_str());
-    request.sampler      = option.count("sampler") ? option["sampler"] : "ab3";
+    request.sampler      = option.count("sampler") ? option["sampler"] : "midpoint";
     request.steps        = option.count("steps")        ? atoi(option["steps"].c_str()) :
                            request.sampler == "ab3"     ? 15 :
                            request.sampler == "euler50" ? 50 :

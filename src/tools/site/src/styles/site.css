@@ -1,0 +1,134 @@
+/* Flash's own light: black, and the amber to deep red of its artwork. Latin text is set in Archivo,
+   whose wide cut is close to the wordmark on the cover; other scripts use the system's font. */
+:root {
+  --ember: #ff8a3c; --flame: #e8480c;
+  --sl-font: "Archivo Variable", "PingFang SC", "Hiragino Sans", "Apple SD Gothic Neo", "Microsoft YaHei", "Noto Sans CJK SC";
+  --sl-content-width: 46rem; --sl-text-h1: 2.4rem; --sl-text-h2: 1.6rem; --sl-text-h3: 1.2rem;
+  /* Dark is the first of the two themes. */
+  --sl-color-accent-low: #3a1405; --sl-color-accent: #e8480c; --sl-color-accent-high: #ffb98a;
+  --sl-color-white: #fff; --sl-color-gray-1: #f1ebe7; --sl-color-gray-2: #cbc2bc; --sl-color-gray-3: #9c918b;
+  --sl-color-gray-4: #5c534e; --sl-color-gray-5: #36302d; --sl-color-gray-6: #1d1917; --sl-color-black: #000;
+  --sl-color-bg: #000; --sl-color-bg-nav: #000; --sl-color-bg-sidebar: #0a0807; --sl-color-hairline: #241f1c;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #ffe1cf; --sl-color-accent: #b83200; --sl-color-accent-high: #6d1f02;
+  --sl-color-white: #14100e; --sl-color-gray-1: #221c19; --sl-color-gray-2: #3a322e; --sl-color-gray-3: #665b55;
+  --sl-color-gray-4: #90857f; --sl-color-gray-5: #d5cec9; --sl-color-gray-6: #efebe9; --sl-color-gray-7: #f7f5f4; --sl-color-black: #fff;
+  --sl-color-bg: #fff; --sl-color-bg-nav: #fff; --sl-color-bg-sidebar: #f8f6f5; --sl-color-hairline: #e6e0dc;
+}
+html { overflow-x: clip }
+h1, h2, h3, .site-title { font-stretch: 116%; letter-spacing: -.015em; text-wrap: balance }
+:is(:lang(zh), :lang(ja), :lang(ko)) :is(h1, h2, h3) { letter-spacing: 0 }
+.site-title img { border-radius: 7px }
+.site-title { color: var(--sl-color-white); font-size: 1rem }
+:root[data-theme="light"] .dark-only, :root[data-theme="dark"] .light-only { display: none }
+
+/* ---- a guide's page ---- */
+.sl-markdown-content :is(img, video) { border-radius: 10px }
+.sl-markdown-content .demo { margin: 1.5rem 0 }
+.sl-markdown-content .demo img { width: 100%; border: 1px solid var(--sl-color-hairline) }
+.sl-markdown-content .demo figcaption { margin-top: .6rem; font-size: var(--sl-text-sm); color: var(--sl-color-gray-3) }
+.sl-markdown-content table { font-size: .92rem; line-height: 1.55 }
+.sl-markdown-content :is(th, td):first-child { min-width: 8.5rem }
+.sl-markdown-content .date { white-space: nowrap }
+.sl-markdown-content strong { color: var(--sl-color-white) }
+
+/* ---- the front page ---- */
+[data-has-hero] .page { background: var(--sl-color-bg) }
+[data-has-hero] :is(.sl-container, .content-panel, main) { max-width: none; padding: 0; margin: 0; border: 0 }
+[data-has-hero] main > .content-panel:not(:first-child) { display: none }
+.front { --edge: max(1.25rem, calc((100vw - 76rem) / 2)); color: var(--sl-color-gray-2); line-height: 1.6 }
+.front :is(h1, h2, h3, p, ul, dl, dd) { margin: 0; padding: 0 }
+.front ul { list-style: none }
+.front section { padding: 5.5rem var(--edge) 0 }
+.front h2 { font-size: clamp(1.6rem, 1.2rem + 1.6vw, 2.4rem); line-height: 1.2; font-weight: 650; color: var(--sl-color-white) }
+.front a { color: inherit }
+.front .after { display: flex; flex-wrap: wrap; gap: .4rem 1.6rem }
+.front .after a, .front .more { color: var(--sl-color-white); text-underline-offset: .3em; text-decoration-color: var(--flame); text-decoration-thickness: 2px }
+.front .after a:hover, .front .more:hover { text-decoration-color: currentcolor }
+
+/* The picture shows a song being written: melody, tokens, latent and sound, up to the glowing pens.
+   They stand left of the words, over black in both themes: that is the picture's own ground. */
+.front .opening { position: relative; display: grid; align-items: center; min-height: min(44rem, calc(100svh - 4rem)); padding-block: 3rem; background: #000; color: #d9cec7; overflow: hidden }
+/* On a very wide window it stays at 2.4:1, so that no row is cut away. */
+.film { position: absolute; inset: 0 auto 0 0; height: 100%; aspect-ratio: 2.4; max-width: 100%; object-fit: cover; object-position: 0 46%; mask-image: linear-gradient(90deg, #000 52%, transparent 82%) }
+.opening-words { position: relative; justify-self: end; width: min(33rem, 46vw) }
+.front h1 { font-size: clamp(2.3rem, 1.1rem + 3.4vw, 4.1rem); line-height: 1.04; font-weight: 700; font-stretch: 122%; color: #fff; letter-spacing: -.025em }
+.front :is(:lang(zh), :lang(ja), :lang(ko)) h1, :is(html:lang(zh), html:lang(ja), html:lang(ko)) .front h1 { font-size: clamp(2.1rem, 1.1rem + 2.6vw, 3.4rem); line-height: 1.2; letter-spacing: 0; word-break: keep-all; overflow-wrap: anywhere }
+.opening-words > p:not(.after) { margin-top: 1.3rem; font-size: 1.12rem; max-width: 30rem }
+.download { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 2rem 0 1.4rem }
+.front .get { padding: .8rem 1.1rem; border-radius: 999px; font-weight: 600; text-decoration: none; color: #d9cec7; border: 1px solid #4a3f39; line-height: 1.2 }
+.front .get:hover { border-color: #fff; color: #fff }
+.front .get[data-main] { background: var(--ember); border-color: var(--ember); color: #1a0800; padding-inline: 1.5rem }
+.front .get[data-main]:hover { background: #ffa566; border-color: #ffa566; color: #1a0800 }
+.get .long, .get[data-main] .brief { display: none }
+.get[data-main] .long { display: inline }
+.front .opening .after a { color: #fff }
+.front .online { display: grid; gap: .15rem; margin: 0 0 1.5rem; padding: .85rem 1.2rem; border-radius: .9rem; border: 1px solid var(--ember); color: #fff; text-decoration: none; background: rgb(255 140 60 / .1) }
+.front .online:hover { background: rgb(255 140 60 / .2) }
+.front .online span { color: #d9cec7; font-size: .95rem }
+.try-online { white-space: nowrap; padding: .35rem .85rem; border-radius: 999px; background: var(--ember); color: #1a0800; font-size: .875rem; font-weight: 600; text-decoration: none }
+.try-online:hover { background: #ffa566 }
+
+/* A library: the rows on the left, what is on to the right. */
+.tracks { position: relative; margin-top: 2rem !important; min-height: 37rem }
+.tracks > li { width: 21rem }
+.front .track { display: flex; align-items: center; gap: 1rem; padding: .55rem; border-radius: 14px; text-decoration: none; font-weight: 600; line-height: 1.3; color: var(--sl-color-gray-2) }
+.track img { width: 3.2rem; height: 3.2rem; border-radius: 9px; object-fit: cover; flex: none }
+.tracks > li[data-on] .track { background: var(--sl-color-gray-6); color: var(--sl-color-white) }
+.now { position: absolute; inset: 0 0 auto 24rem; visibility: hidden; opacity: 0 }
+.tracks > li[data-on] .now { visibility: visible; opacity: 1; transition: opacity .25s }
+.now img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: 50% 0; border-radius: 18px; border: 1px solid var(--sl-color-hairline) }
+.now p { margin-top: 1rem; max-width: 42rem }
+
+/* The looks run edge to edge, like frames on a film. */
+.front .looks { padding-inline: 0; display: grid; gap: 2rem }
+.strip { display: flex; gap: .5rem; overflow-x: auto; scrollbar-width: none }
+.strip img { flex: 1 0 20rem; width: 20%; height: clamp(12rem, 19vw, 20rem); object-fit: cover }
+.looks-words { padding-inline: var(--edge); display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 4rem; align-items: start }
+.looks-words h2 { grid-row: span 2 }
+.looks-words .more { justify-self: start }
+
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; margin-top: 2rem }
+.figures img { width: 100% }
+.measured dl { display: grid; grid-template-columns: 1fr 1fr; gap: 1.6rem 2.5rem; margin: 2.2rem 0 1.8rem }
+.measured dt { font-weight: 650; color: var(--sl-color-white) }
+
+.command { display: grid; grid-template-columns: 8rem 1fr; align-items: center; gap: 1rem; padding: 1rem 1.3rem; background: var(--sl-color-gray-6); margin-bottom: 2px }
+.terminal h2 { margin-bottom: 1.6rem }
+.command:nth-of-type(1) { border-radius: 14px 14px 0 0 }
+.command:nth-of-type(2) { border-radius: 0 0 14px 14px; margin-bottom: 1.4rem }
+.command b { font-weight: 600; color: var(--sl-color-white) }
+.command code { overflow-x: auto; white-space: nowrap; font-size: .88rem; user-select: all }
+
+.front .contents { padding-bottom: 6rem }
+.columns { columns: 4 13rem; column-gap: 2.5rem; margin-top: 2rem }
+.columns > div { break-inside: avoid; padding-bottom: 2rem }
+.columns h3 { font-size: 1rem; font-weight: 650; color: var(--sl-color-white); margin-bottom: .5rem }
+.columns li { line-height: 1.35; padding: .28rem 0 }
+.columns a { text-decoration: none }
+.columns a:hover { color: var(--sl-color-white); text-decoration: underline; text-underline-offset: .25em }
+
+@media (max-width: 64rem) {
+  .tracks { min-height: 0; display: grid; gap: 2.5rem }
+  .tracks > li { width: auto; display: flex; flex-direction: column-reverse }
+  .now { position: static; visibility: visible; opacity: 1 }
+  .now p { margin-top: .8rem; padding-bottom: 0 }
+  .front .track { padding: .8rem 0 0; font-size: 1.25rem; color: var(--sl-color-white); order: -1; padding: 0 0 .8rem }
+  .tracks > li { flex-direction: column }
+  .tracks > li[data-on] .track { background: none }
+  .track img { display: none }
+}
+@media (max-width: 64rem) {
+  .front .opening { min-height: 0; padding: 0 0 3rem; display: block }
+  .film { position: static; width: 100%; height: min(72vw, 30rem); mask-image: linear-gradient(#000 88%, transparent) }
+  .opening-words { width: auto; max-width: 40rem; justify-self: normal; padding: 1.2rem 1.25rem 0 }
+}
+@media (min-width: 50rem) and (max-width: 64rem) { .try-online ~ a { display: none } }
+@media (max-width: 50rem) {
+  .front section { padding-top: 4rem }
+  .looks-words, .figures, .measured dl { grid-template-columns: 1fr }
+  .strip img { flex-basis: 16rem }
+  .command { grid-template-columns: 1fr; gap: .4rem }
+}
+@media (prefers-reduced-motion: reduce) { .tracks > li[data-on] .now { transition: none } }

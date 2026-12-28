@@ -94,7 +94,7 @@ class NativeArchive(unittest.TestCase):
 
 
 class OneLineInstall(unittest.TestCase):
-    """`curl … | sh` and `irm … | iex`: program from the release, then environment, then models."""
+    """Piped installers provision on first use and only replace the CLI on upgrade."""
 
     def test_piped_script_installs_then_sets_up_then_downloads(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -168,3 +168,13 @@ class OneLineInstall(unittest.TestCase):
             self.assertEqual((prefix / binary.name).read_bytes(), binary.read_bytes())
             self.assertEqual(calls.read_text().split("\n")[:3], ["--version", "setup", "download"])
             self.assertIn("Make a song", result.stdout)
+
+            # A release upgrade must not call setup/download on the new CLI.
+            calls.unlink()
+            upgraded = subprocess.run(piped, env=environment, capture_output=True, text=True)
+            self.assertEqual(upgraded.returncode, 0, upgraded.stderr)
+            self.assertEqual(calls.read_text().splitlines(), ["--version"])
+            self.assertEqual((prefix / binary.name).read_bytes(), binary.read_bytes())
+            previous = prefix / ("acemusic.previous.exe" if os.name == "nt" else "acemusic.previous")
+            self.assertEqual(previous.read_bytes(), binary.read_bytes())
+            self.assertIn("Existing settings and models were left unchanged", upgraded.stdout)

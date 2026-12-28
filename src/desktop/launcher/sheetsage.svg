@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A waveform resolves into an eighth note, for the transcription add-on. -->
+  <defs>
+    <linearGradient id="tile" x2=".85" y2="1">
+      <stop stop-color="#c7ffeb"/>
+      <stop offset="1" stop-color="#5dd6be"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <g stroke="#103f3b" stroke-width="4.2" stroke-linecap="round">
+    <path d="M10 30v6m7-14v21m7-27v26m7-18v9"/>
+    <path d="M43 43V14" stroke-width="4.8"/>
+  </g>
+  <g fill="#103f3b">
+    <ellipse cx="36" cy="45" rx="10" ry="7.6" transform="rotate(-22 36 45)"/>
+    <path d="M41 14q0-4 4-2c2 7 16 10 8 23-1 1-2 1-2-1 1-7-7-8-10-12Z"/>
+  </g>
+</svg>

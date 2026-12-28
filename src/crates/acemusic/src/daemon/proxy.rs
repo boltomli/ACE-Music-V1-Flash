@@ -26,6 +26,9 @@ pub fn proxy(listener: std::net::TcpListener, upstream: u16) -> Result<i32> {
 
 async fn proxy_request(upstream: u16, request: Request) -> Response {
     let (parts, body) = request.into_parts();
+    if let Some(refused) = super::guard::check(&parts) {
+        return refused;
+    }
     let path = parts.uri.path();
     if parts.method == "GET"
         && let Some((media, bytes)) = static_file(path)
@@ -42,19 +45,27 @@ async fn proxy_request(upstream: u16, request: Request) -> Response {
         .await;
     }
     // The tunnel forwards only these routes; settings and library routes stay local.
-    if !matches!(path, "/api/info" | "/api/sessions") && session_path(path).is_none() {
+    if !matches!(path, "/api/info" | "/api/sessions" | "/api/export/formats")
+        && session_path(path).is_none()
+    {
         return Reply::http_error(404).response().await;
     }
+    // A music video arrives in larger pieces than anything else.
+    let limit = if path.ends_with("/video") || path.ends_with("/video/media") {
+        super::visuals::PIECE_LIMIT
+    } else {
+        2_000_000
+    };
     if parts
         .headers
         .get("Content-Length")
         .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok())
-        .is_some_and(|length| length > 2_000_000)
+        .and_then(|value| value.parse::<usize>().ok())
+        .is_some_and(|length| length > limit)
     {
         return Reply::http_error(413).response().await;
     }
-    let bytes = match to_bytes(body, 2_000_000).await {
+    let bytes = match to_bytes(body, limit).await {
         Ok(bytes) => bytes,
         Err(_) => return Reply::http_error(413).response().await,
     };
@@ -84,6 +95,11 @@ async fn proxy_request(upstream: u16, request: Request) -> Response {
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or("application/octet-stream")
                 .into(),
+            download: response
+                .headers()
+                .get("Content-Disposition")
+                .and_then(|value| value.to_str().ok())
+                .map(String::from),
             body: response
                 .body_mut()
                 .with_config()
@@ -91,7 +107,6 @@ async fn proxy_request(upstream: u16, request: Request) -> Response {
                 .read_to_vec()?,
             file: None,
             remove: false,
-            download: None,
         })
     })
     .await;

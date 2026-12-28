@@ -677,7 +677,7 @@ int main(int argc, char ** argv) {
     dup2(2, 1);
 #endif
 
-    std::string model_path, drafter_path;
+    std::string model_path, drafter_path, lora_path;
     bool        vocab_only = false;
     float       expected_epsilon = -1.0f;
     int         context = 24576, gpu_layers = 999, threads = -1;
@@ -687,6 +687,8 @@ int main(int argc, char ** argv) {
             vocab_only = true;
         } else if (word == "--model") {
             model_path = argv[++i];
+        } else if (word == "--lora" && i + 1 < argc) {
+            lora_path = argv[++i];
         } else if (word == "--drafter") {
             drafter_path = argv[++i];
         } else if (word == "--expect-ortho-eps") {
@@ -848,6 +850,16 @@ int main(int argc, char ** argv) {
             report_context("target", e.context);
         }
     }
+    // Attach only to the target, for both direct and speculative decoding.
+    // llama.cpp owns the adapter for the lifetime of the base model.
+    if (!lora_path.empty()) {
+        auto * adapter = llama_adapter_lora_init(e.model, lora_path.c_str());
+        float  scale   = 1.0f;
+        if (!adapter || !e.context || llama_set_adapters_lora(e.context, &adapter, 1, &scale) != 0) {
+            fprintf(stderr, "[LM] FATAL: cannot apply the LoRA adapter\n");
+            return 1;
+        }
+    }
     report_dropped();
     e.vocab   = llama_model_get_vocab(e.model);
     e.n_vocab = llama_vocab_n_tokens(e.vocab);
@@ -858,7 +870,7 @@ int main(int argc, char ** argv) {
     char description[128];
     llama_model_desc(e.model, description, sizeof(description));
     const char * type = strrchr(description, ' ');
-    say("ready %d %s%s\n", e.n_vocab, type ? type + 1 : description,
+    say("ready %d %s%s%s\n", e.n_vocab, type ? type + 1 : description, lora_path.empty() ? "" : " lora-loaded",
         expected_epsilon >= 0 ? " loop-checked" : "");
     fflush(g_out);
 

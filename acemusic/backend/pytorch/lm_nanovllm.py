@@ -75,7 +75,9 @@ if triton is not None:
         address = tl.where(apply, row, 0)
         value = tl.load(logits_ptr + address, mask=apply, other=0.0)
         factor = tl.load(table_ptr + count, mask=apply, other=1.0)
-        tl.store(logits_ptr + address, tl.where(value < 0, value * factor, value / factor), mask=apply)
+        # Triton's default division can miss PyTorch's float32 quotient by one ULP on CUDA.
+        scaled = tl.where(value < 0, value * factor, tl.div_rn(value, factor))
+        tl.store(logits_ptr + address, scaled, mask=apply)
 
 
 log = get_logger("lm/nanovllm")
@@ -148,7 +150,7 @@ class AceMusicFlashNanoVLLMLM(LMStages):
             self.masks[stage] = (~allowed).to(self.runner.device)
         return self.masks[stage]
 
-    def stage_ids(self, stage):
+    def stage_ids(self, stage, no_end=False):
         """The token ids the head scores in this stage, sorted; ``None`` for the whole table.
 
         The music stage may only emit music codes and its stop tokens, so its head multiplies
@@ -157,9 +159,10 @@ class AceMusicFlashNanoVLLMLM(LMStages):
         """
         if stage != "music":
             return None
-        if "music" not in self.ids:
-            self.ids["music"] = sorted({*range(self.first, self.last + 1), *self.stops})
-        return self.ids["music"]
+        kind = "endless" if no_end else "music"
+        if kind not in self.ids:
+            self.ids[kind] = sorted({*range(self.first, self.last + 1), *(() if no_end else self.stops)})
+        return self.ids[kind]
 
     def pick(self, logits, stage, recipe, history, generator):
         """One row from the stage distribution: mask, window penalty, top-k, top-p.
@@ -286,7 +289,7 @@ class AceMusicFlashNanoVLLMLM(LMStages):
         # The penalty window covers the stage's own tokens, including those of a resumed stage.
         history = list(state["ids"])
         generator = torch.Generator(device=self.runner.device).manual_seed(int(seed))
-        ids = self.stage_ids(stage)
+        ids = self.stage_ids(stage, bool(state.get("no_end")))
         vocabulary = self.runner.set_vocabulary(ids)
         self.row_of = None if vocabulary is None else {int(token): row for row, token in enumerate(ids)}
         started = perf_counter()

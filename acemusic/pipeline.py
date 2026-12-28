@@ -10,12 +10,31 @@ from uuid import uuid4
 
 import numpy as np
 
+from . import reference
+from .backend.audio_ipc import ShmBufferPool, fused_supported, shm_supported
 from .host.logging_setup import get_logger
 from .process import Worker
-from .session import Session
-from .timeline import CODEC_TAIL, SAMPLE_RATE, SAMPLES_PER_FRAME
+from .section import FILE as SECTION_FILE, join, render_plan, soften
+from .session import SOURCE_FILE, Session
+from .timeline import CODEC_TAIL, CONTEXT, FRAME_RATE, SAMPLE_RATE, SAMPLES_PER_FRAME, WINDOW_FRAMES
 
 log = get_logger("pipeline")
+
+
+def report_music(session, *, finished=False):
+    state = session.state or {}
+    count = len(state.get("music_tokens") or ())
+    section = state.get("section")
+    if section:
+        # Only the new part is written; the kept music behind it is not counted.
+        if not finished:
+            session._report_progress("music", count - section["start"], section["frames"])
+        return
+    if count and not session.timeline.committed:
+        seconds = (state.get("condition") or {}).get("duration_seconds") or session.options.get("duration")
+        target = int(seconds * FRAME_RATE) if seconds else None
+        first = WINDOW_FRAMES if session.timeline.fixed_window else CONTEXT
+        session.music_progress(count, target, first, finished=finished)
 
 
 def rate(tokens: int, seconds: float) -> str:
@@ -69,6 +88,8 @@ class Pipeline:
         self.workers = {}
         # One audio call at a time: sessions of a group render in their own threads.
         self.audio = Lock()
+        # Lazily allocated POSIX shared-memory slots for audio worker transfers.
+        self._shm_pool = None
         log.debug("model processes: {}", {name: " ".join(command) for name, command in commands.items()})
         try:
             if staged:
@@ -96,12 +117,41 @@ class Pipeline:
                 self.commands["audio"], self.logs / "audio.log", on_load=self.on_load, quiet=self.quiet, name="audio"
             )
 
+    def _close_shm_pool(self):
+        pool, self._shm_pool = self._shm_pool, None
+        if pool is not None:
+            pool.close()
+
+    def _audio_worker_supports(self, capability: str) -> bool:
+        """Whether a combined audio worker advertised ``capability`` and IPC is enabled."""
+        if not fused_supported():
+            return False
+        if capability == "shm_ipc" and not shm_supported():
+            return False
+        dit = self.workers.get("dit")
+        decoder = self.workers.get("decoder")
+        if dit is None or dit is not decoder:
+            return False
+        dit.wait_ready()
+        ready = dit.ready
+        return isinstance(ready, dict) and ready.get(capability) is True
+
+    def _get_shm_pool(self):
+        """Return the lazily created shared-memory pool when supported, else ``None``."""
+        if not self._audio_worker_supports("shm_ipc"):
+            return None
+        if self._shm_pool is None:
+            self._shm_pool = ShmBufferPool()
+        return self._shm_pool
+
     def restart_exited(self):
         """Start again a resident process that has exited, for example one the system ended
         when memory ran out, so that one failed song does not fail every song after it."""
         exited = [name for name, worker in self.workers.items() if worker.process.poll() is not None]
         if exited:
             log.warning("model worker(s) {} exited; starting them again", ", ".join(exited))
+        if "dit" in exited or "decoder" in exited:
+            self._close_shm_pool()
         for worker in dict.fromkeys(self.workers.pop(name) for name in exited):
             worker.detach()
         self.start(*exited)
@@ -111,6 +161,8 @@ class Pipeline:
         closing = [name for name in names if name in self.workers]
         if closing:
             log.info("stopping the {} worker(s) and unloading their models", ", ".join(closing))
+        if "dit" in closing or "decoder" in closing:
+            self._close_shm_pool()
         for worker in dict.fromkeys(self.workers.pop(name) for name in names if name in self.workers):
             worker.close()
 
@@ -156,9 +208,42 @@ class Pipeline:
         with self.audio:
             return self.workers[name].call({**request, **({"_warmup": True} if self.warmup else {})})
 
-    def prepare_dit_condition(self, condition):
+    def _call_audio_ipc(self, name, request, *, shm_inputs=(), shm_out_slots=(), read_slots=()):
+        """Run one audio RPC and transfer shared-memory arrays atomically under ``self.audio``."""
+        with self.audio:
+            pool = self._get_shm_pool()
+            req = dict(request)
+            for key, slot, array, fallback_key, fallback_path in shm_inputs:
+                spec = pool.write(slot, array) if pool is not None else None
+                if spec is not None:
+                    req[key] = spec
+                else:
+                    np.save(fallback_path, array, allow_pickle=False)
+                    req[fallback_key] = fallback_path
+            if pool is not None:
+                for slot_key, slot_name in shm_out_slots:
+                    spec = pool.slot_spec(slot_name)
+                    if spec is not None:
+                        req[slot_key] = spec
+            if self.warmup:
+                req["_warmup"] = True
+            reply = self.workers[name].call(req)
+            arrays = {}
+            for target_key, sub_key, shape_key, slot_name, fallback_path in read_slots:
+                container = reply if sub_key is None else reply[sub_key]
+                shape = container.pop(shape_key, None)
+                if shape is not None and pool is not None:
+                    arrays[target_key] = pool.read(slot_name, shape)
+                else:
+                    arrays[target_key] = np.load(fallback_path, allow_pickle=False)
+            return reply, arrays
+
+    def prepare_dit_condition(self, condition, *, seed=None):
         dit = self.workers["dit"]
-        dit.send({"prepare_condition": condition, **({"_warmup": True} if self.warmup else {})})
+        req = {"prepare_condition": condition, **({"_warmup": True} if self.warmup else {})}
+        if seed is not None and self._audio_worker_supports("fused_audio"):
+            req["seed"] = seed
+        dit.send(req)
         return dit
 
     def render_ready(self, session: Session, closed: bool, *, collect_condition=None):
@@ -167,7 +252,17 @@ class Pipeline:
         if not session.options["music"] or not state.get("condition"):
             return
         timeline = session.timeline
-        if not session.options.get("streaming", True) and not len(timeline.latent) and not timeline.retake:
+        if state.get("section"):
+            # The kept music behind a section conditions its audio, so no window can start early.
+            if closed and state.get("lm_complete") and not session.cancelled.is_set():
+                if collect_condition is not None:
+                    collect_condition()
+                self.render_section(session)
+            return
+        fresh = not len(timeline.latent) and not timeline.retake and not timeline.committed
+        # A reference clip stands before the song in the DiT's one pass over all of it.
+        whole = not session.options.get("streaming", True) or any(session.options.get(kind) for kind in reference.KINDS)
+        if fresh and whole:
             if closed and state["music_tokens"] and not session.cancelled.is_set():
                 self.render_whole(session, collect_condition)
             return
@@ -176,7 +271,10 @@ class Pipeline:
             window = session.timeline.next_window(len(state["music_tokens"]), closed)
             if not window:
                 if closed:
-                    session.append(*session.timeline.finish())
+                    self.drop_variation(session)
+                    # A live Retake snapshots both the committed cursor and the PCM under this lock.
+                    with session.lock:
+                        session.append(*session.timeline.finish())
                 return
             if collect_condition is not None:
                 collect_condition()
@@ -196,8 +294,101 @@ class Pipeline:
                 if hold:
                     lm.send({"control": "resume"})
 
+    @staticmethod
+    def clips(session: Session) -> dict:
+        """The song's reference clips. Changed lyrics or a restart never lose them: they are files."""
+        return reference.for_song(session.directory, session.options)
+
+    @staticmethod
+    def variation(session: Session, start: int, end: int, before=None) -> dict:
+        """Request fields that start frames ``[start, end)`` from the source song's latent."""
+        strength = session.state.get("variation_strength")
+        if strength is None:
+            return {}
+        path = session.directory / "variation-window.npy"
+        source = np.load(session.directory / SOURCE_FILE, mmap_mode="r", allow_pickle=False)[start:end]
+        np.save(path, source if before is None else np.concatenate([before, source]), allow_pickle=False)
+        return {"base": str(path), "strength": strength}
+
+    @staticmethod
+    def drop_variation(session: Session):
+        """The source's latent is only needed until the song is rendered."""
+        if session.state.pop("variation_strength", None) is not None:
+            for name in (SOURCE_FILE, "variation-window.npy"):
+                (session.directory / name).unlink(missing_ok=True)
+
+    def render_section(self, session: Session):
+        """Render a replaced section in one pass between the kept audio before and after it."""
+        state, work, timeline = session.state, session.directory, session.timeline
+        section, seed = state["section"], session.options["seed"]
+        path = work / SECTION_FILE
+        with np.load(path, allow_pickle=False) as saved:
+            files = {name: saved[name] for name in saved.files}
+        start, frames = section["start"], section["frames"]
+        after = files["latent"]
+        if section["before"] or section["after"] or frames:
+            plan = render_plan(section, timeline.latent, after)
+            begin, end = plan["begin"], plan["end"]
+            names = ("overlap.npy", "tail.npy", "window.npy", "decoded.npy")
+            ref, tail, latent, pcm = (str(work / name) for name in names)
+            np.save(ref, plan["reference"], allow_pickle=False)
+            np.save(tail, plan["tail"], allow_pickle=False)
+            dit = self.call_audio(
+                "dit",
+                dict(
+                    music_tokens=state["music_tokens"][begin:end],
+                    condition=state["condition"],
+                    seed=seed,
+                    reference=ref,
+                    redo=section["before"],
+                    tail=tail,
+                    tail_redo=section["after"],
+                    out=latent,
+                    sampler=session.options["sampler"],
+                    steps=session.options.get("steps"),
+                    cfg_scale=session.options.get("cfg_scale"),
+                    full_context=True,
+                ),
+            )
+            session.emit("dit", start=begin, end=end, locked=start - begin, redo=section["before"], **dit)
+            if session.cancelled.is_set():
+                return
+            self.workers["decoder"].wait_ready()
+            decoded = self.call_audio(
+                "decoder", dict(latent=latent, seed=seed, out=pcm, hissyfilter=session.options.get("hissyfilter"))
+            )
+            session.emit("decoder", start=begin, end=end, **decoded)
+            log.info(
+                "section {}-{}: {} frames rendered in {:.2f} s, decoded in {:.2f} s",
+                start, start + frames, end - begin, dit.get("seconds", 0.0), decoded.get("seconds", 0.0),
+            )  # fmt: skip
+            if session.cancelled.is_set():
+                return
+            rendered = np.load(latent, allow_pickle=False)
+            audio = join(section, np.load(pcm, allow_pickle=False), begin, files)
+            if not np.isfinite(rendered).all() or not np.isfinite(audio).all():
+                raise ValueError("non-finite latent or PCM")
+            joined = (timeline.latent[:begin], rendered, after[len(plan["tail"]) :])
+        else:
+            audio = np.empty((0, 2), np.float32)
+            joined = (timeline.latent, after)
+        rest = files["rest"] if start or frames else soften(files["rest"], start=True)
+        with session.lock:
+            session.append(timeline.committed, audio)
+            timeline.committed += len(audio)
+            session.append(timeline.committed, rest, retained=True)
+            timeline.committed += len(rest)
+            timeline.latent = np.concatenate(joined).astype(np.float32, copy=False)
+            timeline.validate_latent()
+            del state["section"]
+        path.unlink()
+        (work / "tail.npy").unlink(missing_ok=True)
+
     def render_window(self, session: Session, window):
         """Denoise and decode one window, then accept it into the timeline."""
+        if self._audio_worker_supports("fused_audio") and not self.warmup:
+            self._render_window_fused(session, window)
+            return
         state = session.state
         work = session.directory
         ref = str(work / "overlap.npy")
@@ -219,6 +410,8 @@ class Pipeline:
                 sampler=session.options["sampler"],
                 steps=session.options.get("steps"),
                 cfg_scale=session.options.get("cfg_scale"),
+                **self.variation(session, window.start, window.end),
+                hissyfilter=session.options.get("hissyfilter"),
             ),
         )
         session.emit("dit", start=window.start, end=window.end, locked=window.locked, redo=window.redo, **dit)
@@ -235,7 +428,7 @@ class Pipeline:
             return
         worker = self.workers["decoder"]
         worker.wait_ready()
-        request = dict(latent=latent, seed=seed, out=pcm)
+        request = dict(latent=latent, seed=seed, out=pcm, hissyfilter=session.options.get("hissyfilter"))
         first_seconds = 0.0
         # A retake at zero can have old audio to blend even with no latent overlap.
         if (
@@ -284,19 +477,224 @@ class Pipeline:
                 )
             )
 
+    def _render_window_fused(self, session: Session, window):
+        """Fused window render using shared memory and in-worker latent reuse."""
+        state = session.state
+        work = session.directory
+        ref = str(work / "overlap.npy")
+        latent = str(work / "window.npy")
+        pcm = str(work / "decoded.npy")
+        ref_array = session.timeline.reference(window)
+        seed = session.options["seed"]
+        want_first_piece = (
+            window.start == 0
+            and window.overlap == 0
+            and window.stable_pcm_end > 0
+            and session.timeline.committed == 0
+            and not len(session.timeline.pending)
+        )
+        log.debug("DiT window {}-{} ({} frames) starts", window.start, window.end, window.end - window.start)
+        base_req = dict(
+            music_tokens=state["music_tokens"][window.start : window.end],
+            condition=state["condition"],
+            seed=seed,
+            redo=window.redo,
+            out=latent,
+            out_pcm=pcm,
+            sampler=session.options["sampler"],
+            steps=session.options.get("steps"),
+            cfg_scale=session.options.get("cfg_scale"),
+            **self.variation(session, window.start, window.end),
+            hissyfilter=session.options.get("hissyfilter"),
+        )
+        shm_inputs = (("shm_ref", "ref", ref_array, "reference", ref),)
+        shm_out_slots = (("shm_pcm", "pcm"), ("shm_lat", "lat"))
+
+        if want_first_piece:
+            cache_key = f"{session.id}:{window.start}:{window.end}:{uuid4().hex[:8]}"
+            reply, arrays = self._call_audio_ipc(
+                "dit",
+                dict(
+                    base_req,
+                    fused_first_piece=True,
+                    stable_pcm_end=window.stable_pcm_end,
+                    cache_latent_key=cache_key,
+                ),
+                shm_inputs=shm_inputs,
+                shm_out_slots=shm_out_slots,
+                read_slots=(
+                    ("prefix", "first_piece", "pcm_shape", "pcm", pcm),
+                    ("packet_latent", "first_piece", "lat_shape", "lat", latent),
+                ),
+            )
+            dit = reply["dit"]
+            first = reply["first_piece"]
+            first_seconds = first["seconds"]
+            session.emit("dit", start=window.start, end=window.end, locked=window.locked, redo=window.redo, **dit)
+            log.info(
+                "DiT window {}-{}: {} frames, {} steps in {:.2f} s ({})",
+                window.start,
+                window.end,
+                dit.get("frames", window.end - window.start),
+                dit.get("steps", "?"),
+                dit.get("seconds", 0.0),
+                dit.get("sampler", session.options["sampler"]),
+            )
+            cancelled = False
+            with session.lock:
+                if session.cancelled.is_set():
+                    cancelled = True
+                else:
+                    prefix = arrays["prefix"][: window.stable_pcm_end]
+                    frames = len(prefix) // SAMPLES_PER_FRAME
+                    packet_latent = arrays["packet_latent"][:frames].copy()
+                    session.append(0, prefix)
+                    session.timeline.first_packet_latent = packet_latent
+                    session.timeline.committed = len(prefix)
+            if cancelled:
+                try:
+                    self.call_audio("decoder", {"drop_cached_latent": cache_key})
+                except Exception:
+                    pass
+                return
+            pcm_start = session.timeline.committed - window.start * SAMPLES_PER_FRAME
+            decoded, dec_arrays = self._call_audio_ipc(
+                "decoder",
+                dict(
+                    use_cached_latent=cache_key,
+                    hissyfilter=session.options.get("hissyfilter"),
+                    seed=seed,
+                    out=pcm,
+                    out_latent=latent,
+                    pcm_start=pcm_start,
+                ),
+                shm_out_slots=(("shm_pcm", "pcm"), ("shm_lat_out", "lat")),
+                read_slots=(
+                    ("pcm", None, "pcm_shape", "pcm", pcm),
+                    ("latent", None, "lat_shape", "lat", latent),
+                ),
+            )
+            decoded["seconds"] += first_seconds
+            decoded["first_piece_seconds"] = first_seconds
+            window_latent = dec_arrays["latent"]
+            decoded_pcm = dec_arrays["pcm"]
+        else:
+            pcm_start = session.timeline.committed - window.start * SAMPLES_PER_FRAME
+            reply, arrays = self._call_audio_ipc(
+                "dit",
+                dict(base_req, fused_decode=True, pcm_start=pcm_start),
+                shm_inputs=shm_inputs,
+                shm_out_slots=shm_out_slots,
+                read_slots=(
+                    ("pcm", "decoder", "pcm_shape", "pcm", pcm),
+                    ("latent", "decoder", "lat_shape", "lat", latent),
+                ),
+            )
+            dit = reply["dit"]
+            decoded = reply["decoder"]
+            decoded["first_piece_seconds"] = 0.0
+            session.emit("dit", start=window.start, end=window.end, locked=window.locked, redo=window.redo, **dit)
+            log.info(
+                "DiT window {}-{}: {} frames, {} steps in {:.2f} s ({})",
+                window.start,
+                window.end,
+                dit.get("frames", window.end - window.start),
+                dit.get("steps", "?"),
+                dit.get("seconds", 0.0),
+                dit.get("sampler", session.options["sampler"]),
+            )
+            if session.cancelled.is_set():
+                return
+            window_latent = arrays["latent"]
+            decoded_pcm = arrays["pcm"]
+
+        # The event keeps its original name: saved songs and the page's timeline read it.
+        session.emit("decoder", start=window.start, end=window.end, **decoded)
+        log.info(
+            "decoder window {}-{}: {} samples in {:.2f} s",
+            window.start,
+            window.end,
+            decoded.get("samples", 0),
+            decoded.get("seconds", 0.0),
+        )
+        if session.cancelled.is_set():
+            return
+        with session.lock:
+            session.append(
+                *session.timeline.accept(
+                    window,
+                    window_latent,
+                    decoded_pcm,
+                    pcm_start=decoded.get("pcm_start", 0),
+                    codec_tail=decoded.get("codec_tail", CODEC_TAIL),
+                )
+            )
+
     def render_whole(self, session: Session, collect_condition=None):
         """Non-streaming: one DiT pass over every frame of the song, then one decode."""
         if collect_condition is not None:
             collect_condition()
         state, work, seed = session.state, session.directory, session.options["seed"]
         ref, latent, pcm = (str(work / name) for name in ("overlap.npy", "window.npy", "decoded.npy"))
-        np.save(ref, np.empty((0, 128), np.float32), allow_pickle=False)
+        empty_ref = np.empty((0, session.timeline.latent_dim), np.float32)
         frames = len(state["music_tokens"])
+        clip = reference.audible(self.clips(session))
         log.info("whole-song DiT pass over {} frames starts", frames)
+        if self._audio_worker_supports("fused_audio") and not self.warmup and clip is None:
+            reply, arrays = self._call_audio_ipc(
+                "dit",
+                dict(
+                    music_tokens=state["music_tokens"],
+                    condition=state["condition"],
+                    seed=seed,
+                    redo=0,
+                    out=latent,
+                    out_pcm=pcm,
+                    sampler=session.options["sampler"],
+                    steps=session.options.get("steps"),
+                    cfg_scale=session.options.get("cfg_scale"),
+                    hissyfilter=session.options.get("hissyfilter"),
+                    full_context=True,
+                    **self.variation(session, 0, frames),
+                    fused_decode=True,
+                    pcm_start=0,
+                ),
+                shm_inputs=(("shm_ref", "ref", empty_ref, "reference", ref),),
+                shm_out_slots=(("shm_pcm", "pcm"), ("shm_lat", "lat")),
+                read_slots=(
+                    ("pcm", "decoder", "pcm_shape", "pcm", pcm),
+                    ("latent", "decoder", "lat_shape", "lat", latent),
+                ),
+            )
+            dit = reply["dit"]
+            decoded = reply["decoder"]
+            session.emit("dit", start=0, end=frames, locked=0, redo=0, **dit)
+            log.info(
+                "whole-song DiT: {} frames, {} steps in {:.2f} s",
+                dit.get("frames", frames),
+                dit.get("steps", "?"),
+                dit.get("seconds", 0.0),
+            )
+            if session.cancelled.is_set():
+                return
+            session.emit("decoder", start=0, end=frames, **decoded)
+            log.info("whole-song decode: {} samples in {:.2f} s", decoded.get("samples", 0), decoded.get("seconds", 0.0))
+            if session.cancelled.is_set():
+                return
+            with session.lock:
+                audio = arrays["pcm"]
+                session.timeline.latent = arrays["latent"].astype(np.float32, copy=False)
+                session.timeline.validate_latent()
+                session.append(0, audio)
+                session.timeline.committed = len(audio)
+                self.drop_variation(session)
+            return
+        before = clip["latent"] if clip else empty_ref
+        np.save(ref, before, allow_pickle=False)
         dit = self.call_audio(
             "dit",
             dict(
-                music_tokens=state["music_tokens"],
+                music_tokens=(clip["tokens"] if clip else []) + state["music_tokens"],
                 condition=state["condition"],
                 seed=seed,
                 reference=ref,
@@ -305,9 +703,15 @@ class Pipeline:
                 sampler=session.options["sampler"],
                 steps=session.options.get("steps"),
                 cfg_scale=session.options.get("cfg_scale"),
+                hissyfilter=session.options.get("hissyfilter"),
                 full_context=True,
+                **self.variation(session, 0, frames, before),
             ),
         )
+        if clip:
+            # Only the song itself is decoded and kept.
+            np.save(latent, np.load(latent, allow_pickle=False)[len(before) :], allow_pickle=False)
+            dit["frames"] = frames
         session.emit("dit", start=0, end=frames, locked=0, redo=0, **dit)
         log.info(
             "whole-song DiT: {} frames, {} steps in {:.2f} s",
@@ -319,7 +723,9 @@ class Pipeline:
             return
         worker = self.workers["decoder"]
         worker.wait_ready()
-        decoded = self.call_audio("decoder", dict(latent=latent, seed=seed, out=pcm))
+        decoded = self.call_audio(
+            "decoder", dict(latent=latent, seed=seed, out=pcm, hissyfilter=session.options.get("hissyfilter"))
+        )
         session.emit("decoder", start=0, end=frames, **decoded)
         log.info("whole-song decode: {} samples in {:.2f} s", decoded.get("samples", 0), decoded.get("seconds", 0.0))
         if session.cancelled.is_set():
@@ -327,8 +733,10 @@ class Pipeline:
         with session.lock:
             audio = np.load(pcm)
             session.timeline.latent = np.load(latent).astype(np.float32, copy=False)
+            session.timeline.validate_latent()
             session.append(0, audio)
             session.timeline.committed = len(audio)
+            self.drop_variation(session)
 
     def run_group(self, sessions):
         """Several new songs at once. The language model decodes their stages together (its
@@ -336,23 +744,38 @@ class Pipeline:
         thread, exactly as ``run`` does for one song."""
         self.restart_exited()
         lm = self.workers["lm"]
-        jobs = [dict(options=s.options, state=s.state, cancel=str(s.cancel), job_id=uuid4().hex) for s in sessions]
+        jobs = [
+            dict(
+                options=s.options, state=s.state, cancel=str(s.cancel), job_id=uuid4().hex,
+                **reference.for_language_model(self.clips(s), s.options),
+            )
+            for s in sessions
+        ]  # fmt: skip
         lm.send({"group": jobs})
         for session, job in zip(sessions, jobs):
             forward_cancel(lm, session, job["job_id"])
         queues = [Queue() for _ in sessions]
 
         def route():
+            pending = set(range(len(queues)))
             try:
                 while (reply := lm.read()).get("event") != "group_end":
                     if "job" in reply:
-                        queues[reply.pop("job")].put(reply)
+                        index = reply.pop("job")
+                        if reply.get("event") in ("result", "error"):
+                            pending.discard(index)
+                        queues[index].put(reply)
                     else:
-                        for queue in queues:  # an error before any song started
-                            queue.put(dict(reply))
+                        for index in pending:  # an error before any song started
+                            queues[index].put(dict(reply))
+                        if reply.get("event") == "error":
+                            pending.clear()
+                # A dropped or unreadable terminal message must not strand a song's consumer.
+                for index in pending:
+                    queues[index].put(RuntimeError(f"Language model group ended without a result for job {index}"))
             except Exception as error:
-                for queue in queues:
-                    queue.put(error)
+                for index in pending:
+                    queues[index].put(error)
 
         reader = Thread(target=route, daemon=True)
         reader.start()
@@ -403,13 +826,16 @@ class Pipeline:
                 if grouped:
                     # Other songs share the audio worker: prepare and collect in one call.
                     started = perf_counter()
-                    result = self.call_audio("dit", {"prepare_condition": condition})
+                    req = {"prepare_condition": condition}
+                    if self._audio_worker_supports("fused_audio"):
+                        req["seed"] = session.options["seed"]
+                    result = self.call_audio("dit", req)
                     ready_elapsed = result.pop("finished_at") - session.started
                     waited = perf_counter() - started
                     log.info("DiT condition encoded in {:.2f} s (waited {:.2f} s)", result.get("seconds", 0.0), waited)
                     session.emit("dit_condition", ready_elapsed=ready_elapsed, wait_seconds=waited, **result)
                     return
-                preparing = self.prepare_dit_condition(condition)
+                preparing = self.prepare_dit_condition(condition, seed=session.options["seed"])
 
         def collect_condition():
             nonlocal preparing
@@ -442,6 +868,7 @@ class Pipeline:
                         state=session.state,
                         cancel=str(session.cancel),
                         job_id=job_id,
+                        **reference.for_language_model(self.clips(session), session.options),
                         **({"_warmup": True} if self.warmup else {}),
                     )
                 )
@@ -469,6 +896,8 @@ class Pipeline:
                 if event == "checkpoint":
                     with session.lock:
                         session.state = reply["state"]
+                elif event in ("abc_prefix", "abc_final") and session.options.get("voice"):
+                    continue  # the score of a voice clip and the song together
                 elif event == "abc_prefix":
                     session.emit("abc", text=reply["text"])
                 elif event == "delta":
@@ -478,6 +907,7 @@ class Pipeline:
                         if stage == "music":
                             session.state["music_tokens"].extend(reply["music_tokens"])
                     if stage == "music":
+                        report_music(session)
                         if not session.cancelled.is_set() and not self.staged:
                             error_stage = "audio"
                             self.render_ready(session, closed=False, collect_condition=collect_condition)
@@ -485,7 +915,7 @@ class Pipeline:
                     elif stage == "plan":
                         if "metadata" in reply:
                             session.emit("metadata_preview", metadata=reply["metadata"])
-                    else:
+                    elif not session.options.get("voice"):
                         session.emit(stage, text=reply["text"])
                 elif event == "result":
                     sent = False
@@ -494,6 +924,7 @@ class Pipeline:
                         session.on_cancel = None
                     status = reply["status"]
                     if status == "complete":
+                        report_music(session, finished=True)
                         error_stage = "audio"
                         if self.staged and session.options["music"] and not session.cancelled.is_set():
                             session.emit("stage_handoff", stage="audio")
@@ -537,6 +968,10 @@ class Pipeline:
                             meta.get("timesignature", "?"),
                             (reply.get("condition") or {}).get("duration_seconds", "?"),
                         )
+                        if reply.get("source") == "score":
+                            # The plan now follows its score: drop the condition prepared
+                            # from the first plan and encode the corrected one.
+                            collect_condition()
                         prepare(reply.get("condition"))
                         error_stage = "ar"
         except Exception as error:
@@ -576,5 +1011,6 @@ class Pipeline:
             )
 
     def close(self):
+        self._close_shm_pool()
         for worker in dict.fromkeys(self.workers.values()):
             worker.close()

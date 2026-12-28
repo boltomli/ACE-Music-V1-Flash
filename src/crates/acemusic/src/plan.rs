@@ -224,7 +224,7 @@ const ROWS: [Row; 7] = [
         drafter: Drafter::Yes,
         low_vram: false,
         split_vocab: false,
-        decoder_half: false,
+        decoder_half: true,
         audio_vram_gib: None,
         kv_cache_mib: 2048,
         gpu_memory_utilization: 0.5,
@@ -238,7 +238,7 @@ const ROWS: [Row; 7] = [
         drafter: Drafter::Yes,
         low_vram: false,
         split_vocab: false,
-        decoder_half: false,
+        decoder_half: true,
         audio_vram_gib: None,
         kv_cache_mib: 4096,
         gpu_memory_utilization: 0.6,
@@ -251,6 +251,10 @@ const SMALLEST_GIB: f64 = 3.5;
 
 /// The plan for an NVIDIA GPU of this size and generation.
 pub fn for_gpu(total_bytes: u64, free_bytes: Option<u64>, family: Family) -> Plan {
+    nvidia_plan(std::env::consts::OS, total_bytes, free_bytes, family)
+}
+
+fn nvidia_plan(os: &str, total_bytes: u64, free_bytes: Option<u64>, family: Family) -> Plan {
     let gib = total_bytes as f64 / GIB as f64;
     let row = ROWS
         .iter()
@@ -259,6 +263,7 @@ pub fn for_gpu(total_bytes: u64, free_bytes: Option<u64>, family: Family) -> Pla
     let mut notes = Vec::new();
     let mut precision = row.precision;
     let mut basis = row.basis;
+    let mut staged = row.staged;
     if row.tier == "8 GB" {
         // The GPUs with FP8 arithmetic run an 8-bit model in the memory of this row.
         match family {
@@ -275,6 +280,16 @@ pub fn for_gpu(total_bytes: u64, free_bytes: Option<u64>, family: Family) -> Pla
                 basis = Basis::Estimate;
                 notes.push(
                     "FP8 is chosen from the GPU's name; the installed runtime has to confirm it."
+                        .into(),
+                );
+            }
+            // On Windows an RTX 2080 can hang while vLLM pauses for the first
+            // audio window. Staging avoids that pause and keeps the 8 GB budget.
+            Family::Turing if os == "windows" => {
+                staged = true;
+                basis = Basis::Estimate;
+                notes.push(
+                    "Staged generation avoids a warm-up failure reported on Windows with an 8 GB Turing GPU (issue #92)."
                         .into(),
                 );
             }
@@ -309,7 +324,7 @@ pub fn for_gpu(total_bytes: u64, free_bytes: Option<u64>, family: Family) -> Pla
         supported,
         tier: row.tier,
         precision,
-        staged: row.staged,
+        staged,
         drafter: row.drafter,
         low_vram: row.low_vram,
         split_vocab: row.split_vocab,
@@ -496,7 +511,12 @@ pub fn for_rocm(os: &str, total_bytes: u64, free_bytes: Option<u64>) -> Plan {
 pub fn recommend(hardware: &Hardware) -> Option<Plan> {
     let gpu = hardware.gpu()?;
     match gpu.vendor {
-        "nvidia" => Some(for_gpu(gpu.total_bytes, gpu.free_bytes, gpu.family)),
+        "nvidia" => Some(nvidia_plan(
+            hardware.os,
+            gpu.total_bytes,
+            gpu.free_bytes,
+            gpu.family,
+        )),
         "apple" => Some(for_apple(&gpu.name)),
         "amd" => Some(for_rocm(hardware.os, gpu.total_bytes, gpu.free_bytes)),
         // A Moore Threads card runs a MUSA environment the user prepares with pip, not the
@@ -608,6 +628,40 @@ mod tests {
         assert_eq!(plan(8.0, Family::Unknown).precision, Precision::Int4);
         // Other rows keep their precision whatever the generation.
         assert_eq!(plan(10.0, Family::Blackwell).precision, Precision::Int8);
+    }
+
+    #[test]
+    fn windows_turing_eight_gib_recommends_staged_generation() {
+        let mut hardware = Hardware {
+            os: "windows",
+            arch: "x86_64",
+            ram_bytes: Some(32 << 30),
+            unified_memory: false,
+            gpus: vec![crate::hardware::Gpu {
+                index: 0,
+                vendor: "nvidia",
+                name: "RTX 2080".into(),
+                family: Family::Turing,
+                total_bytes: 8 * GIB,
+                free_bytes: None,
+                cuda_uuid: None,
+                driver: None,
+            }],
+            simulated: false,
+        };
+        let staged = recommend(&hardware).unwrap();
+        assert!(staged.staged);
+        assert_eq!(staged.precision, Precision::Int4);
+        assert_eq!(staged.basis, Basis::Estimate);
+        assert!(staged.notes.iter().any(|note| note.contains("issue #92")));
+        hardware.os = "linux";
+        assert!(!recommend(&hardware).unwrap().staged);
+        hardware.os = "windows";
+        hardware.gpus[0].family = Family::Ampere;
+        assert!(!recommend(&hardware).unwrap().staged);
+        hardware.gpus[0].family = Family::Turing;
+        hardware.gpus[0].total_bytes = 10 * GIB;
+        assert!(!recommend(&hardware).unwrap().staged);
     }
 
     #[test]

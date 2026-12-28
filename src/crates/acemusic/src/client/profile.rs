@@ -120,12 +120,8 @@ fn environment_note(reported: Option<&str>) -> Option<String> {
     let reported = reported?;
     let wanted = std::env::var_os("ACEMUSIC_PYTHON")
         .map(std::path::PathBuf::from)
-        .or_else(acemusic::runtime::checkout_python)?;
-    let same = wanted
-        .canonicalize()
-        .ok()
-        .zip(std::path::Path::new(reported).canonicalize().ok())
-        .is_some_and(|(wanted, reported)| wanted == reported);
+        .or_else(acemusic::runtime::preferred_python)?;
+    let same = acemusic::runtime::same_interpreter(&wanted, std::path::Path::new(reported));
     (!same).then(|| {
         format!(
             "The service runs its workers in {reported}, while this checkout would use {}. \

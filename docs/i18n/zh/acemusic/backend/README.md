@@ -12,6 +12,10 @@
 | `pytorch/` | 在 Linux vLLM 工作进程、原版 Transformers（`--lm-backend transformers`）或图捕获运行时（`--lm-backend nanovllm`）中运行的循环语言模型 | PyTorch DiT 和音频解码器 |
 | `src/cpp/` | 在 llama.cpp 上运行的循环语言模型；完成转换后可使用 DSpark 草稿模型 | 基于 llama.cpp 的 ggml 运行的 DiT 和音频解码器 |
 
+在 Apple 芯片的 Mac 上，Flash、ACE-Step 1.0、1.5 和 YuE2 共用 MLX 环境。从源码安装时选用 `mlx` 可选依赖组即可，下文各模型的 Torch 依赖仅用于 PyTorch 路径。切换后端直接复用原版权重，无需转换或重复下载。SheetSage2 继续使用独立环境。
+
+在 MLX 自动模式下，ACE-Step 1.5 的 0.6B 语言模型始终使用 8 位投影层，内存至少 24 GiB 的 Mac 上其他语言模型也用 8 位。内存低于 24 GiB 时，1.5 分阶段运行。分阶段运行的 4B 语言模型和 YuE2 在至少 16 GiB 时使用 8 位，否则使用 4 位。内存分界为估算值。可用 `--bits 4`、`--bits 8` 或 `--bits 16` 手动指定。量化在内存中完成，音频模型和磁盘文件保持原样。ACE-Step 1.0 没有音乐语言模型。用 `--backend pytorch` 可指定 PyTorch。在 Linux NVIDIA 上，如果已安装 vLLM 环境、可用显存至少 24 GiB，且未手动指定设备或分阶段加载，1.5 可自动使用 vLLM。其余 PyTorch 配置默认使用 Transformers。C++ 和 GGUF 仍限 Flash 使用。
+
 <a id="check-the-pytorch-audio-models-independently"></a>
 
 ## 独立检查 PyTorch 音频模型
@@ -29,6 +33,8 @@ PYTHONPATH=. python src/tools/dev/check_pytorch_audio.py decoder \
   --reference reference-pcm.npy --out replay/pcm.npy
 ```
 
+比较解码器时，`peak_error` 给出第一处最大绝对误差的位置：从 0 开始的立体声采样序号、以秒计的时间和所在声道；完全一致时为 `null`。可据此找到需要检查的段落，但不要把它当作听感质量的度量。
+
 <a id="run-the-pytorch-worker"></a>
 
 ## 运行 PyTorch 工作进程
@@ -44,7 +50,7 @@ PYTHONPATH=. python src/tools/dev/check_pytorch_audio.py decoder \
 
 `--target`、`--drafter`、`--dit` 和 `--decoder` 分别覆盖这四个模型的位置。
 
-音频环境需要适合当前平台的 PyTorch 构建，以及 NumPy、Transformers 和 safetensors。发布版 PyTorch DiT 只进行有条件预测。默认的 AB3 采样器执行 15 个积分步，调用模型 16 次。在 CUDA 和 ROCm 上，DiT 可以使用已安装的 causal-conv1d 和 flash-linear-attention 内核。`pytorch` 可选依赖组会安装 flash-linear-attention；缺少它时，Transformers 会用 PyTorch 运行门控 delta 规则，在 RTX 3080 上处理一个 768 帧窗口的耗时会从 1.35 s 增至 2.1 s。DiT 的 `generate` 指标通过 `gdn_backend` 和 `conv_backend` 标明实际使用的内核。LM 环境需要支持 Model Runner V2 logits 处理器 API 的 vLLM。参考 ROCm 构建为 `0.34.0rc1.dev1108+gf8b29fab4`。DSpark 需要支持其推测解码方法的构建。传入 `--drafter`，即可在 vLLM 中使用草稿模型。
+音频环境需要适合当前平台的 PyTorch 构建，以及 NumPy、Transformers 和 safetensors。发布版 PyTorch DiT 只进行有条件预测。默认的中点法（midpoint）求解器执行 16 步。在 CUDA 和 ROCm 上，DiT 可以使用已安装的 causal-conv1d 和 flash-linear-attention 内核。`pytorch` 可选依赖组会安装 flash-linear-attention；缺少它时，Transformers 会用 PyTorch 运行门控 delta 规则，在 RTX 3080 上处理一个 768 帧窗口的耗时会从 1.35 s 增至 2.1 s。DiT 的 `generate` 指标通过 `gdn_backend` 和 `conv_backend` 标明实际使用的内核。LM 环境需要支持 Model Runner V2 logits 处理器 API 的 vLLM。参考 ROCm 构建为 `0.34.0rc1.dev1108+gf8b29fab4`。DSpark 需要支持其推测解码方法的构建。传入 `--drafter`，即可在 vLLM 中使用草稿模型。
 
 ```sh
 python -m acemusic.generate \
@@ -66,9 +72,9 @@ MLX 和 C++ 运行时检查使用已安装的发布版 LM 作为短生成测试�
 
 在 Apple 芯片上，LM 和音频后端默认均为 MLX。要在 Metal 上运行 PyTorch 音频模型，请传入 `--backend pytorch --audio-device mps --lm-backend mlx`；也可在模型目录中放置兼容的 `drafter/`。每个工作进程可以使用各自的 Python 环境。在 Linux 上，无论使用 CUDA 还是 ROCm，PyTorch 的设备名均为 `cuda`。
 
-在摩尔线程 GPU 上，安装对应的 PyTorch MUSA 构建、配套的 `torch_musa`、`torchada` 以及 vLLM 的 MUSA 构建（`vllm_musa`）后，可直接使用同样的命令。`acemusic/host/accelerator.py` 会在每个工作进程中于第一次 `import torch` 之前导入 `torch_musa` 和 `torchada`，从而把 `torch.cuda` 重定向到 MUSA 设备，因此现有的 CUDA 代码路径、`cuda` 设备名和显存预算全部照常生效。为此会设置 `TORCHADA_FORCE_CUDA_AVAILABLE=1`，因为 torchada 默认让 `torch.cuda.is_available()` 在 MUSA 上保持 False，以便程序识别平台。DiT 通过 Transformers 的 SDPA 使用 MUSA 原生注意力内核；音频解码器默认的 TorchInductor 编译在 MUSA 上保持关闭，只有设置 `ACEMUSIC_COMPILE=1` 时才启用。量化检查点在该平台上按量化内核加载，而不会被反量化：vLLM 的 compressed-tensors 门槛拿 CUDA 的能力号（Turing 及以后为 75，FP8 为 89）与该卡为自己架构报告的数字（MTT S5000 上是 31）比较，永远达不到，因此 `lm_plugin.py` 中的 `allow_musa_quantization` 把该门槛降到这个数字——对 `supports_fp8()` 为真的卡降低 FP8 与 INT8 方案，对带有 Triton W4A16 内核的构建降低仅权重 4 位方案，该内核实现的正是 `lm-int4` 所存的内容（带零点的分组 int4）。不改的话门槛会在选定方案之前就拒绝该检查点，而其仅权重的回退方案会把它反量化成 BF16——正是量化检查点要省下的那部分显存。服务在这张卡上默认使用 `drafter/` 中发布的 DSpark 草稿模型，`--drafter DIR` 可指定其他草稿模型。
+在摩尔线程 GPU 上，安装对应的 PyTorch MUSA 构建、配套的 `torch_musa`、MATE（`mate` / `mate-mubin`）以及 vLLM 的 MUSA 构建后，可直接使用同样的命令。`acemusic/host/accelerator.py` 会在每个工作进程中于第一次 `import torch` 之前导入 `torch_musa`（以及已安装时的 `torchada`）；在未安装 `torchada` 的环境中，`select_device()` 和 `gpu_api("musa")` 会直接回退到原生 `torch.musa`。在 `musa` 设备上，`worker.py` 默认加载 `acemusic/backend/pytorch/musa/`（`MusaFlashDiT` 使用 MATE `gdn_prefill`/`norm`、muDNN FP8 MLP 和融合 Triton 算子，`MusaFlashAudioDecoder` 使用 NHWC 立体声卷积、多相上采样与 GEMM iRFFT + Triton OLA；设置 `ACEMUSIC_MUSA_AUDIO_OPT=0` 可退回原版 PyTorch 模块，`ACEMUSIC_DIT_FP8=none` 可让 DiT MLP 保持纯 BF16）。`lm_plugin.py` 中的 `allow_musa_quantization` 会将 vLLM 的 compressed-tensors 能力门槛降至 MUSA 上报的架构号（MTT S5000 上为 31），覆盖 FP8/INT8 以及在具备原生 `MusaMP31W4A16LinearKernel` 或 `TritonW4A16LinearKernel` 时的 W4A16；若 vLLM 构建支持分阶段词表切片（`MooreThreads/vLLM-MT` `v0.32.0_opt`），LM 工作进程还会启用分阶段词表掩码与 `VLLM_DSPARK_VOCAB_SLICES`。TorchInductor 在 MUSA 上默认关闭，除非设置 `ACEMUSIC_COMPILE=1`。服务在这张卡上默认使用 `drafter/` 中发布的 DSpark 草稿模型，`--drafter DIR` 可指定其他草稿模型。
 
-在一张 MTT S5000 上实测（vLLM 0.32，PyTorch 音频跑在同一张卡上），同一首 12 秒歌曲、种子 42、原生架构：`lm` 解码 100.9 token/s、加载 3.95 GiB 权重，`lm-fp8` 为 97.0 token/s、2.49 GiB，`lm-int4` 为 55.8 token/s、1.96 GiB。八位检查点运行在平台的 `MUSARowWiseTorchFP8ScaledMMLinearKernel` 上；四位检查点运行在 `TritonW4A16LinearKernel` 上，逐个解包半字节并以 BF16 相乘，使它成为三者中最慢的一个。因此 4 位是按其占用而非速度选择的方案，而 `lm-int4` 现在不需要任何环境改动。
+在 MTT S5000（80 GB、`MooreThreads/vLLM-MT` `v0.32.0_opt`、同卡运行 PyTorch 音频，4 首 `suite-v3` 流式实测，使用官方发布的 `drafter/`、`ab3` 15 步）上：官方 `lm-int4`（1.96 GiB 权重）首段音频 **5.8 ± 0.9 s**（去乐谱 3.0 s）、**RTF 0.104 ± 0.004**（去乐谱 0.090）、音乐吞吐 **293 token/s**（`midpoint` 16 步为 5.9 s、RTF 0.119、256 token/s）；官方 `lm-fp8`（2.49 GiB）首段音频 **5.9 ± 0.7 s**（去乐谱 2.9 s）、**RTF 0.111 ± 0.004**（去乐谱 0.095）、**276 token/s**；官方 `lm` BF16（3.95 GiB）首段音频 **6.0 ± 0.4 s**（去乐谱 3.2 s）、**RTF 0.118 ± 0.006**（去乐谱 0.103）、**255 token/s**。使用 `src/tools/dev/check_pytorch_audio.py`（256 帧夹具）与 MTT S5000 上原版 PyTorch（`ACEMUSIC_MUSA_AUDIO_OPT=0`）做参考 SNR 校验：`MusaFlashDiT` 在 `ACEMUSIC_DIT_FP8=none` 下达到 **41.20 dB**（`ab3`）/ **42.49 dB**（`midpoint`），在默认 `ACEMUSIC_DIT_FP8=mlp_only` 下达到 **31.11 dB**（`ab3`）/ **32.06 dB**（`midpoint`）；`MusaFlashAudioDecoder` 对比原版 FP16 为 **42.95 dB**（对比 FP32 为 **36.71 dB**）。若缺少原生 MP31 W4A16 内核，`lm-int4` 会回退至 `TritonW4A16LinearKernel`（约 56 token/s）。
 
 <a id="several-songs-at-once"></a>
 
@@ -219,11 +225,17 @@ ACEMUSIC_TRITON_DEBUG=1 TRITON_CACHE_DIR=/tmp/triton-cache \
 
 安装 Windows 版 vLLM 后，同一条生成命令也能在原生 Windows 上运行。已在 RTX 3080 上使用 vLLM 0.33.0 和 PyTorch 2.14.0+cu130 验证。协调器与工作进程之间的 JSON 管道在所有平台上都使用 UTF-8：每个工作进程均以 Python 的 UTF-8 模式启动，因此构思中即使含有系统代码页（gbk、cp1252、cp1251）不支持的字符，也能原样读写。所用构建不含 FlashInfer 时，请设置 `VLLM_USE_FLASHINFER_SAMPLER=0`。使用 uv 时，`uv sync --extra vllm` 会从 `pyproject.toml` 指定的源，为 Python 3.13 安装该环境：Windows vLLM wheel 包、与其链接的 PyTorch 构建，以及 tornado（pyzmq 在 Windows proactor 事件循环下需要它）。在 Linux 上，同一个可选依赖组会安装 PyPI 上的官方 vLLM wheel 包。在 Windows 上，DiT 通过 NumPy 映射 `weights.safetensors`，因为 safetensors 的 PyTorch 加载器在该平台处理超过 4 GiB 的文件时会失败。
 
-语言模型、DiT 和音频解码器无法同时放入 GPU 时，设置 `ACEMUSIC_LOW_VRAM=1`。此时 GPU 上一次只放一个音频模型：编码条件时放文本编码器，窗口去噪时放 DiT，解码窗口时放音频解码器。DiT 和解码器以锁页副本的形式留在主机内存中，因此返回 GPU 只需上传一次（DiT 约需 0.2 s）；音频工作进程的显存分配上限由 `ACEMUSIC_AUDIO_VRAM_GIB` 指定（默认 4）。文本编码器直接以 safetensors 文件映射的形式等待，嵌入表留在主机内存，只上传提示词用到的行。在一台 16 GB 机器上，加载语言模型时（在 WSL 中），这些编码器的匿名副本（2.8 GiB）被写入页面文件；条件编码共耗时 6.3 s，其中读回副本占 4.3 s。会话开始时，协调器会请求音频工作进程将其调入内存（`{"prefetch_condition": true}`），与构思阶段并行进行。在该显存上限下，解码器输出的 PCM 与默认路径无法逐位一致。两个工作进程及 GPU 上其他所有内容的占用总和，应低于物理显存容量：一旦 Windows 将分配的数据移至共享内存，两个工作进程都会慢一个数量级。
+如果 Windows 拒绝较长的 vLLM 缓存文件名，但同一文件夹能接受较短的文件名，Flash 工作进程会为该进程关闭 vLLM AOT，保留普通的 `torch.compile`。把 `VLLM_CACHE_ROOT` 设为较短的可写路径也可能有帮助。显式设置的 `VLLM_USE_AOT_COMPILE` 优先。如果 EngineCore 仍然退出，请在反馈中附上“EngineCore failed to start”之后的错误堆栈。
+
+语言模型、DiT 和音频解码器无法同时放入 GPU 时，设置 `ACEMUSIC_LOW_VRAM=1`。此时 GPU 上一次只放一个音频模型：编码条件时放文本编码器，窗口去噪时放 DiT，解码窗口时放音频解码器。DiT 和解码器以锁页副本的形式留在主机内存中，因此返回 GPU 只需上传一次（DiT 约需 0.2 s）；音频工作进程的显存分配上限由 `ACEMUSIC_AUDIO_VRAM_GIB` 指定（默认 4）。文本编码器直接以 safetensors 文件映射的形式等待，嵌入表留在主机内存，只上传提示词用到的行。在一台 16 GB 机器上，加载语言模型时（在 WSL 中），这些编码器的匿名副本（2.8 GiB）被写入页面文件；条件编码共耗时 6.3 s，其中读回副本占 4.3 s。如果工作进程启动时的空闲内存足以锁页所有等待中的模型（约 13 GB），编码器也会以锁页方式等待，新文本的编码会更快；内存不足时，编码器仍留在文件映射中。`ACEMUSIC_PINNED_RAM_GIB` 可替代这一估算，`ACEMUSIC_PIN_ENCODERS=0` 可关闭此功能。会话开始时，协调器会请求音频工作进程将其调入内存（`{"prefetch_condition": true}`），与构思阶段并行进行。在该显存上限下，解码器输出的 PCM 与默认路径无法逐位一致。两个工作进程及 GPU 上其他所有内容的占用总和，应低于物理显存容量：一旦 Windows 将分配的数据移至共享内存，两个工作进程都会慢一个数量级。
 
 文本编码器默认以 4 位存储。无论是否开启低显存模式，其嵌入表始终留在主机内存：每张表占 485 MiB，一首歌只查询数百行。量化会将每个编码器分支中、形状可被 64 个值的块整除的所有 Linear 层（共 150 层），替换为 bitsandbytes 仅量化权重的 nf4，使单个分支从 950 降至 239 MiB。`ACEMUSIC_ENCODER_BITS=8` 则量化 150 层中的 126 层，保留 `mlp.down_proj` 为 bfloat16，单个分支占 560 MiB。原因是 bitsandbytes 的 int8 路径还会量化*激活值*：对于一段 617 个 token 的歌词，该层中间乘积的逐行最大绝对值达到 22 400，其他投影均低于 73。此时 GEMM 会在 628 行中的 610 行返回 NaN，且不会报错，因此 `dit.py` 会检查编码后的条件，遇到此情况便抛出异常，避免继续采样。nf4 完全不量化激活值（`gemm_4bit` 将权重反量化后以 bfloat16 做乘法），因此默认位宽没有这种故障，也能将 `down_proj` 与其他层一起量化。默认选择 4 位，既因为每个分支少占 321 MiB，也因为运行更稳健。`ACEMUSIC_ENCODER_BITS=0` 会将编码器保持为 bfloat16。在 RX 9060 XT 上，使用两个随附示例的实际提示词和歌词测量：单个分支的编码 token 与 bfloat16 的余弦相似度，4 位时平均为 0.970、最差为 0.848，8 位时分别为 0.997 / 0.973。最差情况均出现在提示词分支，歌词分支在两种位宽下均高于 0.9971。由于条件只通过交叉注意力输入，逐 token 的精度损失没有传递到音频：使用相同随机种子，4 位采样潜在表示的余弦相似度为 0.999854，8 位为 0.999975；生成的 752 帧中，最差帧分别为 0.9876 和 0.9981。配合主机端嵌入表，4 位时 DiT 加载占用 3330 MiB，768 帧窗口的峰值为 3630 MiB；嵌入表留在显卡且编码器为 bfloat16 时，两项分别为 5640 和 5051；8 位时则为 4001 和 4297。需要运行 `uv sync --extra encoder-quant` 安装 bitsandbytes；没有它时，编码器保持 bfloat16。
 
 音频解码器在 CUDA 上默认以 float16 存储和运行网络，逆 STFT 保持 float32。`ACEMUSIC_DECODER_HALF=0` 会将网络保持为 float32。一个流式窗口解码八个块，在 4 GiB 上限下，float32 耗时 5.6 s，float16 为 1.8 s；单块的峰值显存从 3.7 降至 1.85 GiB。输出无法做到逐采样点一致：在一首 360 s 歌曲上，与 float32 输出相比为 54.6 dB，最差的 5 s 为 49 dB。尚未进行试听比较。
+
+vLLM 语言模型默认使用 BF16，在计算能力（compute capability）低于 8.0 的 CUDA 设备上选用 float16。`ACEMUSIC_VLLM_DTYPE` 可覆盖这一选择。[Linux 上的 vLLM 0.34.0](https://github.com/vllm-project/vllm/blob/v0.34.0/docs/getting_started/installation/gpu.cuda.inc.md) 要求计算能力不低于 7.5，T4 和 RTX 20 系列等 Turing GPU 都满足。V100（7.0）即使使用 float16 也达不到这个下限。
+
+目前只有 T4 有 float16 的运行报告：一位用户在 16 GB 的 T4 上用 646 s 生成了一首 309 s 的歌曲（[#32](https://github.com/ACE-Music/ACE-Music-V1-Flash/issues/32)）。float16 与 BF16 尚未做过数值比较，也未做过试听比较。
 
 每个块都执行一次卷积解码器，将 128 帧潜在表示上采样为 4096 点立体声频谱。显存主要被最后几个阶段中两次翻倍的激活值占据。模型去除了那些只会被读取一次的副本：SnakeBeta 激活直接在原位置广播每个频点的参数，在同一个张量上原地完成整个 `x + sin(x·a)²/b` 计算链；卷积自行补零，无需先生成补零副本（`conv1` 和 7×7 输出头）；残差捷径先投影再重复；立体声的两个声道依次通过解码阶段。在 16 GiB 的 RX 9060 XT 上，以 float16 和 `torch.compile` 实测单块：8 帧时为 0.05 s 和 160 MiB，32 帧时为 0.14 s 和 354 MiB，64 帧时为 0.20 s 和 708 MiB，完整 128 帧时为 0.36 s 和 1.16 GiB。优化前，相同块耗时 1.67 s，占用 5.4 GiB。剩余主要占用为 MIOpen 给带步长的转置卷积选择的工作区（最后阶段的一次调用约 640 MiB），以及它产生的两个 2048 频点激活张量。若要减半，需要沿频率分块运行这些阶段。
 
@@ -296,7 +308,7 @@ DSpark 草稿模型还带有这张表的两个副本，分别用于输入嵌入�
 
 vLLM 启动时会检查，GPU 的空闲显存是否达到 `--gpu-memory-utilization` 指定的比例（默认 0.92）。如果音频工作进程已驻留 GPU，请在调用 `generate` 时传入较低比例。KV 缓存大小仍由 `--kv-cache-memory-bytes` 决定。
 
-`--target` 也可指定语言模型的 compressed-tensors 检查点：投影权重以 32 个值为一组打包，采用非对称 INT4 或对称 INT8，嵌入保留 BF16。vLLM 使用 Marlin 内核运行这类检查点。`src/tools/quantize_lm.py` 可从 BF16 检查点生成此格式，无需校准数据。`--bits` 仍是 MLX 的选项。
+`--target` 也可指定语言模型的 compressed-tensors 检查点：投影权重以 32 个值为一组打包，采用非对称 INT4 或对称 INT8，嵌入保留 BF16。vLLM 使用 Marlin 内核运行这类检查点。`src/tools/quantize_lm.py` 可从 BF16 检查点生成此格式，无需校准数据。使用 vLLM 语言模型时，`--bits 4` 或 `--bits 8` 会选择一个这样的检查点：`--target` 本身就是该位宽时用它，否则用 `MODELS/lm-int4` 或 `MODELS/lm-int8`，与性能测试和桌面版安装向导使用的目录相同。vLLM 不会在加载时量化，因此缺少检查点时会报错并给出 `quantize_lm.py` 命令，不会悄悄改用 BF16 运行。`--bits 8` 指 INT8：发布的 `lm-fp8` 和 `lm-mxfp8` 虽然也以 8 位存储权重，但格式不同，需用 `--target`（或服务的 `--precision fp8` / `mxfp8`）加载；`--target` 的格式与 `--bits` 不符时会拒绝运行，不会自行替换。语言模型将它们报告为 `FP8` 和 `MXFP8`，而不是 `8-bit`，因此一首歌不会换到另一种格式的模型上继续生成。
 
 `src/tools/generate.ps1` 为 PowerShell 封装了生成命令：设置两个环境变量，接收权重目录和 Python 解释器作为参数，并通过 `-LowVram` 选择低显存模式。
 

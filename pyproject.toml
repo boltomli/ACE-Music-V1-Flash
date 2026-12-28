@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "acemusic"
-version = "0.1.2"
+version = "0.4.3"
 description = "ACE Music V1 Flash: text to full songs with a language model, a DiT and an audio decoder"
 requires-python = ">=3.12"
 # The Python model executor and audio tools. Lower bounds are the versions the
@@ -25,10 +25,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Kokoro needs the eSpeak NG library and dictionaries in the audio.cpp process.
+audiocpp = ["espeakng-loader==0.2.4"]
 # Apple silicon only; the markers leave this extra empty on Linux and Windows. mlx-dspark
 # is pinned exactly: backend/mlx/sampled_round.py replaces functions inside its sampled
 # decoding round, which a newer release may rearrange.
 mlx = [
+    # Native YuE2 tokenizer and ACE-Step 1.0 Chinese lyric preprocessing.
+    "tiktoken>=0.14; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "pypinyin>=0.53,<1; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx>=0.32.5; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx-lm>=0.32.2; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "mlx-dspark==0.21.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
@@ -48,6 +53,19 @@ pytorch = [
     # and any ROCm-like platform driven by --lm-backend nanovllm -- hit the missing import.
     "compressed-tensors>=0.17",
 ]
+# YuE2 uses the upstream inference package and its tokenizer.
+yue2 = ["torch>=2.14", "tiktoken>=0.14"]
+# All ACE-Step 1.5 recipes use the same components.
+step15 = ["torch>=2.14", "diffusers==0.43.0"]
+# The 1.0 lyric vocabulary uses tone-numbered Mandarin syllables.
+step10 = ["pypinyin>=0.53,<1"]
+# Singing synthesis in the Studio reads Mandarin lyrics as tone-numbered syllables. The
+# app installs it with the singing model (runtime::add_singing), not for everyone.
+singing = ["pypinyin>=0.53,<1"]
+# Managed ROCm installs obtain Torch from the AMD wheel set first.
+# Selecting the ordinary extras would pull CUDA Torch into that environment.
+yue2-rocm = ["tiktoken>=0.14"]
+step15-rocm = ["diffusers==0.43.0"]
 # Weight-only 8-bit text encoders in the DiT: 696 MiB of the card for a 0.987 worst-token
 # cosine. Optional: without it the encoders stay in bfloat16 (backend/pytorch/encoder_quant.py).
 encoder-quant = [
@@ -79,6 +97,8 @@ acemusic = [
     "profile/suite-v3.json",
     "profile/reference-20261129.json",
     "backend/README.md",
+    "backend/step10/*.json",
+    "backend/step10/*.txt",
     "backend/pytorch/*.txt",
     "backend/pytorch/vllm_plugins/*/*",
 ]

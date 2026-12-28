@@ -116,7 +116,9 @@ static FlowState flow_sample(const std::string & sampler,
                              int                 forwards,
                              float               shift) {
     const bool                                ab3   = sampler == "ab3";
-    const std::vector<double>                 times = flow_times(ab3 ? forwards - 1 : forwards, shift);
+    const bool midpoint = sampler == "midpoint";
+    const int intervals = midpoint ? forwards / 2 : (ab3 ? forwards - 1 : forwards);
+    const std::vector<double> times = flow_times(intervals, shift);
     const size_t                              n     = noise.size();
     FlowState                                 x0(n, 0.0f), eps = noise, state(n), increment(n);
     std::vector<std::pair<double, FlowState>> history;
@@ -127,9 +129,9 @@ static FlowState flow_sample(const std::string & sampler,
             state[i] = keep * x0[i] + mix * eps[i];
         }
         FlowState velocity = predict(x0, eps, time);
-        if (!ab3) {
+        if (!ab3 && !midpoint) {
             increment = velocity;
-        } else if (index == 0) {
+        } else if (midpoint || index == 0) {
             // The midpoint pair evaluates to state - (step / 2) * velocity.
             FlowState a(n), b(n);
             for (size_t i = 0; i < n; i++) {
@@ -137,7 +139,9 @@ static FlowState flow_sample(const std::string & sampler,
                 b[i] = state[i] + keep * velocity[i];
             }
             increment = predict(a, b, time - step / 2);
-            history.insert(history.begin(), { time, velocity });
+            if (ab3) {
+                history.insert(history.begin(), { time, velocity });
+            }
         } else {
             history.insert(history.begin(), { time, velocity });
             if (history.size() > 3) {
@@ -171,7 +175,7 @@ struct DitRequest {
     std::vector<float>   noise;          // [frames, 128], or empty to draw it from the seed
     uint64_t             seed;
     int                  redo, steps;    // steps counts solver intervals
-    std::string          sampler;        // "ab3", "euler16" or "euler50"
+    std::string          sampler;        // midpoint, ab3 or Euler variants
     bool                 full_context;   // denoise a whole song instead of one streaming window
 };
 
@@ -219,8 +223,8 @@ static std::vector<float> dit_generate(Dit * m, const DitRequest & r) {
         return velocity;
     };
 
-    const bool ab3    = r.sampler == "ab3";
-    FlowState  result = flow_sample(ab3 ? "ab3" : "euler", predict, initial, r.steps + (ab3 ? 1 : 0), m->shift);
+    const int forwards = r.sampler == "midpoint" ? 2 * r.steps : r.steps + (r.sampler == "ab3" ? 1 : 0);
+    FlowState result = flow_sample(r.sampler, predict, initial, forwards, m->shift);
     result.resize((size_t) frames * 128);
     std::copy_n(r.reference.begin(), (size_t) locked * 128, result.begin());
     // The redone frames fade from the previous window's latents into the new ones.

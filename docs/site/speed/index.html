@@ -5,27 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ACE Music Flash Speed</title>
 <meta name="description" content="ACE Music V1 Flash inference speed compared with YuE2 and ACE-Step 1.5 XL on the same devices.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
 /* Colour tokens. Flash = cobalt, ACE-Step 1.5 XL = brass, YuE2 = slate. */
 :root {
-  --bg: #eef0f3;
+  --bg: #f7f5f4;
   --surface: #ffffff;
-  --ink: #161a24;
-  --muted: #5d6576;
-  --faint: #c9ced8;
-  --grid: #e1e4ea;
-  --flash: #2f54eb;
-  --flash-soft: #d9e1ff;
-  --xl: #a87b1f;
-  --xl-soft: #f3e6c8;
-  --yue: #6b7385;
-  --yue-soft: #e3e6ec;
-  --wait: #9aa2b2;
-  --suno: #c2185b;
-  --suno-soft: #f8d7e6;
+  --ink: #14100e;
+  --muted: #665b55;
+  --faint: #d5cec9;
+  --grid: #e6e0dc;
+  --flash: #d1480a;
+  --flash-soft: #ffe1cf;
+  --xl: #237186;
+  --xl-soft: #d3e9ef;
+  --yue: #756b65;
+  --yue-soft: #e9e4e1;
+  --wait: #a89d96;
+  --suno: #96379f;
+  --suno-soft: #f0d9f2;
   --radius-lg: 18px;
   --radius-sm: 8px;
   --font-display: "Bricolage Grotesque", "Noto Sans SC", system-ui, sans-serif;
@@ -33,15 +30,15 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #10131a; --surface: #181c26; --ink: #eceef3; --muted: #9aa3b5; --faint: #3a4152; --grid: #262c39;
-    --flash: #7f9bff; --flash-soft: #22305f; --xl: #d9ad55; --xl-soft: #3d3220; --yue: #a1a9ba; --yue-soft: #2a303d;
-    --wait: #5f6779; --suno: #f06292; --suno-soft: #4a2333;
+    --bg: #000; --surface: #120e0c; --ink: #f7efe8; --muted: #b3a79f; --faint: #4a403a; --grid: #2a2320;
+    --flash: #ff8a3c; --flash-soft: #4a1c08; --xl: #6bb3c9; --xl-soft: #17323b; --yue: #b0a8a3; --yue-soft: #322c29;
+    --wait: #766b64; --suno: #d98be0; --suno-soft: #40223f;
   }
 }
 :root[data-theme="dark"] {
-  --bg: #10131a; --surface: #181c26; --ink: #eceef3; --muted: #9aa3b5; --faint: #3a4152; --grid: #262c39;
-  --flash: #7f9bff; --flash-soft: #22305f; --xl: #d9ad55; --xl-soft: #3d3220; --yue: #a1a9ba; --yue-soft: #2a303d;
-  --wait: #5f6779; --suno: #f06292; --suno-soft: #4a2333;
+  --bg: #000; --surface: #120e0c; --ink: #f7efe8; --muted: #b3a79f; --faint: #4a403a; --grid: #2a2320;
+  --flash: #ff8a3c; --flash-soft: #4a1c08; --xl: #6bb3c9; --xl-soft: #17323b; --yue: #b0a8a3; --yue-soft: #322c29;
+  --wait: #766b64; --suno: #d98be0; --suno-soft: #40223f;
 }
 
 * { box-sizing: border-box; }
@@ -56,7 +53,7 @@ a { color: var(--flash); }
 
 /* Header */
 header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; gap: 16px; }
-.brand { font: 600 17px/1 var(--font-display); letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; }
+.brand { color: inherit; text-decoration: none; font: 600 17px/1 var(--font-display); letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; }
 .brand svg { flex: none; }
 .lang { display: inline-flex; background: var(--surface); border-radius: 999px; padding: 3px; border: 1px solid var(--grid); }
 .lang select {
@@ -148,7 +145,7 @@ footer { color: var(--muted); font-size: 13px; padding: 10px 0 48px; }
 <body>
 <div class="wrap">
   <header>
-    <div class="brand">
+    <a class="brand" href="../">
       <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true">
         <rect x="2" y="9" width="3" height="8" rx="1.5" fill="var(--flash)"/>
         <rect x="8" y="4" width="3" height="18" rx="1.5" fill="var(--flash)"/>
@@ -156,8 +153,9 @@ footer { color: var(--muted); font-size: 13px; padding: 10px 0 48px; }
         <rect x="20" y="10" width="3" height="6" rx="1.5" fill="var(--flash)"/>
       </svg>
       ACE Music V1 Flash
-    </div>
+    </a>
     <label class="lang"><select id="language" aria-label="Language">
+      <option value="de" lang="de" data-label="Sprache">Deutsch</option>
       <option value="en" lang="en" data-label="Language">English</option>
       <option value="zh" lang="zh" data-label="语言">简体中文</option>
       <option value="ja" lang="ja" data-label="言語">日本語</option>
@@ -232,6 +230,127 @@ window.BENCH = {"date": "2026-11-29", "songs": 10, "rows": [{"model": "flash", "
 // Labels use the same keys and substitution fields as the English catalog.
 
 const siteTranslations = {
+  "de": {
+    "heroTitle": "Schon beim Komponieren zuhören",
+    "heroLead": "ACE Music V1 Flash unterstützt Streaming. Auf einem einzigen M5-Max-Laptop waren bei zehn Songs die ersten Takte nach durchschnittlich 10,7 s hörbar. Die Songs mit einer mittleren Länge von 3 min 40 s waren nach etwa 55 s fertig. Zum Vergleich dienen Messungen mit ACE-Step 1.5 XL auf demselben Gerät und mit denselben Songs, Messungen in der Web-App von Suno v6 sowie veröffentlichte Werte von YuE2.",
+    "timelineTitle": "Vom Klick auf „Generieren“ bis zum ersten Ton",
+    "timelineSub": "Jede Zeile zeigt einen Betriebsmodus. Die Zeit läuft von links nach rechts. Die gestrichelte Linie zeigt die Wartezeit, der farbige Balken die Wiedergabe während der Generierung und der Punkt den Abschluss. Mittelwerte aus zehn Songs, dünne Linie = eine Standardabweichung.",
+    "tableTitle": "Alle Messwerte",
+    "tableSub": "Dasselbe Gerät, dieselben zehn Songs, jeweils ein Song und ein aktiver Dienst. Mittelwert ± Standardabweichung.",
+    "stagesTitle": "Zeitbedarf je Phase",
+    "stagesSub": "Ohne Streaming laufen die drei Phasen nacheinander. Ihre Zeiten addieren sich. Beim Streaming überlappen sie sich. Hier zählen die Zeit bis zum ersten Ton und die Gesamtdauer.",
+    "methodTitle": "Messverfahren",
+    "footer": "Gemessen am 29.11.2026.",
+    "colSystem": "System",
+    "colTotal": "Gesamt",
+    "colFirst": "Erster Ton",
+    "colRtf": "RTF",
+    "colSpeed": "Tempo",
+    "colTok": "LM-Tempo",
+    "colMem": "Spitzenspeicherbedarf",
+    "unitS": "s",
+    "unitTok": "Token/s",
+    "unitX": "× Echtzeit",
+    "unitGiB": "GiB",
+    "streaming": "Streaming",
+    "whole": "ganzer Song",
+    "pending": "ausstehend",
+    "swaps": "Speicher voll, Auslagerung aktiv",
+    "groupFlash": "ACE Music V1 Flash",
+    "groupXl": "ACE-Step 1.5 XL turbo",
+    "groupYue": "YuE2",
+    "tagFlash": "dieses Projekt",
+    "tagXl": "Vorgängergeneration, Turbo mit 8 Schritten",
+    "emptyTitle": "Messungen für dieses Gerät laufen",
+    "emptyBody": "Die Skripte sind bereit. Hier erscheinen die Ergebnisse für Flash und ACE-Step 1.5 XL nach demselben Messverfahren.",
+    "legendWait": "Wartezeit",
+    "legendPlay": "Wiedergabe während der Generierung",
+    "legendDone": "Song fertig",
+    "stageLm": "Sprachmodell",
+    "stageDit": "DiT (inkl. Kodierung der Bedingungen)",
+    "stageDec": "Decoder / VAE",
+    "stageOther": "Sonstiger Aufwand",
+    "yueTitle": "Veröffentlichte Geschwindigkeiten von YuE2",
+    "yueSub": "Die YuE2-Werte stammen aus der Modellkarte m-a-p/YuE2-3B (Stand 8f24312f). Je ein Song, HF-Paket, PyTorch mit CUDA Graphs, BF16 ohne Quantisierung. RTF und Tempo ergeben sich aus Generierungsdauer und Audiolänge. Wegen der unterschiedlichen Hardware sind die Werte nur bedingt vergleichbar.",
+    "yueGpu": "GPU",
+    "yueCot": "Partiturplanung (CoT)",
+    "yueSamples": "Stichproben",
+    "yueGenAudio": "Generierung / Audio",
+    "yueSource": "Quelle: YuE2-Modellkarte",
+    "cotFull": "vollständig",
+    "cotMelody": "nur Melodie",
+    "cotOff": "aus",
+    "scaledTitle": "Schätzung für drei Geräte anhand der BF16-Rechenleistung",
+    "scaledSub": "Die veröffentlichten Zeiten für einen Song auf der RTX 4090 wurden anhand der maximalen dichten BF16-Tensorleistung mit FP32-Akkumulation skaliert. Laut NVIDIA-Whitepaper erreichen RTX 3080 und 4090 jeweils 59,5 und 165,2 TFLOPS. Für die RTX 5060 ergeben sich 38,4 aus 614 AI TOPS und dem Verhältnis der 5090/5080 (BF16 dicht = FP4 AI TOPS ÷ 16). Apple nennt keinen Wert für den M5 Max. Die 57,9 TFLOP/s wurden hier mit MLX 0.32.5 bei der BF16-Matrixmultiplikation gemessen.",
+    "scaledCaveat": "Die Werte sind Schätzungen. Laut YuE2 ist die H800 trotz sechsfacher Rechenleistung gegenüber der 4090 nur 1,3-mal schneller. Die tokenweise Dekodierung skaliert daher nicht linear. Kleinere Karten könnten besser abschneiden. YuE2 nennt rund 11 GiB VRAM in der Spitze und empfiehlt eine GPU mit 24 GB. Die 3080 (10 GB) und 5060 (8 GB) benötigen Quantisierung.",
+    "colDevice": "Gerät",
+    "colTflops": "BF16-Leistung",
+    "colRatio": "zur 4090",
+    "qualityTitle": "Hält sich enger an die Beschreibung als YuE2",
+    "qualitySub": "WildSongBench mit 192 Prompts, je ein Song mit Original-Seed, jeweils mit und ohne Partitur. YuE2 verwendet yue2-infer 0.1.5 mit Standardkonfiguration und YuE2-Vae. Beide laufen ohne Classifier-Free Guidance. Bei der Übereinstimmung mit der Beschreibung liegt Flash laut AllMusicCaps und Q3O vorn. Bei MuQ-MuLan führt YuE2. Bei SongBench liegen beide etwa gleichauf.",
+    "qMetric": "Messgröße",
+    "qFlash": "ACE Music V1 Flash",
+    "qYue": "YuE2",
+    "qWith": "mit Partitur",
+    "qWithout": "ohne",
+    "qHigher": "höher ist besser",
+    "sunoTitle": "Messwerte für Suno v6",
+    "sunoLaneMeta": "Cloud · Web-App im benutzerdefinierten Modus · Streaming",
+    "sunoReqFirst": "Erster abspielbarer Song je Anfrage",
+    "sunoReqDone": "Beide Songs fertig je Anfrage",
+    "sunoClips": "Songs",
+    "sunoRefTitle": "Öffentliche Berichte zum Vergleich",
+    "sunoSub": "Gemessen am 29.11.2026 im benutzerdefinierten Modus der Web-App mit denselben Beschreibungen und Texten wie oben. Die Zeitmessung begann erst ab Song 3, daher blieben acht Anfragen. Ab dem Klick auf „Erstellen“ wurde der Status alle 0,5 s abgefragt. Streaming bedeutet abspielbar, abgeschlossen bedeutet vollständig generiert. Bei zwei Songs pro Anfrage umfasst die Tabelle 16 Songs sowie je Anfrage den frühesten Wiedergabestart und den Abschluss beider Songs. Suno läuft auf Cloud-GPUs. Netzwerk und Warteschlange sind in den Zeiten enthalten, was den lokalen Vergleich einschränkt.",
+    "sunoVersion": "Version",
+    "sunoChannel": "Kanal",
+    "sunoFirst": "Erster Ton",
+    "sunoFull": "Ganzer Song",
+    "sunoLength": "Songlänge",
+    "sunoKind": "Art",
+    "sunoDate": "Datum",
+    "chWeb": "Web-App",
+    "chApi": "API (Anbieter unbekannt)",
+    "chSunoapi": "API · Dokumentation von sunoapi.org",
+    "chApiframe": "API · Dokumentation von apiframe",
+    "chKie": "API · Werbung von kie.ai",
+    "chUnknown": "keine Angabe",
+    "kMeasured": "eigene Messung des Autors",
+    "kDocumented": "Anbieterdokumentation",
+    "kClaim": "Werbung / ohne Quelle",
+    "commTitle": "Messungen aus der Community",
+    "commSub": "Öffentliche Berichte vom 29.11.2026, Angaben ungeprüft übernommen. Laufzeitumgebungen, Quantisierung, Diffusionsschritte und Songlängen variieren und erschweren den Vergleich. Der RTF ergibt sich jeweils aus Generierungsdauer und Audiolänge.",
+    "colRuntime": "Laufzeitumgebung · Präzision",
+    "colLink": "Quelle",
+    "notStated": "keine Angabe",
+    "linkText": "Link",
+    "memLmAudio": "Sprachmodell- und Audioprozess",
+    "notes": [
+      [
+        "Gleiche Songs",
+        "Zehn feste Referenzsongs, acht mit Gesang (en, en, zh, ja, ko, es, fr, pt) und zwei Instrumentalstücke. Jedes Modell erhält Beschreibung und Text und bestimmt die Länge selbst. Seed 20261128 + Index."
+      ],
+      [
+        "Ein Song nach dem anderen",
+        "Jede Konfiguration läuft in einem eigenen Dienst. Die Messung beginnt nach dem Laden der Modelle. Die zehn Songs laufen nacheinander. Alle anderen Modellprozesse sind geschlossen."
+      ],
+      [
+        "Definitionen",
+        "Gesamtdauer ab Anfrage bis zum fertigen Song. Erster Ton ab Anfrage bis zum ersten abspielbaren Audio. RTF = Gesamtdauer ÷ Audiolänge. Je kleiner, desto schneller. Tempo = 1 ÷ RTF."
+      ],
+      [
+        "LM-Tempo ist modellabhängig",
+        "Flash erzeugt Musiktokens mit 25 Frames pro Sekunde, ACE-Step 1.5 mit 5. Flash schreibt somit fünfmal so viele Tokens pro Audiosekunde. Vergleiche die Modelle anhand von RTF und Tempo."
+      ],
+      [
+        "Speicher",
+        "Maximaler physischer Speicherbedarf des macOS-Prozesses (phys_footprint_peak, inklusive Metal), einmal nach zehn Songs ausgelesen. Bei Flash werden die Spitzenwerte von Sprachmodell- und Audioprozess addiert."
+      ],
+      [
+        "Betrieb von ACE-Step 1.5 XL",
+        "Auf dem Mac läuft acestep.cpp (ggml, Metal), eine C++-Implementierung der Community mit an den offiziellen Python-Code angepassten Metadatenvorgaben. 4B Q8_0 LM, Q8_0 oder BF16 DiT, Turbo mit acht Schritten."
+      ]
+    ]
+  },
   "ja": {
     "heroTitle": "書き込み中に再生",
     "heroLead": "ACE Music V1 Flash は生成中の音声を順次再生できます。M5 Max 搭載ノート 1 台で 10 曲を測定したところ、最初の音が聞こえるまで平均 10.7 秒。平均 3 分 40 秒の曲が約 55 秒で完成しました。以下では同じ機器・楽曲での ACE-Step 1.5 XL の実測値、Web アプリで計測した Suno v6 の所要時間、YuE2 の公表値を比較します。",
@@ -1314,11 +1433,12 @@ const TEXT = {
 const DATA = window.BENCH;
 const COLOR = { flash: "var(--flash)", xl: "var(--xl)", yue2: "var(--yue)", suno: "var(--suno)" };
 const SOFT = { flash: "var(--flash-soft)", xl: "var(--xl-soft)", yue2: "var(--yue-soft)", suno: "var(--suno-soft)" };
-// Resolve a saved choice first, then the browser's ranked language preferences.
+// A language in the address comes first, then a saved choice, then the browser's ranked language preferences.
 function preferredLanguage(codes, storageKey) {
   let saved;
   try { saved = localStorage.getItem(storageKey); } catch { /* Storage is optional. */ }
-  const choices = [saved, ...(navigator.languages || []), navigator.language];
+  const asked = new URLSearchParams(location.search).get("lang") || location.pathname.match(/\/(\w\w)\/speed\//)?.[1];
+  const choices = [asked, saved, ...(navigator.languages || []), navigator.language];
   for (const choice of choices) {
     if (typeof choice !== "string") continue;
     const base = choice.toLowerCase().split("-")[0];

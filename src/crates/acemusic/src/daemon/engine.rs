@@ -41,11 +41,12 @@ pub struct Engine {
 
 impl Engine {
     pub fn spawn(
+        profile: acemusic::runtime::Profile,
         arguments: &[String],
         environment: &[(String, String)],
         notify: impl Fn(Value) + Send + 'static,
     ) -> Result<Self> {
-        let mut command = crate::service::python_engine();
+        let mut command = crate::service::python_engine(profile);
         command.envs(environment.iter().map(|(name, value)| (name, value)));
         command.env("ACEMUSIC_SUPERVISOR_PID", std::process::id().to_string());
         command

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <defs><linearGradient id="voice" x2="1" y2="1">
+    <stop stop-color="#ffe9f8"/><stop offset="1" stop-color="#ac8fff"/>
+  </linearGradient></defs>
+  <rect width="48" height="48" fill="url(#voice)"/>
+  <g fill="none" stroke="#321960" stroke-linecap="round" stroke-width="3.2">
+    <rect x="18" y="8" width="12" height="21" rx="6"/>
+    <path d="M12 22a12 12 0 0 0 24 0M24 34v5m-5 0h10"/>
+  </g>
+</svg>

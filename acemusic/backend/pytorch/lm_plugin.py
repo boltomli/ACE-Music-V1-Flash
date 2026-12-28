@@ -25,20 +25,36 @@ MUSA_LOWERED_W4_SCHEMES = ("CompressedTensorsWNA16",)
 
 
 def _musa_w4a16_kernel_covers_int4():
-    """Whether the W4A16 kernel the MUSA platform lists can run a group int4 checkpoint.
+    """Whether a W4A16 kernel available on MUSA can run a group int4 checkpoint.
 
-    Both zero-point forms have to be there: ``lm-int4`` stores asymmetric weights (``uint4``
-    with explicit zeros), while an older symmetric export stores ``uint4b8`` and no zeros.
+    Checks Moore Threads' native MP31 W4A16 kernel first (``vLLM-MT``), then falls back
+    to the Triton W4A16 kernel. Both zero-point forms have to be there: ``lm-int4``
+    stores asymmetric weights (``uint4`` with explicit zeros), while an older symmetric
+    export stores ``uint4b8`` and no zeros.
     """
+    try:
+        from vllm.scalar_type import scalar_types
+    except ImportError:
+        return False
+    required = {scalar_types.uint4, scalar_types.uint4b8}
+    try:
+        from vllm.model_executor.kernels.linear.mixed_precision.musa_w4a16 import (
+            MusaMP31W4A16LinearKernel,
+        )
+
+        supported = set(getattr(MusaMP31W4A16LinearKernel, "SUPPORTED_QUANT_TYPES", ()))
+        if required.issubset(supported):
+            return True
+    except ImportError:
+        pass
     try:
         from vllm.model_executor.kernels.linear.mixed_precision.triton_w4a16 import (
             TRITON_W4A16_SUPPORTED_QUANT_TYPES,
         )
-        from vllm.scalar_type import scalar_types
     except ImportError:
         return False
     supported = set(TRITON_W4A16_SUPPORTED_QUANT_TYPES)
-    return {scalar_types.uint4, scalar_types.uint4b8}.issubset(supported)
+    return required.issubset(supported)
 
 
 def allow_musa_quantization():

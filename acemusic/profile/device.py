@@ -115,9 +115,12 @@ if 'torch' in packages and sys.argv[1] == 'gpu':
         except ImportError:
             pass
         import torch
-        if torch.cuda.is_available():
-            p = torch.cuda.get_device_properties(0)
-            musa = torch.version.cuda is None and torch.version.hip is None and hasattr(torch, 'musa')
+        api = torch.cuda if torch.cuda.is_available() else (
+            torch.musa if hasattr(torch, 'musa') and torch.musa.is_available() else None
+        )
+        if api is not None:
+            p = api.get_device_properties(0)
+            musa = api is getattr(torch, 'musa', None) or (torch.version.cuda is None and torch.version.hip is None and hasattr(torch, 'musa'))
             gpu = dict(name=p.name, total_mib=p.total_memory // 2**20,
                        runtime='musa' if musa else ('rocm' if torch.version.hip else 'cuda'),
                        runtime_version=torch.version.hip or torch.version.cuda or torch.__version__,
@@ -128,9 +131,9 @@ if 'torch' in packages and sys.argv[1] == 'gpu':
                 mask = os.environ.get('ROCR_VISIBLE_DEVICES')
             visible = mask.split(',') if mask else []
             gpu['adapters'] = [
-                dict(name=torch.cuda.get_device_name(i), total_mib=torch.cuda.get_device_properties(i).total_memory // 2**20,
+                dict(name=api.get_device_name(i), total_mib=api.get_device_properties(i).total_memory // 2**20,
                      selector=visible[i].strip() if i < len(visible) else str(i))
-                for i in range(torch.cuda.device_count())
+                for i in range(api.device_count())
             ]
     except Exception:
         pass

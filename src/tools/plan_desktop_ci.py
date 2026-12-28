@@ -15,6 +15,14 @@ PLATFORM_CONFIGS = {f"src/desktop/src-tauri/tauri.{name}.conf.json": name for na
 CHECKS = {"check-cli", "check-desktop"}
 PACKAGES = {"package-cli", "package-desktop"}
 FULL = CHECKS | PACKAGES | {"test-installer"}
+# The CLI serves these launcher assets through daemon/web_files.rs too.
+SHARED_LAUNCHER = {
+    "src/desktop/launcher/locale.js",
+    "src/desktop/launcher/licenses.js",
+    "src/desktop/launcher/model-picker.css",
+    "src/desktop/launcher/ace-step.png",
+    "src/desktop/launcher/yue-mark.svg",
+}
 
 
 def affected_tasks(paths, platform):
@@ -23,7 +31,9 @@ def affected_tasks(paths, platform):
     for path in paths:
         if path in {".github/workflows/desktop.yml", "src/tools/plan_desktop_ci.py"}:
             return FULL.copy()
-        if path.startswith("src/desktop/launcher/"):
+        if path in SHARED_LAUNCHER:
+            tasks.update(CHECKS)
+        elif path.startswith(("src/desktop/launcher/", "src/tests/web/")):
             if platform == "linux":
                 tasks.add("check-desktop")
         elif path == "src/crates/acemusic/src/daemon/windows_job.rs":
@@ -34,7 +44,7 @@ def affected_tasks(paths, platform):
                 tasks.update({"check-desktop", "package-desktop"})
         elif path.startswith("src/desktop/src-tauri/src/"):
             tasks.add("check-desktop")
-        elif path.startswith("src/desktop/") or path == "src/tools/build_desktop.py":
+        elif path.startswith(("src/desktop/", "src/tools/audiocpp/")) or path == "src/tools/build_desktop.py":
             tasks.update({"check-desktop", "package-desktop"})
         elif path.startswith("src/tests/cli/") or path in {
             "src/tools/write_cli_reference.py",

@@ -38,7 +38,11 @@ def model_load(name, path):
                 status=status,
                 **extra,
             )
-            print(json.dumps(message, ensure_ascii=False), file=output, flush=True)
+            if callable(output):
+                # Whole-song adapters share the executor and already have a typed event sink.
+                output(message)
+            else:
+                print(json.dumps(message, ensure_ascii=False), file=output, flush=True)
 
     emit("loading")
     # The worker's stderr is copied to the terminal, where the coordinator reports the

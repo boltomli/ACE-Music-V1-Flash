@@ -56,6 +56,18 @@ def _load_folded(model, path):
     model.load_state_dict(state, assign=True)
 
 
+def _overlap_add(frames, length):
+    """Sum a standard decoder chunk in the same order as torch.istft(center=True)."""
+    size = 4096 + (frames.shape[1] - 1) * 480
+    summed = torch.ops.aten.unfold_backward(frames, [frames.shape[0], size], 1, 4096, 480)
+    return summed[:, 2048 : 2048 + length]
+
+
+def _cuda_istft(spectrum, window, envelope):
+    frames = torch.fft.irfft(spectrum.transpose(1, 2), n=4096)
+    return _overlap_add(frames * window, envelope.shape[1]) / envelope
+
+
 class AceMusicFlashAudioDecoder:
     """Native stereo decoder with the streaming player's chunk ownership convention.
 
@@ -73,11 +85,13 @@ class AceMusicFlashAudioDecoder:
         _load_folded(self.model, assets / "weights.safetensors")
         self.window = torch.hann_window(config.get("fft_size", 4096)).to(self.device)
         self.model.requires_grad_(False).eval()
-        # The network runs in float16 on CUDA (and Moore Threads' MUSA) by default: about
-        # 2.5 times faster with half the weights and activations, 54 dB from the float32
-        # output on a test window. ACEMUSIC_DECODER_HALF=0 keeps it in float32. The
-        # inverse STFT stays float32.
-        self.half = is_gpu_type(self.device.type) and os.environ.get("ACEMUSIC_DECODER_HALF", "1") == "1"
+        # The network runs in float16 on CUDA (and Moore Threads' MUSA) and on Intel GPUs by
+        # default. On CUDA that is about 2.5 times faster with half the weights and activations,
+        # 54 dB from the float32 output on a test window; on an Intel Arc iGPU a 30 s song
+        # decoded in 35 s instead of 51 s, 55 dB from the float32 output.
+        # ACEMUSIC_DECODER_HALF=0 keeps it in float32. The inverse STFT stays float32.
+        gpu = is_gpu_type(self.device.type) or self.device.type == "xpu"
+        self.half = gpu and os.environ.get("ACEMUSIC_DECODER_HALF", "1") == "1"
         # Convert before the upload: converting on the GPU holds the float32 weights there
         # too, which put an 8 GB card over the low-VRAM cap of 3.5 GiB while it loaded.
         if self.half:
@@ -94,6 +108,34 @@ class AceMusicFlashAudioDecoder:
         )
         self.overlap = config.get("chunk_overlap", 32)
         self.samples_per_latent = config.get("samples_per_latent", 1920)
+        self._envelope = None
+
+    def _istft(self, spectrum, length):
+        # Only full-size CUDA chunks reuse the same Hann overlap. Leave short songs,
+        # nonstandard configs and other accelerators on the reference implementation.
+        if (
+            self.window.device.type != "cuda"
+            or not torch.version.cuda
+            or self.window.shape != (4096,)
+            or self.window.dtype != torch.float32
+            or length != 128 * 1920
+            or spectrum.shape != (2, 2049, 512)
+            or self._envelope is False
+            or not hasattr(torch.ops.aten, "unfold_backward")
+        ):
+            return istft_center_true(spectrum, 4096, 480, 4096, self.window, length)
+
+        if self._envelope is None:
+            # Check once against the actual CUDA build before reusing the envelope.
+            reference = istft_center_true(spectrum, 4096, 480, 4096, self.window, length)
+            try:
+                envelope = _overlap_add(self.window.square().expand(1, 512, -1), length)
+                candidate = _cuda_istft(spectrum, self.window, envelope)
+                self._envelope = envelope if torch.equal(candidate, reference) else False
+            except (NotImplementedError, TypeError):
+                self._envelope = False
+            return reference
+        return _cuda_istft(spectrum, self.window, self._envelope)
 
     @torch.inference_mode()
     def _decode_chunk(self, latent):
@@ -101,15 +143,11 @@ class AceMusicFlashAudioDecoder:
         features = latent.T.unsqueeze(0)
         network = self.forward if len(latent) == self.chunk else self.model
         left, right = network(features.half() if self.half else features)
-        waveforms = []
-        for channel in (left, right):
-            channel = channel.float()
-            spectrum = torch.complex(channel[:, 0], channel[:, 1]).transpose(1, 2)
-            spectrum = F.pad(spectrum, (0, 0, 0, 1))  # the head omits the Nyquist bin
-            waveforms.append(
-                istft_center_true(spectrum, 4096, 480, 4096, self.window, len(latent) * self.samples_per_latent)[0]
-            )
-        return torch.stack(waveforms, dim=1)
+        stereo = torch.cat((left, right), dim=0).float()
+        spectrum = torch.complex(stereo[:, 0], stereo[:, 1]).transpose(1, 2)
+        spectrum = F.pad(spectrum, (0, 0, 0, 1))  # the head omits the Nyquist bin
+        waveforms = self._istft(spectrum, len(latent) * self.samples_per_latent)
+        return waveforms.transpose(0, 1).contiguous()
 
     def iter_pcm(self, latent, *, start_sample=0):
         """Yield stable consecutive [samples, 2] tensors starting at a window-local offset."""

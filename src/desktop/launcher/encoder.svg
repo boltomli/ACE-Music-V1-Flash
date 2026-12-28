@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- A recording's waveform becomes a grid of tokens, for the audio encoder add-on. -->
+  <defs>
+    <linearGradient id="tile" x2=".85" y2="1">
+      <stop stop-color="#dcd6ff"/>
+      <stop offset="1" stop-color="#8f86f0"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#tile)"/>
+  <path d="M11 28v8m6-15v22m6-27v32m6-22v12" stroke="#25205c" stroke-width="4" stroke-linecap="round"/>
+  <g fill="#25205c">
+    <rect x="37" y="17" width="7" height="7" rx="1.6"/><rect x="47" y="17" width="7" height="7" rx="1.6" opacity=".45"/>
+    <rect x="37" y="28.5" width="7" height="7" rx="1.6" opacity=".45"/><rect x="47" y="28.5" width="7" height="7" rx="1.6"/>
+    <rect x="37" y="40" width="7" height="7" rx="1.6"/><rect x="47" y="40" width="7" height="7" rx="1.6"/>
+  </g>
+</svg>

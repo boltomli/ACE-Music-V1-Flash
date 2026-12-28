@@ -1,0 +1,55 @@
+{
+  "providers": [
+    {"id": "fal", "name": "fal.ai", "env": "FAL_KEY", "keys": "https://fal.ai/dashboard/keys", "url": "https://queue.fal.run", "prices": "https://fal.ai/pricing", "recommended": true},
+    {"id": "openrouter", "name": "OpenRouter", "env": "OPENROUTER_API_KEY", "keys": "https://openrouter.ai/settings/keys", "url": "https://openrouter.ai/api/v1", "prices": "https://openrouter.ai/models?output_modalities=video"},
+    {"id": "replicate", "name": "Replicate", "env": "REPLICATE_API_TOKEN", "keys": "https://replicate.com/account/api-tokens", "url": "https://api.replicate.com/v1", "prices": "https://replicate.com/pricing"},
+    {"id": "wavespeed", "name": "WaveSpeedAI", "env": "WAVESPEED_API_KEY", "keys": "https://wavespeed.ai/accesskey", "url": "https://api.wavespeed.ai/api/v3", "prices": "https://wavespeed.ai/pricing"},
+    {"id": "ark", "name": "火山方舟 Volcengine", "env": "ARK_API_KEY", "keys": "https://console.volcengine.com/ark/region:ark+cn-beijing/apiKey", "url": "https://ark.cn-beijing.volces.com/api/v3", "prices": "https://www.volcengine.com/docs/82379/1544106"},
+    {"id": "byteplus", "name": "BytePlus ModelArk", "env": "BYTEPLUS_ARK_API_KEY", "keys": "https://ai.byteplus.com/ark/region:ap-southeast-1/apiKey", "url": "https://ark.ap-southeast.bytepluses.com/api/v3", "prices": "https://docs.byteplus.com/en/docs/ModelArk/1544106"},
+    {"id": "acemusic", "name": "ACE Music API", "env": "ACE_API_KEY", "keys": "https://acemusic.ai/developer/keys/", "url": "https://api.acemusic.ai", "prices": "https://acemusic.ai/api-docs/pricing/", "songs": true}
+  ],
+  "models": [
+    {"id": "seedance-26-flash", "title": "Seedance 2.6 Flash", "seconds": 5, "lengths": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "recommended": true, "at": {
+      "fal": {"text": "bytedance/seedance-2.6/flash/text-to-video", "image": "bytedance/seedance-2.6/flash/image-to-video", "image_field": "image_url", "last_field": "end_image_url", "input": {"duration": "5", "resolution": "720p", "generate_audio": false, "codec": "H264"}},
+      "openrouter": {"text": "bytedance/seedance-2.6-flash", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "replicate": {"text": "bytedance/seedance-2.6-flash", "image_field": "image", "last_field": "last_frame_image", "image_ratio": "adaptive", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "wavespeed": {"text": "bytedance/seedance-2.6-flash/text-to-video", "image": "bytedance/seedance-2.6-flash/image-to-video", "image_field": "image", "last_field": "last_image", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "ark": {"text": "doubao-seedance-2-6-flash-261215", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false, "watermark": false}},
+      "byteplus": {"text": "dreamina-seedance-2-6-flash-261215", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false, "watermark": false}}
+    }},
+    {"id": "seedance-26", "title": "Seedance 2.6", "seconds": 5, "lengths": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "at": {
+      "fal": {"text": "bytedance/seedance-2.6/text-to-video", "image": "bytedance/seedance-2.6/image-to-video", "image_field": "image_url", "last_field": "end_image_url", "input": {"duration": "5", "resolution": "720p", "generate_audio": false, "codec": "H264"}},
+      "openrouter": {"text": "bytedance/seedance-2.6", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "replicate": {"text": "bytedance/seedance-2.6", "image_field": "image", "last_field": "last_frame_image", "image_ratio": "adaptive", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "wavespeed": {"text": "bytedance/seedance-2.6/text-to-video", "image": "bytedance/seedance-2.6/image-to-video", "image_field": "image", "last_field": "last_image", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "ark": {"text": "doubao-seedance-2-6-261215", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false, "watermark": false}},
+      "byteplus": {"text": "dreamina-seedance-2-6-261215", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false, "watermark": false}}
+    }},
+    {"id": "kling-4", "title": "Kling 4.0", "seconds": 5, "lengths": [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "at": {
+      "fal": {"text": "kling/v4/text-to-video", "image": "kling/v4/image-to-video", "image_field": "start_image_url", "last_field": "end_image_url", "input": {"duration": 5, "resolution": "720p"}},
+      "replicate": {"text": "kwaivgi/kling-v4.0", "image_field": "start_image", "last_field": "end_image", "input": {"duration": 5, "resolution": "720p"}},
+      "wavespeed": {"text": "kwaivgi/kling-v4.0/text-to-video", "image": "kwaivgi/kling-v4.0/image-to-video", "image_field": "image", "last_field": "last_image", "input": {"duration": 5, "resolution": "720p"}}
+    }},
+    {"id": "wan-3", "title": "Wan 3.0", "seconds": 5, "lengths": [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "at": {
+      "fal": {"text": "alibaba/wan-3.0/text-to-video", "image": "alibaba/wan-3.0/image-to-video", "image_field": "start_image_url", "last_field": "end_image_url", "input": {"duration": 5, "resolution": "720p", "audio": false}},
+      "openrouter": {"text": "alibaba/wan-3.0", "last_field": "last_frame", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}},
+      "wavespeed": {"text": "alibaba/wan-3.0/text-to-video", "image": "alibaba/wan-3.0/image-to-video", "image_field": "image", "last_field": "last_image", "input": {"duration": 5, "resolution": "720p", "generate_audio": false}}
+    }},
+    {"id": "minimax-h3", "title": "MiniMax H3", "seconds": 5, "lengths": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "at": {
+      "fal": {"text": "minimax/h3/text-to-video", "image": "minimax/h3/image-to-video", "image_field": "image_url", "last_field": "end_image_url", "input": {"duration": 5, "resolution": "768P"}},
+      "openrouter": {"text": "minimax/hailuo-3", "last_field": "last_frame", "input": {"duration": 5, "resolution": "2K", "generate_audio": false}},
+      "replicate": {"text": "minimax/h3", "image_field": "first_frame_image", "last_field": "last_frame_image", "image_ratio": "adaptive", "ratio_field": "ratio", "input": {"duration": 5, "resolution": "768P"}},
+      "wavespeed": {"text": "minimax/h3/text-to-video", "image": "minimax/h3/image-to-video", "image_field": "image", "last_field": "last_image", "input": {"duration": 5, "resolution": "768p"}}
+    }},
+    {"id": "minimax-h3-max", "title": "MiniMax H3 Max", "seconds": 5, "lengths": [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], "at": {
+      "fal": {"text": "minimax/h3-max/text-to-video", "image": "minimax/h3-max/image-to-video", "image_field": "image_url", "last_field": "end_image_url", "input": {"duration": 5, "resolution": "768P", "generate_audio": false}},
+      "openrouter": {"text": "minimax/hailuo-3-max", "last_field": "last_frame", "input": {"duration": 5, "resolution": "768p"}}
+    }},
+    {"id": "veo-31-fast", "title": "Veo 3.1 Fast", "seconds": 6, "lengths": [4, 6, 8], "square": false, "at": {
+      "fal": {"text": "fal-ai/veo3.1/fast", "image": "fal-ai/veo3.1/fast/image-to-video", "image_field": "image_url", "input": {"duration": "6s", "resolution": "720p", "generate_audio": false}},
+      "openrouter": {"text": "google/veo-3.1-fast", "last_field": "last_frame", "image_ratio": "shape", "input": {"duration": 6, "resolution": "720p", "generate_audio": false}},
+      "replicate": {"text": "google/veo-3.1-fast", "image_field": "image", "last_field": "last_frame", "image_ratio": "shape", "input": {"duration": 6, "resolution": "720p", "generate_audio": false}},
+      "wavespeed": {"text": "google/veo3.1-fast/text-to-video", "image": "google/veo3.1-fast/image-to-video", "image_field": "image", "last_field": "last_image", "image_ratio": "shape", "input": {"duration": 6, "resolution": "720p", "generate_audio": false}}
+    }}
+  ]
+}

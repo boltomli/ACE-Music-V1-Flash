@@ -1,0 +1,617 @@
+/* The editor: what can be added on the left, the picture, what is selected on the right, the tracks below. */
+#project { position:fixed; inset:0; z-index:40; display:grid; grid-template:auto minmax(0,1fr) var(--deck,42%) / var(--shelf,340px) minmax(260px,1fr) var(--facts,284px); background:var(--base); outline:none }
+.project-top { grid-area:1 / 1 / 2 / -1; display:flex; align-items:center; gap:8px; padding:12px 16px; border-bottom:1px solid var(--line) }
+.project-top .gap, .project-bar .gap { flex:1 }
+#project .project-name { flex:0 1 320px; width:auto; height:var(--h-tool); padding:0 10px; border-color:transparent; background:none; font-size:16px; font-weight:700; text-overflow:ellipsis }
+#project .project-name:hover, #project .project-name:focus { background:var(--surface) }
+.project-state { color:var(--dim); font-size:12px; white-space:nowrap }
+.project-state[data-state=failed] { color:var(--alarm) }
+#project .tool { display:grid; place-items:center; flex:none; width:var(--h-tool); height:var(--h-tool); padding:0; background:none }
+#project .tool:hover:not(:disabled) { background:var(--raised) }
+#project .tool:disabled { opacity:.3 }
+#project .tool[aria-pressed=true] { background:var(--raised); color:var(--flash) }
+#project svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round }
+#project svg .solid { fill:currentColor; stroke:none }
+/* A thin line with a knob: sliders are many here, and none of them is the main thing. */
+#project input[type=range] { height:18px; appearance:none; -webkit-appearance:none; background:none; cursor:pointer }
+#project input[type=range]::-webkit-slider-runnable-track { height:3px; border-radius:2px; background:#3a3a3a }
+#project input[type=range]::-moz-range-track { height:3px; border-radius:2px; background:#3a3a3a }
+#project input[type=range]::-webkit-slider-thumb { width:12px; height:12px; margin-top:-4.5px; appearance:none; -webkit-appearance:none; border-radius:50%; background:#e8e8e8 }
+#project input[type=range]::-moz-range-thumb { width:12px; height:12px; border:0; border-radius:50%; background:#e8e8e8 }
+#project input[type=range]:focus-visible { outline:2px solid var(--signal); outline-offset:2px; border-radius:6px }
+[dir=rtl] .project-top > .tool:first-child svg { transform:scaleX(-1) }
+
+.project-shelf, .project-facts { min-height:0; overflow-y:auto; scrollbar-width:thin; padding:14px 16px 20px }
+.project-shelf { grid-area:2 / 1; border-inline-end:1px solid var(--line) }
+.project-facts { grid-area:2 / 3; display:flex; flex-direction:column; gap:18px; border-inline-start:1px solid var(--line) }
+.project-tabs { position:sticky; top:-14px; z-index:2; display:flex; gap:0; margin:-14px -16px 12px; padding:12px 12px 8px; background:var(--base) }
+.project-tabs button { flex:1 1 auto; display:grid; justify-items:center; gap:4px; min-width:0; height:46px; padding:6px 0 4px; background:none; color:var(--dim); font-size:11.5px; font-weight:500; white-space:nowrap }
+.project-tabs button span { max-width:100%; overflow:hidden; text-overflow:ellipsis }
+.project-tabs button:hover { color:var(--text) }
+.project-tabs button[aria-selected=true] { background:none; color:var(--flash) }
+.project-list { display:grid; gap:12px }
+.project-list input { height:var(--h-tool); font-size:13px }
+.project-items { display:grid; gap:2px }
+.project-item { display:flex; align-items:center; gap:10px; min-width:0; height:auto; padding:6px; border-radius:10px; background:none; text-align:start; cursor:grab }
+.project-item:hover { background:var(--surface) }
+/* Something of the shelf with its plus, which is there under the pointer. */
+.project-tile { position:relative; display:grid; min-width:0 }
+.project-put { position:absolute; inset-inline-end:6px; bottom:27px; display:grid; place-items:center; width:24px; height:24px; padding:0; border-radius:50%; background:var(--signal); color:var(--on-signal); opacity:0 }
+#project .project-put svg { width:13px; height:13px; stroke-width:2 }
+.project-tile:hover .project-put, .project-put:focus-visible, .project-item:focus-visible + .project-put { opacity:1 }
+.project-item.with-cover + .project-put { top:50%; bottom:auto; margin-top:-12px }
+@media (hover:none) { .project-put { opacity:1 } }
+.project-tile:has(.with-cover) .project-item { padding-inline-end:36px }
+.project-item.with-cover[aria-pressed=true] { background:var(--raised) }
+.project-item.theme[aria-pressed=true] i { box-shadow:0 0 0 2px var(--signal) }
+.project-list section { display:grid; gap:8px }
+.project-list h3 { margin:4px 0 0; color:var(--dim); font-size:12px; font-weight:600 }
+.project-item > span { display:grid; min-width:0 }
+.project-item b { overflow:hidden; font-size:13px; font-weight:500; text-overflow:ellipsis; white-space:nowrap }
+.project-item small { color:var(--dim); font-size:11.5px; font-variant-numeric:tabular-nums }
+.project-item img, .project-item .swatch { flex:none; width:38px; height:38px; border-radius:8px; object-fit:cover; background:color-mix(in srgb,var(--hue,#555) 45%,#101114) }
+.project-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.project-item.theme { display:grid; gap:5px; padding:0 0 4px }
+.project-item.theme i { display:block; aspect-ratio:16 / 9; border-radius:10px; background:url("/visuals-themes.jpg") 0 0 / 800% 600% }
+.project-item.effect i { overflow:hidden; background:var(--surface) }
+.project-item.effect canvas { display:block; width:100%; height:100%; object-fit:cover }
+.project-item.theme b { padding:0 3px; color:var(--dim); font-size:11.5px }
+.project-item.theme:hover { background:none }
+.project-item.theme:hover b { color:var(--text) }
+.project-item.style { display:grid; justify-items:center; gap:4px; padding:12px 4px 8px; background:var(--surface) }
+.project-item.style:hover { background:var(--raised) }
+.project-item.style[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--signal) }
+.project-item.style em { display:grid; place-items:center; height:30px; font:700 22px/1 inherit; font-family:inherit }
+.project-item.style b { color:var(--dim); font-size:11.5px }
+.style.caption em { height:24px; margin:3px 0; padding:0 8px; border-radius:5px; background:#000; font-size:16px }
+.style.outline em { -webkit-text-stroke:3px #000; paint-order:stroke fill }
+.style.sing em { background:linear-gradient(90deg,#fff 50%,rgb(255 255 255 / .35) 50%); -webkit-background-clip:text; background-clip:text; color:transparent }
+.style.neon em { color:var(--flash); text-shadow:0 0 10px var(--flash) }
+.style.serif em { font-family:"Iowan Old Style","Palatino Linotype",Georgia,serif; font-weight:500 }
+.style.type em { font-family:ui-monospace,"SF Mono",Consolas,monospace; font-size:17px; font-weight:500 }
+.project-add { width:100%; height:var(--h-field); background:var(--raised) }
+
+/* The player: the picture, and under it what plays it. */
+.project-player { grid-area:2 / 2; display:grid; grid-template-rows:minmax(0,1fr) auto; min-width:0; min-height:0; background:#0b0b0b }
+.project-play { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; height:44px; padding:0 10px 0 14px; background:var(--base) }
+.project-play > :last-child { justify-self:end; display:flex; align-items:center; gap:4px }
+.project-play .figures { overflow:hidden; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; direction:ltr; text-align:start }
+#project .project-play .round { display:grid; place-items:center; width:32px; height:32px; padding:0; border-radius:50%; background:none }
+#project .project-play .round:hover:not(:disabled) { background:var(--raised) }
+#project .project-play .round:disabled { opacity:.3 }
+#project .project-play .round svg { width:19px; height:19px }
+.project-ratio { height:24px; padding:0 9px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--dim); font-size:11.5px; font-variant-numeric:tabular-nums }
+.project-ratio:hover { color:var(--text) }
+.project-stage { position:relative; display:grid; place-items:center; min-width:0; min-height:0; overflow:hidden; background:#0b0b0b }
+.project-stage canvas { display:block; border-radius:6px; background:#000; touch-action:none; cursor:default }
+.project-frame { position:absolute; border:1.5px solid var(--signal); border-radius:2px; box-shadow:0 0 0 1px rgb(0 0 0 / .4); pointer-events:none }
+/* The handles of the selected clip, and those of its mask, which is drawn with a broken line. */
+.project-frame b, .project-veil b { position:absolute; width:12px; height:12px; margin:-6px; border:1.5px solid var(--signal); border-radius:3px; background:#fff; pointer-events:auto; touch-action:none }
+.project-frame b::after, .project-veil b::after { content:""; position:absolute; inset:-7px }
+.project-frame[data-still] b, .project-veil[data-still] b { display:none }
+b[data-hand=nw] { left:0; top:0; cursor:nwse-resize } b[data-hand=se] { left:100%; top:100%; cursor:nwse-resize }
+b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:0; top:100%; cursor:nesw-resize }
+/* Below the clip, or inside when the clip reaches the lower side. */
+#project .project-frame[data-in] b[data-hand=turn] { top:calc(100% - 24px) }
+.project-frame b[data-hand=turn] { left:50%; top:calc(100% + 22px); border-radius:50%; cursor:grab }
+.project-veil { position:absolute; border:1.5px dashed var(--flash); pointer-events:none }
+.project-veil[data-shape=circle] { border-radius:50% }
+.project-veil[data-shape=linear] { border-width:1.5px 0 0 }
+.project-veil[data-shape=band] { border-width:1.5px 0 }
+.project-veil b { border-color:var(--flash); border-radius:50% }
+.project-veil b[data-hand=at] { left:50%; top:50%; width:16px; height:16px; margin:-8px; background:var(--flash); cursor:move }
+.project-veil b[data-hand=w] { left:100%; top:50%; cursor:ew-resize }
+.project-veil b[data-hand=h] { left:50%; top:100%; cursor:ns-resize }
+.project-veil b[data-hand=turn] { left:100%; top:0; cursor:grab }
+.project-veil[data-shape=pen] { border:0 }
+.project-veil[data-shape=pen] :is([data-hand=w],[data-hand=h]) { display:none }
+#project .project-pen { position:absolute; overflow:visible; pointer-events:none; fill:none; stroke:none; touch-action:none }
+#project .project-pen[data-open] { pointer-events:all; cursor:crosshair }
+#project .project-pen .line { stroke:var(--flash); stroke-width:1.5 }
+#project .project-pen .rest { stroke:var(--flash); stroke-width:1.2; stroke-dasharray:4 4 }
+#project .project-pen .wide { stroke:transparent; stroke-width:12; pointer-events:stroke; cursor:copy }
+#project .project-pen .arms { stroke:#fff; stroke-width:1 }
+#project .project-pen :is(rect,circle) { fill:#fff; stroke:var(--flash); stroke-width:1.5; pointer-events:all; cursor:move }
+#project .project-pen [data-on] { fill:var(--flash) }
+#project .project-pen [data-first] { cursor:pointer; stroke-width:3 }
+#project .project-pen[data-still] * { pointer-events:none }
+.project-veil:is([data-shape=linear],[data-shape=band]) b[data-hand=w], .project-veil[data-shape=linear] b[data-hand=h] { display:none }
+.project-toast { position:absolute; left:50%; bottom:16px; max-width:88%; transform:translateX(-50%); padding:8px 16px; border-radius:999px; background:rgb(24 24 24 / .94); font-size:13px }
+.project-toast:empty { display:none }
+
+.project-facts > * { flex:none }
+.project-facts section { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
+.project-facts h3 { margin:0; color:var(--dim); font-size:12px; font-weight:600 }
+.project-facts .project-what { overflow:hidden; color:var(--text); font-size:15px; font-weight:700; text-overflow:ellipsis; white-space:nowrap }
+.project-facts textarea { height:auto; padding:10px 12px; font-size:14px; line-height:1.4; resize:vertical }
+.project-facts input[type=text] { height:var(--h-tool); font-size:13px }
+.project-slider:has(.project-key) { grid-template-columns:1fr auto auto }
+.project-slider { display:grid; grid-template-columns:1fr auto; gap:2px 8px; margin:0; font-size:12.5px }
+.project-slider output { color:var(--dim); font-variant-numeric:tabular-nums }
+.project-slider input { grid-column:1 / -1; width:100%; margin:0 }
+/* A key: an outline where there is none, filled where the playhead is on one. */
+#project .project-key { display:grid; place-items:center; width:18px; height:18px; padding:0; border-radius:5px; background:none; color:#666 }
+#project .project-key svg { width:13px; height:13px }
+#project .project-key:hover:not(:disabled) { background:var(--raised); color:var(--text) }
+#project .project-key:disabled { opacity:.35 }
+#project .project-key[data-moves] { color:var(--flash) }
+#project .project-key[aria-pressed=true] svg { fill:currentColor }
+.project-masks { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px }
+.project-masks button { display:grid; place-items:center; height:32px; padding:0; border-radius:8px; background:var(--surface); color:var(--dim) }
+.project-masks button:hover { background:var(--raised); color:var(--text) }
+.project-masks button[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--signal); color:var(--text) }
+:is(.project-facts,.project-record,.project-captions) .check { display:flex; align-items:center; gap:8px; margin:0; font-size:12.5px }
+.project-facts .hint { margin:0 }
+.project-choice select { width:auto; max-width:62%; height:30px; font-size:12.5px }
+.project-choice input[type=color] { width:44px; height:28px; padding:2px; border-radius:8px; background:var(--surface); cursor:pointer }
+.project-choice .tool[aria-pressed=true] { color:var(--signal) }
+.project-more[open] { display:grid; gap:10px }
+.project-more summary { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:12px; font-weight:600; cursor:pointer; list-style:none }
+.project-more summary::-webkit-details-marker { display:none }
+.project-more summary::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg) }
+.project-more[open] summary::after { transform:translateY(2px) rotate(-135deg) }
+.project-choice { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; font-size:12.5px }
+.project-choice .segment { display:flex; flex-wrap:wrap; gap:2px; padding:3px; border-radius:17px; background:var(--surface) }
+.project-choice .segment button { height:26px; padding:0 8px; background:none; color:var(--dim); font-size:12px }
+.project-choice .segment button[aria-pressed=true] { background:var(--hover); color:var(--text) }
+.project-row { display:flex; flex-wrap:wrap; gap:8px }
+.project-palettes { display:flex; flex-wrap:wrap; gap:6px }
+.project-palettes button { display:flex; align-items:center; height:28px; padding:0; overflow:hidden; border:2px solid transparent; border-radius:8px; background:var(--surface); color:var(--text); font-size:12px }
+#project .project-palettes button:has(i) { flex:1 1 30px; min-width:0; max-width:52px }
+.project-palettes span { padding:0 9px }
+.project-palettes i { flex:1; align-self:stretch }
+.project-palettes button[aria-pressed=true] { border-color:var(--flash) }
+.project-row.end { justify-content:flex-end }
+.project-row .quiet { height:32px; padding:0 13px; background:var(--surface); color:var(--text); font-size:12.5px }
+
+.project-deck { position:relative; grid-area:3 / 1 / 4 / -1; display:grid; grid-template-rows:auto minmax(0,1fr); min-width:0; min-height:0; border-top:1px solid var(--line) }
+.project-bar { display:flex; align-items:center; gap:2px; min-width:0; padding:5px 12px; overflow-x:auto; scrollbar-width:none }
+#project .project-bar .tool { width:30px; height:30px }
+#project .project-bar .tool-mode { width:38px }
+#project input.project-zoom[type=range] { flex:none; width:96px; margin:0 2px }
+#project[data-waiting] .round { animation:project-wait 1s ease-in-out infinite alternate }
+@keyframes project-wait { to { opacity:.4 } }
+.project-bar .rule { width:1px; height:18px; margin:0 6px; background:var(--line) }
+
+/* Time runs from left to right in every language. */
+.lanes { position:relative; min-height:0; overflow:auto; scrollbar-width:thin; direction:ltr; overscroll-behavior:contain }
+.lanes-inner { position:relative; min-height:100%; padding-bottom:16px }
+.lanes-ruler { position:sticky; top:0; z-index:5; height:28px; background:var(--base) }
+.lanes-ruler > span { position:sticky; left:0; z-index:2; display:block; float:left; width:var(--side); height:28px; background:var(--base) }
+.lanes-ruler canvas { position:sticky; left:var(--side); display:block; cursor:pointer; touch-action:none }
+.tl { position:relative; display:flex; height:54px; margin-bottom:3px }
+.tl:is([data-kind=text],[data-kind=effect]) { height:34px } .tl[data-kind=picture] { height:58px }
+.tl-head { position:sticky; left:0; z-index:4; flex:none; display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:3px; width:var(--side); padding:0 8px 0 16px; background:var(--base) }
+.tl-grip { display:grid; place-items:center; flex:none; width:14px; height:22px; margin-inline-start:-12px; color:var(--dim); cursor:grab; opacity:.8; touch-action:none }
+#project .tl-grip svg { width:12px; height:12px }
+.tl:hover .tl-grip { opacity:1 }
+.tl[data-lifted] { z-index:6; opacity:.55 }
+.tl[data-lifted] .tl-head { background:var(--raised) }
+.lanes-slot { position:absolute; z-index:6; left:0; right:0; height:3px; margin-top:-1px; border-radius:2px; background:var(--signal); pointer-events:none }
+#project .lanes-add { position:relative; display:flex; align-items:center; gap:4px; height:26px; margin-inline-start:8px; padding:0 9px 0 5px; border-radius:7px; background:none; color:var(--dim); font-size:12px; font-weight:500; white-space:nowrap }
+#project .lanes-add:hover, #project .lanes-add[aria-expanded=true] { background:var(--raised); color:var(--text) }
+.project-menu { position:fixed; z-index:50; display:grid; min-width:180px; max-height:calc(100vh - 16px); overflow:auto; padding:5px; border:1px solid var(--line); border-radius:12px; background:var(--surface); box-shadow:0 12px 32px rgb(0 0 0 / .5) }
+.project-menu button { display:flex; align-items:center; gap:10px; height:32px; padding:0 12px 0 9px; border-radius:8px; background:none; color:var(--text); font-size:13px; font-weight:500; text-align:start; white-space:nowrap }
+.project-menu button:hover:not(:disabled), .project-menu button:focus-visible { background:var(--hover); outline:none }
+.project-menu button:disabled { opacity:.35 }
+.project-menu i { width:16px } .project-menu svg { flex:none; color:var(--dim) }
+.project-menu span { flex:1 } .project-menu kbd { margin-inline-start:22px; color:var(--dim); font:inherit; font-size:12px; font-weight:400 }
+.project-menu button[aria-expanded=true] { background:var(--hover) }
+[dir=rtl] .project-menu button[aria-haspopup] > svg:last-child { transform:scaleX(-1) }
+.project-menu hr { width:auto; height:1px; margin:5px 8px; border:0; background:var(--line) }
+.tl-head button { flex:none; height:22px; padding:0; border-radius:6px; background:none; color:var(--dim); font-size:11px; font-weight:700 }
+.tl-head .tl-name { flex:1; min-width:0; overflow:hidden; color:var(--text); font-size:12.5px; font-weight:500; text-align:start; text-overflow:ellipsis; white-space:nowrap; cursor:grab; touch-action:none }
+.tl-head .tl-key { display:grid; place-items:center; width:22px }
+.tl-head .tl-key svg { width:14px; height:14px }
+.tl-head .tl-key:hover { background:var(--raised); color:var(--text) }
+.tl-head .tl-key[aria-pressed=true] { background:#5a2430; color:#ffb3bf }
+.tl-head .solo[aria-pressed=true] { background:#5a4413; color:#ffd98a }
+.tl-head .silenced { box-shadow:inset 0 0 0 1px #5a2430 }
+/* The lock is beside the other keys; until it is on, only under the pointer. */
+.tl-head .lock:not([aria-pressed=true]) { width:0; margin-inline-start:-3px; overflow:hidden; opacity:0 }
+.tl:hover .tl-head .lock, .tl-head .lock:focus-visible { width:22px; margin-inline-start:0; opacity:1 }
+.tl-head .tl-level { order:1 }
+.tl-level { position:relative; flex:1 0 100%; height:14px }
+.tl-level input { position:absolute; inset:0; width:100%; height:14px; margin:0; opacity:.55 }
+.tl-level input:hover, .tl-level input:focus-visible { opacity:1 }
+.tl-meter { position:absolute; left:0; right:0; bottom:-3px; height:2px; border-radius:1px; background:var(--ready); transform:scaleX(0); transform-origin:left; pointer-events:none }
+.tl-meter[data-hot] { background:var(--alarm) }
+.tl-body { position:relative; flex:1; border-radius:8px; background:rgb(255 255 255 / .025) }
+.tl-body > canvas { position:sticky; display:block; margin-top:3px; pointer-events:none }
+.tl[data-off] .tl-body, .tl[data-locked] .tl-body { opacity:.45 }
+.piece { position:absolute; top:3px; bottom:3px; border-radius:8px; outline:none; cursor:grab; touch-action:none; -webkit-user-select:none; user-select:none }
+.piece > span { position:absolute; top:2px; overflow:hidden; max-width:100%; padding:0 8px; color:#fff; font-size:11.5px; line-height:16px; text-overflow:ellipsis; text-shadow:0 1px 3px #000,0 0 5px #000; white-space:nowrap; pointer-events:none }
+.piece:is([data-kind=text],[data-kind=effect]) > span { top:6px }
+.piece:hover { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hue) 60%,transparent) }
+.piece[aria-pressed=true] { box-shadow:inset 0 0 0 2px #fff }
+.piece:focus-visible { box-shadow:inset 0 0 0 2px var(--signal) }
+.piece > i { position:absolute; top:0; bottom:0; width:8px; cursor:ew-resize }
+.piece > i[data-side=start] { left:0 } .piece > i[data-side=end] { right:0 }
+.piece.small > i { width:4px } .piece.small > span, .piece.small > b { display:none }
+.piece > b { position:absolute; top:-3px; z-index:1; width:12px; height:12px; border:2px solid #fff; border-radius:50%; background:#111; opacity:0; cursor:ew-resize }
+.piece:hover > b, .piece[aria-pressed=true] > b { opacity:1 }
+.tl:not([data-kind=sound]) .piece > b { display:none }
+.lanes-line, .lanes-head { position:absolute; top:0; bottom:0; left:0; width:1px; pointer-events:none }
+.lanes-head { z-index:3; margin-left:-1px; width:2px; background:#fff }
+.lanes-head::before { content:""; position:sticky; top:16px; display:block; width:10px; height:10px; margin-left:-4px; border-radius:3px 3px 6px 6px; background:#fff }
+.lanes-line { z-index:3; background:var(--flash) }
+.lanes-box { position:absolute; z-index:3; border:1px solid var(--signal); border-radius:4px; background:rgb(47 91 255 / .15); pointer-events:none }
+
+.project-export { width:min(440px,calc(100vw - 32px)); padding:20px; border:1px solid var(--line); border-radius:var(--r-panel); background:var(--surface); color:var(--text) }
+.project-export::backdrop { background:rgb(0 0 0 / .72) }
+.project-export h2 { margin:0; font-size:18px }
+.project-export[open] { display:grid; align-content:start; gap:18px }
+.project-choices { display:grid; gap:12px }
+.project-export progress { width:100% }
+
+@media (max-width:1100px) { #project { grid-template-columns:min(var(--shelf,240px),240px) minmax(0,1fr) min(var(--facts,248px),248px) } }
+/* The lines between the areas: seen when the pointer or the keyboard is on them. */
+.project-grip { z-index:6; position:relative; outline:none; touch-action:none }
+.project-grip::after { content:""; position:absolute; background:var(--signal); opacity:0; transition:opacity .15s .05s }
+.project-grip:hover::after, .project-grip:focus-visible::after, .project-grip:active::after { opacity:1 }
+.project-grip[data-of=shelf], .project-grip[data-of=facts] { grid-row:2; width:9px; cursor:col-resize }
+.project-grip[data-of=shelf] { grid-column:1; justify-self:end; margin-inline-end:-4px }
+.project-grip[data-of=facts] { grid-column:3; justify-self:start; margin-inline-start:-5px }
+.project-grip:not([data-of=deck])::after { inset:0 4px }
+.project-grip[data-of=deck] { grid-row:3; grid-column:1 / -1; align-self:start; height:9px; margin-top:-5px; cursor:row-resize }
+.project-grip[data-of=deck]::after { inset:4px 0 }
+
+/* An empty project: the ways to begin. */
+.project-begin { position:absolute; inset:0; display:grid; align-content:center; justify-items:center; gap:18px; padding:16px; overflow:auto; background:#0b0b0b }
+.project-begin[hidden] { display:none }
+.project-begin h2 { margin:0; font-size:18px; text-align:center }
+.project-begin > div { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; width:min(620px,100%) }
+.project-begin button { display:grid; justify-items:start; align-content:start; gap:4px; height:auto; min-width:0; padding:16px; border-radius:var(--r-card); background:var(--surface); text-align:start; white-space:normal }
+.project-begin button:hover { background:var(--raised) }
+#project .project-begin svg { width:20px; height:20px; margin-bottom:8px; color:var(--flash) }
+.project-begin b { font-size:14px }
+.project-begin small { color:var(--dim); font-size:12px; font-weight:400; line-height:1.4 }
+
+/* The pages of what is selected. */
+.project-pages { position:sticky; z-index:3; top:-14px; display:flex; gap:2px; margin:-6px -16px 0; padding:6px 12px; border-bottom:1px solid var(--line); background:var(--base); overflow-x:auto; scrollbar-width:none }
+.project-pages button { flex:none; height:28px; padding:0 10px; border-radius:8px; background:none; color:var(--dim); font-size:12.5px; white-space:nowrap }
+.project-pages button:hover { color:var(--text) }
+.project-pages button[aria-selected=true] { background:var(--raised); color:var(--text) }
+/* The speed of a clip. */
+.project-facts .project-paces { display:flex; width:100%; padding:3px; border-radius:10px; background:var(--surface) }
+#project .project-paces button { flex:1; display:grid; place-items:center; padding:0; height:28px; border-radius:8px; background:none; color:var(--dim); font-size:12.5px }
+#project .project-paces button[aria-pressed=true] { background:var(--hover); color:var(--text) }
+.project-seconds { display:flex; align-items:center; gap:6px }
+.project-seconds small { color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums }
+.project-facts .project-seconds input { width:72px; height:30px; padding:0 8px; font-size:12.5px; font-variant-numeric:tabular-nums }
+#project .project-paces-list { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px 6px }
+#project .project-paces-list button { display:grid; gap:4px; min-width:0; height:auto; padding:0; background:none; color:var(--dim); font-size:11.5px }
+#project .project-paces-list span { overflow:hidden; text-align:center; text-overflow:ellipsis; white-space:nowrap }
+#project .project-paces-list svg { width:100%; height:auto; border-radius:8px; background:var(--surface); fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round }
+#project .project-paces-list button:hover svg { background:var(--raised) }
+#project .project-paces-list button[aria-pressed=true] { color:var(--text) }
+#project .project-paces-list button[aria-pressed=true] svg { box-shadow:inset 0 0 0 1.5px var(--signal) }
+.project-bend { display:grid; gap:10px }
+#project .project-curve { display:block; width:100%; height:auto; border-radius:10px; background:var(--surface); touch-action:none }
+#project .project-curve .rule { stroke:var(--line); stroke-dasharray:3 4 }
+#project .project-curve text { fill:var(--dim); stroke:none; font-size:9px }
+#project .project-curve .line { fill:none; stroke:var(--signal); stroke-width:1.8 }
+#project .project-curve .head { stroke:var(--text); stroke-width:1 }
+#project .project-curve circle { fill:var(--base); stroke:var(--text); stroke-width:1.6; cursor:grab }
+#project .project-curve circle:is(:hover,:focus-visible) { fill:var(--signal); outline:none }
+.project-moves { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px }
+.project-moves button { height:34px; min-width:0; padding:0 4px; overflow:hidden; border-radius:8px; background:var(--surface); color:var(--dim); font-size:12px; text-overflow:ellipsis; white-space:nowrap }
+.project-moves button:hover { background:var(--raised); color:var(--text) }
+.project-moves button[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--signal); color:var(--text) }
+.project-keylist { display:grid; gap:20px; min-height:0; overflow-y:auto; scrollbar-width:thin; flex:1 1 auto !important }
+.project-keylist section { display:grid; gap:8px }
+.project-keylist h3 { margin:0; color:var(--dim); font-size:12px; font-weight:600 }
+.project-keylist dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr) auto); gap:7px 16px; margin:0; font-size:13px }
+.project-keylist dd { margin:0; text-align:end }
+#project .project-keylist dd button { min-width:28px; height:24px; padding:0 7px; border-radius:6px; background:var(--raised); color:var(--text); font-size:12px; font-weight:400; white-space:nowrap }
+#project .project-keylist dd button:hover { background:var(--hover) }
+#project .project-keylist dd button[data-own] { color:var(--flash) }
+#project .project-keylist dd button[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--signal) }
+@media (max-width:560px) { .project-keylist dl { grid-template-columns:minmax(0,1fr) auto } }
+.project-parts-of { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px }
+.project-parts-of .check { display:flex; align-items:center; gap:8px; margin:0; font-size:13px }
+
+/* A transition on its cut. */
+.tl-join { position:absolute; z-index:2; top:50%; display:grid; place-items:center; height:22px; margin-top:-11px; border:1px solid rgb(255 255 255 / .55); border-radius:6px; background:rgb(20 20 22 / .82); color:#fff; cursor:pointer; outline:none; touch-action:none }
+#project .tl-join svg { width:12px; height:12px; pointer-events:none }
+.tl-join:hover { background:rgb(45 45 50 / .95) }
+.tl-join[aria-pressed=true], .tl-join:focus-visible { border-color:#fff; background:var(--signal); color:var(--on-signal) }
+.tl-join > i { position:absolute; top:-1px; bottom:-1px; width:6px; cursor:ew-resize }
+.tl-join > i[data-side=start] { left:-1px } .tl-join > i[data-side=end] { right:-1px }
+/* Where the pointer looks, and the pointer that cuts. */
+.lanes-peek { position:absolute; z-index:3; top:0; bottom:0; left:0; width:1px; background:rgb(255 255 255 / .5); pointer-events:none }
+.lanes[data-cutting] .lanes-peek { background:var(--flash) }
+.lanes[data-cutting] .piece, .lanes[data-cutting] .piece > i { cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 22 22' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M11 2v18M7 6 4 11l3 5M15 6l3 5-3 5'/%3E%3C/svg%3E") 11 11,crosshair }
+
+.project-dock, #project .project-bar .tool-down { display:none }
+@media (max-width:820px) {
+  #project { grid-template:auto minmax(150px,30%) minmax(0,1fr) auto / minmax(0,1fr) }
+  .project-player { grid-area:2 / 1 }
+  .project-play { height:38px }
+  .project-deck { grid-area:3 / 1 }
+  .project-grip { display:none }
+  /* The panels are sheets over the tracks; what plays and cuts stays in reach above them. */
+  .project-shelf, .project-facts { display:none; grid-area:3 / 1; z-index:7; margin-top:50px; border:0; border-top:1px solid var(--line); background:var(--base) }
+  #project[data-sheet]:not([data-sheet=facts]) .project-shelf { display:block }
+  #project[data-sheet=facts] .project-facts { display:flex }
+  .project-tabs { display:none }
+  #project .project-bar :is(.tool-main, .tool-magnet, .tool-link, .tool-axis, .tool-mode, .project-zoom, .rule) { display:none }
+  #project[data-sheet] .project-bar :is(.tool-minus, .tool-fit, .tool-plus) { display:none }
+  #project[data-sheet] .project-bar .tool-down { display:grid }
+  .project-dock { grid-column:1; grid-row:4; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); padding:4px 4px calc(4px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--base) }
+  .project-dock button { display:grid; justify-items:center; align-content:center; gap:4px; height:50px; padding:0; border-radius:var(--r-field); background:none; color:var(--dim); font-size:11px }
+  #project .project-dock svg { width:18px; height:18px }
+  .project-dock button[aria-pressed=true] { background:var(--raised); color:var(--text) }
+  .project-dock button[data-on] { color:var(--flash) }
+  .project-begin { gap:10px; padding:10px }
+  .project-begin h2 { font-size:15px }
+  .project-begin button { padding:10px } .project-begin small { display:none }
+  #project .project-begin svg { margin-bottom:2px }
+  .project-top { padding:8px } .project-state { display:none } .project-bar { padding:6px 8px }
+  .tl-head { gap:0 2px; padding:0 4px 0 8px } .tl-level, .tl-head .lock { display:none }
+  .tl:not([data-kind=text]) .tl-name { flex:1 0 100% }
+  .tl:is([data-kind=text],[data-kind=effect]) .tl-key, .tl-grip { display:none }
+  #project .lanes-add { margin-inline-start:2px; padding:0 5px } .lanes-add span { display:none }
+}
+
+/* The others at work: their names above, their pointers over the timeline. */
+.project-team { display:flex; gap:6px; min-width:0; overflow:hidden }
+.project-agent { display:inline-flex; align-items:center; gap:6px; max-width:230px; height:28px; padding:0 11px; border-radius:99px; background:var(--surface); font-size:12px; white-space:nowrap }
+.project-agent i { flex:none; width:7px; height:7px; border-radius:50%; background:var(--who) }
+.project-agent b { font-weight:600 }
+.project-agent small { overflow:hidden; color:var(--dim); font-size:12px; text-overflow:ellipsis }
+.project-agent[data-idle] { opacity:.5 }
+.project-hands { position:fixed; inset:0; z-index:5; overflow:hidden; pointer-events:none }
+.project-hand { position:absolute; left:0; top:0; will-change:transform }
+.project-hand svg { display:block; width:19px; height:19px; fill:var(--who); stroke:#000; stroke-width:.8; filter:drop-shadow(0 1px 2px rgba(0,0,0,.6)) }
+.project-hand span { position:absolute; left:15px; top:15px; padding:2px 8px; border-radius:8px; background:var(--who); color:#000; font-size:11.5px; font-weight:650; white-space:nowrap }
+@media (max-width:760px) { .project-agent small,.project-agent b { display:none } .project-agent { padding:0 9px } }
+#project textarea.code { min-height:200px; font:11.5px/1.5 ui-monospace,Menlo,Consolas,monospace; white-space:pre; overflow:auto; tab-size:2 }
+
+/* What is made on the timeline: its place is taken at once, and a light runs over it until it is there. */
+.project-list .project-makes { display:flex; width:100%; gap:0; padding:3px; border-radius:17px; background:var(--surface) }
+.project-list .project-makes button { flex:1; justify-content:center; text-align:center; height:28px; padding:0 2px; background:none; color:var(--dim); font-size:12px; white-space:nowrap }
+.project-list .project-makes button[aria-pressed=true] { background:var(--hover); color:var(--text) }
+.project-list textarea { height:auto; padding:10px 12px; font-size:14px; line-height:1.45; resize:vertical }
+.project-list > .primary { position:sticky; z-index:2; bottom:0; height:var(--h-field); box-shadow:0 0 0 6px var(--base) }
+.project-list > .primary:disabled { opacity:1; background:color-mix(in srgb,var(--signal) 40%,var(--base)); color:var(--dim) }
+/* The model that is in use, and the window behind it. */
+.project-model-now { display:flex; align-items:center; gap:12px; width:100%; min-width:0; height:var(--h-field); padding-inline:14px 34px; background:var(--raised) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238e8e8e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2.5 4.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E") no-repeat right 14px center }
+[dir=rtl] .project-model-now { background-position:left 14px center }
+.project-model-now small { flex:none; color:var(--dim); font-size:12.5px; font-weight:400 }
+.project-model-now b { flex:1; min-width:0; overflow:hidden; font-size:13px; font-weight:500; text-align:start; text-overflow:ellipsis; white-space:nowrap }
+.project-model-now:disabled b { color:var(--dim) }
+.project-window { width:min(620px,calc(100vw - 24px)); max-height:min(760px,86dvh); padding:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--r-panel); background:var(--surface); color:var(--text) }
+.project-window[open] { display:flex; flex-direction:column; gap:14px; padding:20px }
+.project-window::backdrop { background:rgb(0 0 0 / .72) }
+.project-window > * { flex:none }
+.project-window header { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.project-window h2 { margin:0; font-size:18px }
+.project-window [hidden] { display:none }
+.project-window .hint { margin:0 }
+.project-model-list { flex:1 1 auto; display:grid; align-content:start; gap:4px; min-height:0; overflow-y:auto; scrollbar-width:thin; margin:0 -8px; padding:0 8px }
+.project-model-list h3 { margin:12px 0 4px; color:var(--dim); font-size:12px; font-weight:600 }
+.project-model-list h3:first-child { margin-top:0 }
+.project-model { display:flex; flex-wrap:wrap; align-items:center; border-radius:var(--r-field); background:var(--raised) }
+.project-model[data-on] { box-shadow:inset 0 0 0 1.5px var(--signal) }
+.project-model-main { flex:1; display:flex; align-items:center; gap:14px; height:auto; min-width:0; padding:11px 14px; border-radius:var(--r-field); background:none; text-align:start; white-space:normal }
+.project-model-main:hover { background:var(--hover) }
+.project-model-main span { flex:1; display:grid; gap:3px; min-width:0 }
+.project-model-main b { font-size:14px; font-weight:600 }
+.project-model-main small { overflow:hidden; color:var(--dim); font-size:12px; font-weight:400; line-height:1.4; text-overflow:ellipsis; white-space:nowrap }
+.project-license { flex:none; color:var(--dim); font-size:12px; text-decoration:none; white-space:nowrap }
+.project-license:hover { color:var(--text); text-decoration:underline }
+.project-model > .project-license { padding:8px 14px 8px 0 }
+[dir=rtl] .project-model > .project-license { padding:8px 0 8px 14px }
+.project-model-main em { flex:none; color:var(--dim); font-size:12px; font-style:normal; font-variant-numeric:tabular-nums }
+.project-model-sizes { flex:1 0 100%; display:flex; flex-wrap:wrap; gap:6px; padding:0 14px 12px }
+.project-model-sizes button { height:28px; padding:0 11px; background:var(--surface); color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums }
+.project-model-sizes button:hover, .project-model-sizes button[aria-pressed=true] { background:var(--hover); color:var(--text) }
+.project-model-sizes b { color:var(--text); font-weight:600 }
+
+/* The storyboard: a card for each clip. */
+.project-parts { display:grid; gap:8px }
+.project-part { position:relative; border:1px solid var(--line); border-radius:var(--r-field); background:#000 }
+.project-part:focus-within { border-color:var(--signal) }
+.project-list .project-part textarea { display:block; width:100%; min-height:0; padding:10px 12px; border:0; outline:0; background:none; field-sizing:content; max-height:220px; resize:none }
+.project-part-number { position:absolute; top:8px; inset-inline-end:10px; color:var(--dim); font-size:11px; font-variant-numeric:tabular-nums; pointer-events:none }
+.project-part-number + textarea { padding-inline-end:28px !important }
+.project-part-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:0 8px 8px }
+.project-part-tools img { width:28px; height:28px; border-radius:7px; object-fit:cover }
+.project-part-tools select { flex:0 1 auto; width:auto; max-width:100%; field-sizing:content; height:28px; padding-block:0; padding-inline-start:11px; font-size:12px; text-overflow:ellipsis }
+.project-part-less { width:28px; height:28px; margin-inline-start:auto; padding:0; background:none; color:var(--dim); font-size:16px }
+.project-part-less:hover { background:var(--raised); color:var(--text) }
+.project-part-more { height:32px; background:var(--surface); color:var(--dim); font-size:12.5px }
+.project-part-more:hover { color:var(--text) }
+
+/* The tries of a clip, and files, with what they look or sound like. */
+.project-tries { display:grid; grid-template-columns:repeat(auto-fill,minmax(72px,1fr)); gap:8px }
+.project-tries > div { position:relative }
+.project-tries > div > button:first-child { position:relative; display:block; width:100%; height:auto; aspect-ratio:16 / 10; padding:0; overflow:hidden; border-radius:10px; background:var(--surface) }
+.project-tries > div > button[aria-pressed=true] { box-shadow:0 0 0 2px var(--signal) }
+.project-tries img, .project-tries video, .project-tries .swatch { display:block; width:100%; height:100%; object-fit:cover; background:color-mix(in srgb,var(--hue,#555) 35%,#101114) }
+.project-tries small { position:absolute; top:4px; inset-inline-start:5px; min-width:17px; padding:0 4px; border-radius:6px; background:rgb(0 0 0 / .65); font-size:11px; line-height:17px; text-align:center }
+.project-hear { position:absolute; display:grid; place-items:center; width:28px; height:28px; padding:0; border-radius:50%; background:rgb(0 0 0 / .55) }
+.project-hear:hover { background:#000 }
+#project .project-hear svg { width:13px; height:13px }
+.project-tries .project-hear { inset-inline-end:5px; bottom:5px }
+.project-item video { flex:none; width:38px; height:38px; border-radius:8px; object-fit:cover; background:#111 }
+
+/* The list of projects. */
+.project-cards { flex:1 1 auto; display:grid; grid-template-columns:repeat(auto-fill,minmax(160px,1fr)); align-content:start; gap:14px; min-height:0; overflow-y:auto; scrollbar-width:thin }
+.project-projects .primary { height:var(--h-field); overflow:hidden; text-overflow:ellipsis }
+.project-card { position:relative; min-width:0 }
+.project-card-open { display:grid; gap:3px; width:100%; height:auto; padding:0 0 4px; border-radius:var(--r-field); background:none; text-align:start }
+.project-card-open > :first-child { display:block; width:100%; aspect-ratio:16 / 9; margin-bottom:5px; border-radius:var(--r-field); object-fit:cover; background:var(--raised) }
+.project-card-open:hover > :first-child { filter:brightness(1.15) }
+.project-card b { overflow:hidden; font-size:13.5px; font-weight:600; text-overflow:ellipsis }
+.project-card small { color:var(--dim); font-size:12px; font-weight:400; font-variant-numeric:tabular-nums }
+.project-card > .quiet { position:absolute; top:6px; inset-inline-end:6px; height:28px; padding:0 11px; background:rgb(0 0 0 / .7); font-size:12px; opacity:0 }
+.project-card:hover > .quiet, .project-card > .quiet:focus-visible, .project-card > .quiet[data-sure] { opacity:1 }
+.project-card > .quiet[data-sure] { background:var(--alarm); color:#000 }
+@media (hover:none) { .project-card > .quiet { opacity:1 } }
+@media (max-width:560px) { .project-model-main small { display:none } .project-window[open] { padding:16px } .project-cards { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+
+.project-missing { display:grid; gap:12px }
+.project-missing .hint { margin:0 }
+.project-missing .primary { height:var(--h-field) }
+.project-missing [hidden] { display:none }
+.project-missing progress { appearance:none; -webkit-appearance:none; width:100%; height:4px; border:0; border-radius:4px; background:var(--line); overflow:hidden }
+.project-missing progress::-webkit-progress-bar { background:var(--line) }
+.project-missing progress::-webkit-progress-value { background:var(--signal) }
+.project-missing progress::-moz-progress-bar { background:var(--signal) }
+.project-list .check { display:flex; align-items:center; gap:8px; margin:0; font-size:12.5px }
+.project-list .check input { flex:none; width:16px; height:16px; margin:0 }
+.project-fault { color:var(--alarm) }
+.project-dot { flex:none; width:7px; height:7px; margin:0 4px; border-radius:50%; background:var(--dim) }
+[data-making=making] > .project-dot { background:var(--flash); animation:project-wait 1s ease-in-out infinite alternate }
+[data-making=failed] > .project-dot { background:var(--alarm) }
+.piece[data-making]::before { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; background:linear-gradient(100deg,transparent 35%,rgb(255 255 255 / .16) 50%,transparent 65%) 100% 0 / 300px 100% repeat-x }
+.piece[data-making=making]::before { animation:project-shine 1.8s linear infinite }
+.piece[data-making=waiting]::before { opacity:.5 }
+.piece[data-making]::after { content:""; position:absolute; left:0; bottom:0; width:100%; height:3px; background:var(--flash); transform:scaleX(var(--done,0)); transform-origin:left; transition:transform .4s; pointer-events:none }
+.piece[data-making=failed], .piece[data-making=lost] { box-shadow:inset 0 0 0 1px var(--alarm) }
+.piece[data-making=failed]::before, .piece[data-making=lost]::before { background:repeating-linear-gradient(135deg,transparent 0 8px,rgb(255 90 90 / .12) 8px 16px) }
+@keyframes project-shine { from { background-position:-300px 0 } to { background-position:0 0 } }
+@media (prefers-reduced-motion:reduce) { .piece[data-making]::before { animation:none } }
+
+/* Under the tracks: the mixer, or the notes and words of a stem. */
+#project[data-under] .project-deck { grid-template-rows:auto minmax(96px,1fr) var(--lower,320px) }
+.project-edge { position:absolute; z-index:6; left:0; right:0; bottom:calc(var(--lower,320px) - 4px); height:9px; cursor:row-resize; touch-action:none }
+.project-edge[hidden], .project-mixer[hidden], .project-notes[hidden] { display:none }
+.project-edge::after { content:""; position:absolute; inset:4px 0; background:var(--signal); opacity:0; transition:opacity .15s .05s }
+.project-edge:hover::after, .project-edge:active::after { opacity:1 }
+.project-mixer { display:flex; gap:6px; min-width:0; min-height:0; overflow:auto; padding:12px 16px; border-top:1px solid var(--line); scrollbar-width:thin }
+.project-strip { flex:0 0 84px; display:grid; grid-template-rows:auto minmax(0,1fr) auto auto auto; justify-items:center; gap:7px; min-height:150px; padding:10px 6px 8px; border-radius:var(--r-field); background:var(--surface) }
+.project-strip.all { grid-template-rows:minmax(0,1fr) auto auto; margin-inline-start:auto; background:var(--raised) }
+.project-strip > input { width:60px; margin:0 }
+.project-fader-row { position:relative; width:30px; min-height:0; height:100% }
+#project input.project-fader[type=range] { position:absolute; inset:0 auto 0 0; width:18px; height:100%; margin:0; writing-mode:vertical-lr; direction:rtl }
+#project input.project-fader[type=range]::-webkit-slider-runnable-track { width:3px; height:100% }
+#project input.project-fader[type=range]::-webkit-slider-thumb { width:16px; height:9px; margin:0 0 0 -6.5px; border-radius:3px }
+#project input.project-fader[type=range]::-moz-range-track { width:3px; height:100% }
+#project input.project-fader[type=range]::-moz-range-thumb { width:16px; height:9px; border-radius:3px }
+.project-level { position:absolute; inset:0 0 0 auto; width:5px; overflow:hidden; border-radius:3px; background:#2b2b2b }
+.project-level i { position:absolute; inset:0; background:var(--ready); transform:scaleY(0); transform-origin:bottom }
+.project-level i[data-hot] { background:var(--alarm) }
+.project-strip output { color:var(--dim); font-size:11px; font-variant-numeric:tabular-nums }
+.project-keys-row { display:flex; gap:4px }
+.project-keys-row button { width:26px; height:22px; padding:0; border-radius:6px; background:var(--raised); color:var(--dim); font-size:11px; font-weight:700 }
+.project-keys-row button[aria-pressed=true] { background:#5a2430; color:#ffb3bf }
+.project-keys-row .solo[aria-pressed=true] { background:#5a4413; color:#ffd98a }
+.project-keys-row .silenced { box-shadow:inset 0 0 0 1px #5a2430 }
+.project-strip-name { max-width:100%; height:20px; padding:0 2px; overflow:hidden; background:none; font-size:11.5px; font-weight:500; text-overflow:ellipsis; white-space:nowrap }
+.project-strip-name:disabled { opacity:1 }
+
+.project-notes { min-width:0; min-height:0; border-top:1px solid var(--line) }
+.studio-dock { display:grid; grid-template-rows:auto minmax(0,1fr) auto; height:100%; min-height:0 }
+.studio-dock-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 14px; padding:9px 16px 8px }
+.studio-dock-title { display:flex; align-items:center; gap:9px; min-width:0; font-size:13.5px }
+.studio-dot { flex:none; width:9px; height:9px; border-radius:50%; background:var(--stem,#fff) }
+#studio-detail-name { white-space:nowrap }
+.studio-fine { overflow:hidden; color:var(--dim); font-size:12px; text-overflow:ellipsis; white-space:nowrap }
+.studio-dock-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px }
+.studio-inline { display:inline-flex; align-items:center; gap:6px; margin:0; color:var(--dim); font-size:12px }
+.studio-inline[hidden] { display:none }
+.studio-divider { width:1px; height:18px; margin:0 3px; background:var(--line) }
+#studio .studio-dock button { height:28px; padding:0 11px; border:0; border-radius:8px; background:var(--surface); color:var(--text); font-size:12px; font-weight:500; white-space:nowrap }
+#studio .studio-dock button:hover:not(:disabled) { background:var(--raised) }
+#studio .studio-dock button:disabled { opacity:.38 }
+#studio .studio-dock .studio-primary { background:var(--signal); color:var(--on-signal) }
+#studio .studio-dock select { width:auto; max-width:180px; height:28px; padding-block:0; border-radius:8px; font-size:12px; text-overflow:ellipsis }
+.studio-seg { display:inline-flex; gap:2px; padding:2px; border-radius:9px; background:var(--surface) }
+.studio-seg[hidden] { display:none }
+#studio .studio-dock .studio-seg button { height:24px; padding:0 9px; border-radius:7px; background:none; color:var(--dim) }
+#studio .studio-dock .studio-seg button[aria-pressed=true], #studio .studio-dock .studio-toggle-pill[aria-pressed=true] { background:var(--hover); color:var(--text) }
+#studio .studio-dock svg { display:block; width:14px; height:14px; fill:currentColor }
+#studio .studio-dock .studio-icon { width:28px; padding:0; display:grid; place-items:center; background:none }
+.studio-dock-body { display:flex; gap:12px; min-height:0; padding:0 16px }
+.studio-roll { flex:1; display:grid; grid-template-columns:64px minmax(0,1fr); grid-template-rows:26px 22px minmax(0,1fr); min-width:0; min-height:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--r-field); direction:ltr }
+.studio-roll.drums { grid-template-columns:104px minmax(0,1fr) }
+.studio-roll canvas { display:block; width:100%; height:100%; min-height:0 }
+.roll-corner { border-right:1px solid var(--line); background:var(--base) }
+.roll-corner-top { border-bottom:1px solid var(--line) }
+.roll-overview { border-bottom:1px solid var(--line); background:var(--base); cursor:pointer }
+.roll-ruler { border-bottom:1px solid var(--line); cursor:pointer }
+.roll-keys { border-right:1px solid var(--line); cursor:pointer }
+.roll-grid { outline:none; touch-action:none }
+.studio-lyrics { display:flex; flex-direction:column; width:clamp(210px,24vw,320px); min-height:0; border:1px solid var(--line); border-radius:var(--r-field) }
+.studio-lyrics[hidden] { display:none }
+.studio-lyrics-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; padding:7px 9px; border-bottom:1px solid var(--line); font-size:12px }
+#studio .studio-lyrics #studio-lyrics-model { order:1; flex:1 0 100%; max-width:none }
+.studio-lyrics-lines { flex:1; min-height:0; margin:0; padding:5px 4px; overflow:auto; list-style:none; scrollbar-width:thin }
+.studio-lyrics-lines li { display:grid; grid-template-columns:38px minmax(0,1fr); gap:8px; padding:4px 7px; border-radius:7px; color:var(--dim); font-size:12.5px; line-height:1.4; cursor:pointer }
+.studio-lyrics-lines li:hover { background:var(--surface); color:var(--text) }
+.studio-lyrics-lines li.now { background:color-mix(in srgb,var(--stem,#ff8fb1) 20%,transparent); color:var(--text) }
+.studio-lyrics-lines time { padding-top:1px; font-size:11px; font-variant-numeric:tabular-nums }
+.studio-lyrics-lines li:has(.studio-fine) { display:block; cursor:default } .studio-lyrics-lines .studio-fine { white-space:normal }
+.studio-lyrics-foot { display:flex; flex-wrap:wrap; gap:6px; padding:7px 9px; border-top:1px solid var(--line) }
+#studio .studio-lyrics-foot button { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis }
+.studio-roll-foot { min-width:0; padding:5px 16px 8px }
+.studio-roll-help { margin:0 }
+#studio-voice { width:min(480px,calc(100vw - 32px)); padding:20px; border:1px solid var(--line); border-radius:var(--r-panel); background:var(--surface); color:var(--text); overflow-wrap:anywhere }
+#studio-voice::backdrop { background:rgb(0 0 0 / .72) }
+#studio-voice-form { display:grid; gap:12px; grid-template-columns:minmax(0,1fr) }
+#studio-voice-form label { display:grid; gap:4px }
+#studio-voice-form label[hidden] { display:none }
+#studio-voice-form :is(h2,p) { margin:0 } #studio-voice-form h2 { font-size:18px }
+#studio-voice-pitch { width:90px }
+#studio-voice-file { width:100%; padding:4px; line-height:26px; color:var(--dim) }
+#studio-voice-file::file-selector-button { height:26px; margin-inline-end:10px; padding:0 12px; border:0; border-radius:999px; background:rgb(255 255 255 / .1); color:var(--text); font:inherit; font-size:13px; cursor:pointer }
+
+/* The stems of a song, beside the timeline. */
+.project-studio { display:grid; gap:10px }
+.project-studio progress { width:100%; height:4px }
+.project-row.spread { align-items:center; justify-content:space-between } .project-row.spread small { color:var(--dim); font-size:12px }
+.project-row .primary { height:32px; padding:0 14px; font-size:12.5px }
+.project-marks { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:5px 6px; align-items:center }
+.project-marks .quiet { height:28px; padding:0 8px; background:none; color:var(--flash); font-size:12px }
+.project-marks input { height:28px; font-size:12.5px }
+#project .project-marks .tool { width:26px; height:26px }
+#project .tool.letter { width:30px; height:28px; border-radius:8px; background:var(--surface); font-size:13px }
+.tool.letter.bold { font-weight:800 } .tool.letter.italic { font-style:italic; font-family:Georgia,serif } .tool.letter.under { text-decoration:underline }
+.project-choice .check { display:flex; align-items:center; gap:8px; margin:0 }
+.piece[data-off] > span { opacity:.55; text-decoration:line-through }
+.project-line { position:absolute; z-index:2; pointer-events:none }
+.project-line[hidden] { display:none }
+.project-line::after { content:""; position:absolute; background:var(--flash) }
+.project-line[data-way=x]::after { top:0; bottom:0; left:calc(var(--at) * 100%); width:1px }
+.project-line[data-way=y]::after { left:0; right:0; top:calc(var(--at) * 100%); height:1px }
+#project.full > :not(.project-player) { display:none }
+#project.full .project-player { grid-area:auto; position:absolute; inset:0; background:#000 }
+#project.full .project-stage { background:#000 }
+#project.full .project-stage canvas { border-radius:0 }
+@media (max-width:820px) {
+  #project .project-bar :is(.tool-flag,.tool-mixer) { display:none }
+  .studio-dock-head { flex-wrap:nowrap; overflow-x:auto } .studio-dock-tools { flex-wrap:nowrap } .studio-lyrics, .studio-roll-foot { display:none }
+}
+.project-captions { display:grid; gap:10px }
+/* Recording */
+.project-record { position:fixed; z-index:62; display:grid; justify-items:center; gap:12px; width:min(300px, calc(100vw - 16px)); padding:14px 16px 16px; border:1px solid var(--line); border-radius:14px; background:var(--surface); box-shadow:0 12px 32px rgb(0 0 0 / .5) }
+.project-record header { display:flex; align-items:center; justify-content:space-between; width:100% }
+.project-record h3, .project-record p { margin:0; font-size:13px }
+.project-record p { color:var(--dim); font-variant-numeric:tabular-nums; text-align:center }
+.project-record fieldset { display:grid; gap:10px; width:100%; margin:0; padding:0; border:0; min-width:0 }
+.project-record fieldset:disabled { opacity:.45 }
+.project-record select { max-width:170px }
+.project-record input[type=range] { width:150px }
+.project-record-go { display:grid; place-items:center; width:56px; height:56px; padding:0; border:3px solid var(--text); border-radius:50%; background:none; cursor:pointer }
+.project-record-go i { width:38px; height:38px; border-radius:50%; background:#f0413e; transition:.15s }
+.project-record:is([data-state=count],[data-state=on]) .project-record-go i { width:22px; height:22px; border-radius:5px }
+.project-record-go:disabled { opacity:.4; cursor:default }
+.project-record-meter { height:4px; overflow:hidden; border-radius:2px; background:var(--line) }
+.project-record-meter i { display:block; height:100%; background:#4cc38a; transform:scaleX(0); transform-origin:left }
+[dir=rtl] .project-record-meter i { transform-origin:right }
+.project-record-shield { position:fixed; inset:0; z-index:61; display:grid; place-items:center }
+.project-record-shield b { font-size:min(30vh, 200px); font-weight:700; color:#fff; text-shadow:0 4px 40px rgb(0 0 0 / .7); font-variant-numeric:tabular-nums }
+:is(.project-record,.project-captions) .check input { flex:none; width:16px; height:16px; margin:0 }
+
+/* The way back out of a compound clip, over the timeline. */
+.project-trail { display:flex; align-items:center; gap:4px; min-width:0; padding:2px 12px 6px; overflow-x:auto; scrollbar-width:none; white-space:nowrap; font-size:12.5px }
+#project .project-trail button { padding:3px 8px; border:0; border-radius:6px; background:none; color:var(--dim); font:inherit }
+#project .project-trail button:hover { background:var(--hover); color:var(--text) }
+.project-trail b { padding:3px 8px; font-weight:600 }
+.project-trail i { color:var(--dim); font-style:normal } [dir=rtl] .project-trail i { transform:scaleX(-1) }
+.project-trail[hidden] { display:none }
+.project-deck:has(> .project-trail:not([hidden])) { grid-template-rows:auto auto minmax(0,1fr) }
+#project[data-under] .project-deck:has(> .project-trail:not([hidden])) { grid-template-rows:auto auto minmax(96px,1fr) var(--lower,320px) }

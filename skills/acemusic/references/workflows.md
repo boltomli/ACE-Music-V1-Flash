@@ -88,8 +88,8 @@ acemusic score SONG_ID -o song.musicxml --json
 
 `run`, `resume`, `retake` and `export` save an existing score next to the audio.
 The default is ABC; `--score-output` infers `.abc`, `.mid`/`.midi` or `.xml`/`.musicxml`.
-`--score-format abc|midi|musicxml` overrides that inference. These options only affect export;
-`run --abc`, `--score FILE` or a cover enables the score-generation path as before.
+`--score-format abc|midi|musicxml` overrides that inference. These options only affect export.
+On Flash, `run --abc`, `--score FILE` or a cover enables the score-generation path.
 Audio export never starts transcription. `acemusic score` keeps its existing behavior of
 transcribing when no score is saved, which requires SheetSage2.
 
@@ -140,6 +140,10 @@ Pausing ends the waiting `run` with exit 1 and a continuation hint. `resume` con
 For concurrent work, submit separate `run` requests with matching `--concurrency 2` (up to 4) and sampling settings. The scheduler can group compatible queued new songs on MLX and on the vLLM language model. This flag permits grouping; it does not create multiple songs. Use IDs for pause/stop so another request is not affected. Resume/retake and staged-mode restrictions are implementation-dependent; do not infer that every backend batches from this option's presence.
 
 ## Cover an upload or follow an ABC score
+
+ACE-Step 1.5 uses `--cover SONG_OR_FILE` directly. It extracts 5 Hz codes from the recording and bypasses the LM. Skip transcription. ACE-Step 1.0 does not support covers.
+
+Flash and YuE2 use ABC. When the source lacks a score, set up SheetSage2 first. For example, use the following commands with Flash.
 
 ```sh
 acemusic sheetsage2 --json

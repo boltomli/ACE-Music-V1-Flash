@@ -83,6 +83,7 @@ class LoopLMRuntime:
         music = list(range(first, last + 1)) + sorted(contract.stop_token_ids(tokenizer))
         # Music-token stage: target head, draft head and the accept test on these tokens only.
         music_stage = sampled_round.StageVocabulary(model, drafter, music)
+        self.endless_stage = None
         # Publish only once everything is built, so a failed load leaves no half-loaded model.
         self.model, self.tokenizer, self.target, self.drafter = model, tokenizer, target, drafter
         self.first, self.last, self.music_stage = first, last, music_stage
@@ -97,10 +98,23 @@ class LoopLMRuntime:
                 memory_gib=round(mx.get_active_memory() / 2**30, 2),
             )
 
-    def select_head(self, stage):
+    def music_vocabulary(self, no_end=False):
+        """The music stage's tokens; with ``no_end`` without the end tokens, built when first needed."""
+        if not no_end:
+            return self.music_stage
+        if self.endless_stage is None:
+            from . import sampled_round
+
+            self.music_stage.leave()
+            self.endless_stage = sampled_round.StageVocabulary(
+                self.model, self.drafter, range(self.first, self.last + 1)
+            )
+        return self.endless_stage
+
+    def select_head(self, stage, no_end=False):
         """Apply the validated output vocabulary for this generation stage."""
         if stage == "music":
-            self.music_stage.enter()
+            self.music_vocabulary(no_end).enter()
         else:
             self.music_stage.leave()
             # ABC: the reference decoder's text limit. Think must stay able to emit </think>,
@@ -108,7 +122,7 @@ class LoopLMRuntime:
             # as on every other runtime (C++, vLLM, nano-vLLM, Transformers).
             self.model.set_head(block=(self.limit if stage == "abc" else self.first, self.last))
 
-    def generate_one(self, stage, ids, limit, seed, recipe, draft, *, on_round=None, streamer=None, history=()):
+    def generate_one(self, stage, ids, limit, seed, recipe, draft, *, on_round=None, streamer=None, history=(), no_end=False):
         """Decode a single token sequence with the same sampled round on both entry points."""
         from mlx_dspark.generate import speculative_generate
 
@@ -129,7 +143,7 @@ class LoopLMRuntime:
             results, _ = batch_speculate(
                 self.target, self.tokenizer, None, [ids], limits=[limit], stops=STOPS[stage],
                 seed=seed, temperature=temperature, top_k=top_k, top_p=top_p, rule=rule,
-                stage=self.music_stage if stage == "music" else None, on_commit=commit,
+                stage=self.music_vocabulary(no_end) if stage == "music" else None, on_commit=commit,
                 prior_history=[list(history)],
             )
             return results[0]

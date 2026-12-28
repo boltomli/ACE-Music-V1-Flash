@@ -19,6 +19,7 @@ def usable_caption(value: Any) -> str | None:
 
 SYSTEM_PROMPT = "# Instruction\nGenerate audio semantic tokens based on the given conditions:\n\n"
 MUSIC_TOKEN_RATE_HZ = 25
+STYLE_TURN_CAPTION = "A song"
 MUSIC_TOKEN_VOCAB = 32_768
 UNCONDITIONAL_USER_PROMPT = "NO USER INPUT"
 MIN_AUTOMATIC_DURATION_SECONDS = 30
@@ -38,12 +39,19 @@ class TokenizerLike(Protocol):
     def decode(self, token_ids: list[int], *, skip_special_tokens: bool) -> str: ...
 
 
+_BIDI_AND_BOM_STRIP = "\ufeff\u200b\u200c\u200d\u200e\u200f\u061c\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+
+
+def _strip_line_marks(line: str) -> str:
+    return line.strip().strip(_BIDI_AND_BOM_STRIP).strip()
+
+
 def is_instrumental_lyric(value: Any) -> bool:
     text = str(value or "")
-    if not text.strip():
+    if not _strip_line_marks(text):
         return True
     for line in text.splitlines():
-        stripped = line.strip()
+        stripped = _strip_line_marks(line)
         if not stripped:
             continue
         if re.fullmatch(r"\[\s*\*\s*\]", stripped):
@@ -54,15 +62,24 @@ def is_instrumental_lyric(value: Any) -> bool:
     return True
 
 
-def prepare_user_prompt(caption: str, lyrics: str) -> str:
-    caption = caption.strip()
+def prepare_user_prompt(caption: str, lyrics: str, *, strict: bool = False) -> str:
+    caption = caption.lstrip("\ufeff").strip()
     if not caption:
         raise ValueError("LM caption cannot be empty")
-    normalized_lyrics = lyrics.replace("\r\n", "\n").replace("\r", "\n")
+    normalized_lyrics = lyrics.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     normalized_lyrics = "\n".join(line.strip() for line in normalized_lyrics.splitlines())
     if is_instrumental_lyric(normalized_lyrics):
         normalized_lyrics = "[Instrumental]"
-    return f"# Caption\n{caption}\n\n# Lyric\n{normalized_lyrics}\n"[:4096]
+    prompt = f"# Caption\n{caption}\n\n# Lyric\n{normalized_lyrics}\n"
+    # The prompt is cut at 4096 characters; strict callers refuse to lose lyrics that way.
+    if strict and len(prompt) > 4096:
+        raise ValueError("The description and lyrics must fit 4096 characters with their headings")
+    return prompt[:4096]
+
+
+def plan_language_text(language: str) -> str:
+    """One language code as the plan's YAML reads it back: "no" must stay a string, not False."""
+    return yaml.safe_dump({"language": language}, allow_unicode=True).removeprefix("language: ").rstrip("\n")
 
 
 def build_chat_prompt(user_prompt: str, *, system_prompt: str = SYSTEM_PROMPT) -> str:
@@ -77,6 +94,26 @@ def build_chat_prompt(user_prompt: str, *, system_prompt: str = SYSTEM_PROMPT) -
         f"<|im_start|>user\n{user_prompt}<|im_end|>\n"
         "<|im_start|>assistant\n"
     )
+
+
+def add_style(chat: str, tokens: list[int], *, slot: bool, turn: bool) -> str:
+    """Show a style clip's music tokens in the reference slot, in an earlier chat turn, or in both.
+
+    The turn has no words for the clip: with them the model sings the clip's lyrics.
+    """
+
+    music = "".join(f"<|{token:05d}|>" for token in tokens)
+    if slot:
+        empty = "\n\n# Reference\nnone\nuse_abc: "
+        head, _, tail = chat.rpartition(empty)
+        chat = head + empty.replace("none", music) + tail
+    if turn:
+        request = prepare_user_prompt(STYLE_TURN_CAPTION, "") + "\n\n# Reference\nnone\nuse_abc: false"
+        plan = f"<think>\ncaption: {STYLE_TURN_CAPTION}\nduration: {round(len(tokens) / MUSIC_TOKEN_RATE_HZ)}\n</think>"
+        user = "<|im_start|>user\n"
+        system, _, rest = chat.partition(user)
+        chat = f"{system}{user}{request}<|im_end|>\n<|im_start|>assistant\n{plan}\n\n{music}<|im_end|>\n{user}{rest}"
+    return chat
 
 
 def validate_music_tokenizer(tokenizer: TokenizerLike) -> tuple[int, int]:
@@ -200,16 +237,31 @@ def replace_cot_field(cot_text: str, key: str, value: str) -> str:
     start = cot_text.index("<think>") + len("<think>")
     end = cot_text.index("</think>", start)
     body = cot_text[start:end]
-    node = yaml.compose(body)
+    try:
+        node = yaml.compose(body)
+    except yaml.YAMLError as error:
+        # A ValueError, so the plan stage retries as it does for any malformed plan.
+        raise ValueError(f"CoT is not valid YAML: {error}") from error
     if not isinstance(node, yaml.MappingNode):
         raise TypeError("CoT YAML must be a mapping")
-    matches = [v for k, v in node.value if k.value == key]
+    matches = [(k, v) for k, v in node.value if k.value == key]
     if len(matches) > 1:
         raise ValueError(f"CoT YAML has duplicate {key} fields")
     if matches:
-        field = matches[0]
-        return cot_text[: start + field.start_mark.index] + value + cot_text[start + field.end_mark.index :]
+        # Replace the whole `key: value` span. An empty value has no space after the colon,
+        # and a block scalar's span ends with its line break; both must survive the splice.
+        name, field = matches[0]
+        begin, finish = start + name.start_mark.index, start + field.end_mark.index
+        line_break = "\n" if cot_text[begin:finish].endswith("\n") else ""
+        return cot_text[:begin] + f"{key}: {value}{line_break}" + cot_text[finish:]
     return cot_text[:end].rstrip() + f"\n{key}: {value}\n" + cot_text[end:]
+
+
+def replace_cot_caption(cot_text: str, caption: str) -> str:
+    """Put a given description in the plan, wrapped as the model writes it (PyYAML's dump)."""
+
+    dumped = yaml.safe_dump({"caption": caption}, allow_unicode=True, sort_keys=False)
+    return replace_cot_field(cot_text, "caption", dumped[len("caption: ") :].rstrip("\n"))
 
 
 def replace_cot_duration(cot_text: str, duration_seconds: float, *, units_per_second: int) -> str:
@@ -222,6 +274,62 @@ def replace_cot_duration(cot_text: str, duration_seconds: float, *, units_per_se
         raise ValueError("cot_duration_units_per_second must be 1 or 2")
     code_generation_budget(duration_seconds)
     return replace_cot_field(cot_text, "duration", format(duration_seconds * units_per_second, ".15g"))
+
+
+def music_id_count(ids: list[int], first: int, last: int, frames: int) -> int:
+    """How many of ``ids`` hold the first ``frames`` music tokens, with any separators between them."""
+
+    if not frames:
+        return 0
+    count = 0
+    for position, token in enumerate(ids, 1):
+        count += first <= token <= last
+        if count == frames:
+            return position
+    raise ValueError("cut is outside the retained music-token ID prefix")
+
+
+def line_after_edit(old: str, new: str) -> int | None:
+    """The number, from 1, of the line of ``new`` that follows its last changed line.
+
+    One more than there are lines when nothing follows. None when no line changed, and when the
+    first changed one begins a verse: a model that has read what follows then plays on through the
+    break before the verse and leaves the new words out.
+    """
+    before, after = ([_strip_line_marks(line) for line in text.splitlines()] for text in (old, new))
+    if before == after:
+        return None
+    kept = 0
+    while kept < min(len(before), len(after)) and before[-1 - kept] == after[-1 - kept]:
+        kept += 1
+    changed = len(after) - kept
+    same = 0
+    while same < min(changed, len(before)) and before[same] == after[same]:
+        same += 1
+    first = next((i for i in range(same, changed) if not is_instrumental_lyric(after[i])), None)
+    if first is not None and (first == 0 or is_instrumental_lyric(after[first - 1])):
+        return None
+    return changed + 1
+
+
+def lyrics_around_section(lyrics: str, next_line: int) -> str:
+    """The lyrics with the lines that follow a section first, and the section's own lines last."""
+    lines = lyrics.splitlines()
+    split = max(0, min(next_line - 1, len(lines)))
+    # The heading of the next verse goes with it.
+    while 0 < split < len(lines) and is_instrumental_lyric(lines[split - 1]):
+        split -= 1
+    parts = ("\n".join(part).strip() for part in (lines[split:], lines[:split]))
+    return "\n\n".join(part for part in parts if part)
+
+
+def finish_section_tokens(state: dict):
+    """Put the kept music after a new section back behind it, and the song's own prompt."""
+    section = state["section"]
+    if "prefix" in section:
+        state["prefix"] = section.pop("prefix")
+    state["ids"] = state["ids"] + section.pop("ids")
+    state["music_tokens"] = state["music_tokens"] + section.pop("tokens")
 
 
 def cot_retry_seed(actual_seed: int, retry_index: int) -> int:

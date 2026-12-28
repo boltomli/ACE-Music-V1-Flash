@@ -1,5 +1,6 @@
 """Loader events report actual durations and remain outside generation replies."""
 
+from importlib.util import find_spec
 from io import StringIO
 import json
 import os
@@ -65,6 +66,13 @@ class ModelLoading(unittest.TestCase):
         self.assertNotIn("seconds", events[0])
         self.assertEqual(events[1]["seconds"], 1.25)
         self.assertEqual(events[1]["path"], "/models/dit")
+
+    def test_same_events_reach_in_process_executor(self):
+        events = []
+        with report_model_loads(events.append, "pytorch"), model_load("DiT + decoder", "/models/step15"):
+            pass
+        self.assertEqual([event["status"] for event in events], ["loading", "loaded"])
+        self.assertEqual(events[-1]["backend"], "pytorch")
 
     def test_failure_is_reported_and_propagated(self):
         output = StringIO()
@@ -159,6 +167,40 @@ class ModelLoading(unittest.TestCase):
                 self.assertEqual(len(events), 2)
             finally:
                 worker.close()
+
+    @unittest.skipUnless(find_spec("psutil"), "requires psutil")
+    def test_closing_a_worker_ends_the_processes_it_started(self):
+        import psutil
+
+        program = """
+import json, subprocess, sys
+
+engine = subprocess.Popen([sys.executable, "-c", sys.argv[1]], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE)
+engine.stdout.readline()
+print(json.dumps(dict(ready="lm", engine=engine.pid)), flush=True)
+sys.stdin.read()
+"""
+
+        def stop_if_running(child):
+            if child.is_running():
+                child.kill()
+                child.wait(timeout=5)
+
+        for ignore_term in (False, True):
+            engine = "import signal, time; "
+            if ignore_term:
+                engine += "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            engine += "print(flush=True); time.sleep(60)"
+            with self.subTest(ignore_term=ignore_term), TemporaryDirectory() as folder:
+                worker = Worker([sys.executable, "-c", program, engine], Path(folder) / "worker.log", quiet=True)
+                try:
+                    worker.wait_ready()
+                    child = psutil.Process(worker.ready["engine"])
+                    self.addCleanup(stop_if_running, child)
+                finally:
+                    worker.close()
+                self.assertEqual(worker.process.returncode, 0)
+                self.assertFalse(child.is_running())
 
 
 class MissingModels(unittest.TestCase):

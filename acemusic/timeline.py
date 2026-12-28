@@ -35,17 +35,25 @@ class Window:
 class Timeline:
     """Submit stable PCM once while retaining the next window's editable tail."""
 
+    latent_dim = 128
+    codec_tails = (0, CODEC_TAIL)
+
     def __init__(self, redo: int = 16, *, fixed_window: bool = False):
         if redo not in (12, 16, 32):
             raise ValueError("redo must be 12, 16 or 32 frames")
         self.redo = redo
         self.fixed_window = fixed_window
-        self.latent = np.empty((0, 128), np.float32)
+        self.latent = np.empty((0, self.latent_dim), np.float32)
         # The first playable packet can arrive before the complete window is accepted.
-        self.first_packet_latent = np.empty((0, 128), np.float32)
+        self.first_packet_latent = np.empty_like(self.latent)
         self.committed = 0
         self.pending = np.empty((0, 2), np.float32)
         self.retake = False
+
+    def validate_latent(self):
+        """Check the DiT feature width before restoring a checkpoint."""
+        if self.latent.ndim != 2 or self.latent.shape[1] != self.latent_dim:
+            raise ValueError("Invalid latent shape in checkpoint")
 
     def next_window(self, available: int, closed: bool) -> Window | None:
         """Wait for the exact window unless the source reached its end."""
@@ -67,6 +75,10 @@ class Timeline:
         """Copy the previous overlap so the caller can safely reuse its tensors."""
         return self.latent[window.start : window.start + window.overlap].copy()
 
+    def fade_weights(self, window: Window, samples: int) -> np.ndarray:
+        """ACE-Step 1.5 limits the fade to its locked overlap."""
+        return np.linspace(0, 1, samples, dtype=np.float32)[:, None]
+
     def accept(
         self, window: Window, latent: np.ndarray, pcm: np.ndarray, *, pcm_start: int = 0, codec_tail: int = CODEC_TAIL
     ) -> tuple[int, np.ndarray]:
@@ -76,9 +88,9 @@ class Timeline:
         length = window.end - window.start
         expected = length * SAMPLES_PER_FRAME - codec_tail
         if (
-            codec_tail not in (0, CODEC_TAIL)
+            codec_tail not in self.codec_tails
             or not 0 <= pcm_start <= expected
-            or latent.shape != (length, 128)
+            or latent.shape != (length, self.latent_dim)
             or pcm.shape != (expected - pcm_start, 2)
         ):
             raise ValueError("invalid latent or decoded sample range")
@@ -94,7 +106,7 @@ class Timeline:
         # Older saved sessions may have less pending audio at their first resumed seam.
         fade = min(len(self.pending), len(continuation))
         if fade:
-            weight = np.linspace(0, 1, fade, dtype=np.float32)[:, None]
+            weight = self.fade_weights(window, fade)
             continuation[:fade] = (1 - weight) * self.pending[:fade] + weight * continuation[:fade]
 
         count = min(len(continuation), max(0, window.stable_pcm_end - self.committed))
@@ -102,7 +114,7 @@ class Timeline:
         self.committed += count
         self.pending = continuation[count:]
         self.latent = np.concatenate((self.latent[: window.start], latent.astype(np.float32, copy=False)))
-        self.first_packet_latent = np.empty((0, 128), np.float32)
+        self.first_packet_latent = np.empty((0, self.latent_dim), np.float32)
         self.retake = False
         return begin, continuation[:count]
 

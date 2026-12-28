@@ -26,11 +26,13 @@ A request carries `version`, `request`, `op` and `data`; the response carries th
 | `normalize` / `normalize_next` | validate and normalize request options; later batch items keep the seed-increment rule for collisions |
 | `start` | run the single song or concurrent group the service chose; the executor keeps no queue of its own |
 | `cancel` | ask a given id/attempt to pause at the next safe point |
-| `retake` | copy a song from a cut point (`Session.fork` / `fork_score`); the service cancels the source only after the copy succeeds |
+| `encode` | write a checkpoint with the latents and music tokens of an uploaded song; runs in its own process while no song is computed |
+| `make_reference` | write the voice or style clip of a song, as latents and music tokens, into its folder; runs like `encode` |
+| `retake` | copy a song from a cut point (`Session.fork` / `fork_score`), with a part replaced (`Session.replace`) or to be rendered again (`Session.rerender`); the service cancels the source only after the copy succeeds |
 | `import` | read the metadata of older `state.npz` songs, at most 32 per page |
 | `validate` | on first access to a restored song, check its computation files and PCM length |
 | `initialize` | switch the language model's precision, falling back to the previous one on failure |
-| `upload` / `export` / `pcm` / `cover` / `score` / `cover_check` | audio, image and transcription work; the library records are the service's |
+| `upload` / `export` / `pcm` / `cover` / `visuals` / `score` / `cover_check` | audio, image and transcription work; the library records are the service's |
 | `shutdown` | save and stop the model workers |
 
 Option defaults, limits, capacity and the compatibility key for decoding songs together come from Python. The service chooses which songs run from these results and does not restate model rules.

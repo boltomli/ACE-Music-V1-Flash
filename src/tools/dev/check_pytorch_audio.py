@@ -5,13 +5,11 @@ import json
 from pathlib import Path
 
 import numpy as np
-import torch
 
-from acemusic.backend.pytorch.worker import select_device
-from acemusic.timeline import SAMPLES_PER_FRAME
+from acemusic.timeline import SAMPLE_RATE, SAMPLES_PER_FRAME
 
 
-def compare(actual, reference):
+def compare(actual, reference, *, decoder=False):
     """Measure sample-aligned error in float64, before clipping or WAV encoding."""
     if actual.shape != reference.shape or not np.isfinite(reference).all():
         raise ValueError("Reference must be finite and have the same shape as the output")
@@ -20,11 +18,22 @@ def compare(actual, reference):
     signal = np.linalg.norm(reference.astype(np.float64))
     if signal == 0:
         raise ValueError("A silent reference cannot establish a signal-to-noise ratio")
-    return {
+    np.abs(delta, out=delta)
+    metrics = {
         "exact_match": bool(error == 0),
         "snr_db": float(20 * np.log10(signal / error)) if error else None,
-        "max_abs_error": float(np.max(np.abs(delta))),
+        "max_abs_error": float(delta.max()),
     }
+    if decoder:
+        metrics["peak_error"] = None
+        if error:
+            sample, channel = divmod(int(delta.argmax()), 2)
+            metrics["peak_error"] = {
+                "sample": sample,
+                "seconds": sample / SAMPLE_RATE,
+                "channel": ("left", "right")[channel],
+            }
+    return metrics
 
 
 def main():
@@ -43,17 +52,20 @@ def main():
         stage.add_argument("--device")
         stage.add_argument("--min-snr-db", type=float, help="fail below this reference-specific SNR")
     args = parser.parse_args()
+    from acemusic.backend.pytorch.worker import audio_classes, select_device
+
     device = select_device(args.device)
+    dit_cls, decoder_cls = audio_classes(device)
     details = {}
     if args.stage == "dit":
-        from acemusic.backend.pytorch.dit import AceMusicFlashDiT
+        import torch
 
         request = json.loads(args.request.read_text())
         music_tokens = request["music_tokens"]
         sampler = request.get("sampler", "ab3")
         from acemusic.solver import default_steps
 
-        model = AceMusicFlashDiT(args.assets, device)
+        model = dit_cls(args.assets, device)
         result, details = model.generate(
             music_tokens,
             request["condition"],
@@ -68,16 +80,14 @@ def main():
         )
         shape = (len(music_tokens), 128)
     else:
-        from acemusic.backend.pytorch.audio_decoder import AceMusicFlashAudioDecoder
-
         latent = np.load(args.latent, allow_pickle=False)
-        model = AceMusicFlashAudioDecoder(args.assets, device)
+        model = decoder_cls(args.assets, device)
         result = model.decode(latent)
         shape = (len(latent) * SAMPLES_PER_FRAME, 2)
     actual = result.float().cpu().numpy()
     if actual.shape != shape or not np.isfinite(actual).all():
         raise ValueError(f"Expected a finite {shape} output, got {actual.shape}")
-    metrics = compare(actual, np.load(args.reference, allow_pickle=False))
+    metrics = compare(actual, np.load(args.reference, allow_pickle=False), decoder=args.stage == "decoder")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("wb") as output:
         np.save(output, actual, allow_pickle=False)

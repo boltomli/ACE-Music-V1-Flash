@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>ACE Music</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="model-picker.css">
 </head>
 <body>
   <header class="top">
@@ -19,6 +20,20 @@
   </header>
 
   <main>
+    <section class="page" id="page-news" hidden>
+      <div class="body">
+        <h1 id="news-title"></h1>
+        <p class="lead" data-text="news.lead"></p>
+        <ul id="news-list" class="news"></ul>
+        <p class="hint" data-text="news.hint"></p>
+      </div>
+      <footer class="nav">
+        <button type="button" class="secondary" id="news-setup" data-text="news.setup"></button>
+        <span class="grow"></span>
+        <button type="button" class="primary" id="news-continue" data-text="next"></button>
+      </footer>
+    </section>
+
     <section class="page" id="page-computer" hidden>
       <div class="body">
         <h1 data-text="computer.title"></h1>
@@ -94,24 +109,156 @@
       <div class="body">
         <h1 data-text="models.title"></h1>
         <p class="lead" data-text="models.explain"></p>
+        <div class="card online" id="online-card" hidden>
+          <img src="acemusic-api.png" alt="" width="44" height="44">
+          <div><h2 data-text="online.title"></h2><p class="dim" data-text="online.text"></p></div>
+          <button id="online-start" type="button" class="secondary" data-text="online.start"></button>
+        </div>
         <div class="card">
           <div class="path-row">
             <input dir="ltr" id="models" type="text" spellcheck="false" autocomplete="off">
             <button id="browse" type="button" class="secondary" data-text="browse"></button>
           </div>
+          <fieldset id="components">
+            <legend id="models-label" data-text="step.models"></legend>
+            <div id="panel-music">
+              <div class="source-head">
+                <strong>ACE Music</strong><span data-text="models.native"></span>
+              </div>
+              <div class="model-picker">
+                <label class="model-tile">
+                  <input type="checkbox" id="flash" aria-label="ACE Music V1 Flash" checked aria-controls="flash-options">
+                  <span class="model-face"><img src="logo.jpg" alt=""><bdi>V1 Flash</bdi></span>
+                </label>
+                <label class="model-tile">
+                  <input type="checkbox" id="yue2">
+                  <span class="model-face"><img class="yue-mark" src="yue-mark.svg" alt=""><bdi>YuE2</bdi></span>
+                </label>
+                <label class="model-tile">
+                  <input type="checkbox" id="step15" aria-controls="step-options">
+                  <span class="model-face"><img src="ace-step.png" alt=""><bdi>ACE-Step 1.5</bdi></span>
+                </label>
+                <label class="model-tile">
+                  <input type="checkbox" id="step10">
+                  <span class="model-face"><img class="legacy-mark" src="ace-step.png" alt=""><bdi>ACE-Step 1.0</bdi></span>
+                </label>
+                <label class="model-tile">
+                  <input type="checkbox" id="sheetsage2" aria-describedby="sheet-info">
+                  <span class="model-face"><img src="sheetsage.svg" alt=""><bdi>SheetSage2</bdi></span>
+                </label>
+                <label class="model-tile">
+                  <input type="checkbox" id="audio-encoder" aria-describedby="encoder-info">
+                  <span class="model-face"><img src="encoder.svg" alt=""><bdi data-text="models.encoder"></bdi></span>
+                </label>
+              </div>
+            </div>
+            <div class="weight-licenses" id="weight-licenses" hidden>
+              <span data-text="models.licenses"></span>
+              <a id="flash-license" href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE"
+                title="ACE Music v1 Flash Community License Agreement" target="_blank" rel="noopener noreferrer">Flash</a>
+              <a id="supertonic-license" href="https://huggingface.co/Supertone/supertonic-3"
+                target="_blank" rel="noopener noreferrer" hidden>Supertonic 3</a>
+              <a id="moss-license" href="https://huggingface.co/OpenMOSS-Team/MOSS-SoundEffect-v2.0"
+                target="_blank" rel="noopener noreferrer" hidden>MOSS SoundEffect v2</a>
+              <a id="yue2-license" href="https://huggingface.co/m-a-p/YuE2-3B/blob/main/LICENSE"
+                title="YuE2-3B + YuE2-Vae · CC BY-NC 4.0" target="_blank" rel="noopener noreferrer">YuE2</a>
+              <a id="step15-license" href="https://huggingface.co/ACE-Music/Ace-Step1.5"
+                title="ACE-Step 1.5 · MIT" target="_blank" rel="noopener noreferrer">ACE-Step 1.5</a>
+              <a id="step10-license" href="https://huggingface.co/ACE-Music/ACE-Step-v1-3.5B"
+                title="ACE-Step 1.0 · Apache 2.0" target="_blank" rel="noopener noreferrer">ACE-Step 1.0</a>
+              <a id="sheet-license" href="https://huggingface.co/m-a-p/SheetSage2"
+                title="SheetSage2 + MERT · CC BY-NC 4.0" target="_blank" rel="noopener noreferrer">SheetSage2</a>
+              <a id="mert-license" href="https://huggingface.co/m-a-p/MERT-v2-FullSong"
+                title="MERT · CC BY-NC 4.0" target="_blank" rel="noopener noreferrer">MERT</a>
+              <a id="encoder-license" href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-MS2-Latent-Encoder"
+                title="MS2 Latent Encoder · ACE Music v1 Flash Community License Agreement · Research, learning and personal use only" target="_blank" rel="noopener noreferrer">MS2 Encoder</a>
+              <a id="tokenizer-license" href="https://huggingface.co/HoppouAI/ACE-Music-v1-Flash-LM-Audio-Tokenizer"
+                title="LM Audio Tokenizer · ACE Music v1 Flash Community License Agreement · Research, learning and personal use only" target="_blank" rel="noopener noreferrer">LM Audio Tokenizer</a>
+              <a id="hissyfilter-license" href="https://huggingface.co/mcnameface/ACE-Music-v1-Flash-hissyfilter"
+                title="Hissyfilter · ACE Music v1 Flash Community License Agreement · Research, learning and personal use only" target="_blank" rel="noopener noreferrer">Hissyfilter</a>
+              <a id="vae-license" href="https://huggingface.co/m-a-p/YuE2-Vae"
+                title="YuE2 VAE · CC BY-NC 4.0" target="_blank" rel="noopener noreferrer">YuE2 VAE</a>
+              <a id="scrag-license" href="https://huggingface.co/scragnog/Ace-Step-1.5-ScragVAE"
+                title="ScragVAE · MIT" target="_blank" rel="noopener noreferrer">ScragVAE</a>
+            </div>
+            <div id="music-options">
+              <dl class="model-guide">
+                <dt><bdi>Flash</bdi></dt><dd data-text="models.guide_flash"></dd>
+                <dt><bdi>YuE2</bdi></dt><dd data-text="models.guide_yue2"></dd>
+              </dl>
+              <div id="step-options" hidden>
+                <div class="pills"><span data-text="models.lm"></span>
+                  <label class="pill"><input type="radio" name="step-lm" value="0.6B"><span>0.6B</span></label>
+                  <label class="pill"><input type="radio" name="step-lm" value="4B" checked><span>4B</span></label>
+                </div>
+                <div class="pills"><span data-text="models.step_size"></span>
+                  <label class="pill"><input type="radio" name="step-size" value="2B"><span>2B</span></label>
+                  <label class="pill"><input type="radio" name="step-size" value="4B" checked><span>4B (XL)</span></label>
+                </div>
+                <div class="pills"><span data-text="models.step_variant"></span>
+                  <label class="pill"><input type="radio" name="step-variant" value="turbo"><span>Turbo</span></label>
+                  <label class="pill"><input type="radio" name="step-variant" value="sft" checked><span>SFT</span></label>
+                </div>
+                <div class="pills"><span>VAE</span>
+                  <label class="pill"><input type="radio" name="step-vae" value="official" checked><span data-text="models.official"></span></label>
+                  <label class="pill"><input type="radio" name="step-vae" value="scragvae"><span data-text="models.scragvae"></span></label>
+                </div>
+              </div>
+              <p id="sheet-info" class="hint" data-text="models.sheet" hidden></p>
+              <p id="encoder-info" class="hint" data-text="models.encoder_info" hidden></p>
+            </div>
+            <section id="cpp-library" class="library" hidden>
+              <div class="library-head">
+                <h3 data-text="models.library"></h3>
+                <span id="catalog-count" class="figures" aria-live="polite"></span>
+                <label class="catalog-search">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input id="catalog-search" type="search" autocomplete="off" spellcheck="false">
+                </label>
+                <div id="catalog-sort" class="segmented" role="radiogroup">
+                  <span class="thumb" aria-hidden="true"></span>
+                  <button type="button" role="radio" data-sort="rec" data-text="models.sort.rec"></button>
+                  <button type="button" role="radio" data-sort="hot" data-text="models.sort.hot"></button>
+                  <button type="button" role="radio" data-sort="new" data-text="models.sort.new"></button>
+                  <button type="button" role="radio" data-sort="small" data-text="models.sort.small"></button>
+                </div>
+              </div>
+              <div id="catalog-uses" class="chips"></div>
+              <button type="button" id="catalog-filters" class="link-button" aria-expanded="false" aria-controls="catalog-facets">
+                <span data-text="models.filters"></span><span class="caret" aria-hidden="true"></span>
+              </button>
+              <div id="catalog-facets" class="facets" hidden></div>
+              <div id="catalog-active" class="active-filters"></div>
+              <p id="beside-unsupported" class="hint warning" hidden></p>
+              <div id="cpp-grid" class="package-grid"></div>
+              <p id="catalog-empty" class="hint" data-text="models.empty" hidden></p>
+              <p id="catalog-note" class="hint"></p>
+            </section>
+            <div id="selected-models" hidden></div>
+            <details id="package-licenses" hidden>
+              <summary data-text="models.terms"></summary>
+              <div id="package-links" class="weight-licenses"></div>
+            </details>
+            <label id="startup-row" hidden>
+              <span data-text="models.start"></span>
+              <select id="startup-model"></select>
+            </label>
+            <p id="third-party" class="hint" data-text="models.third" hidden></p>
+          </fieldset>
           <dl id="models-status" class="rows"></dl>
         </div>
         <ul id="models-notes" class="notes"></ul>
         <div class="card" id="download-card" hidden>
           <div class="headline">
-            <h2 data-text="download.title"></h2>
+            <h2 id="download-title" data-text="download.title"></h2>
             <span id="download-size" class="tag"></span>
           </div>
           <p id="download-text" class="dim"></p>
           <div id="download-choices">
-            <div class="pills">
-              <label class="pill"><input type="radio" name="source" value="huggingface"><span>Hugging Face</span></label>
-              <label class="pill"><input type="radio" name="source" value="modelscope"><span data-text="download.modelscope"></span></label>
+            <div class="pills" id="source-choices">
+              <label class="pill"><input type="radio" name="source" value="auto"><span data-text="download.source.auto"></span></label>
+              <label class="pill"><input type="radio" name="source" value="official"><span data-text="download.source.official"></span></label>
+              <label class="pill"><input type="radio" name="source" value="mirror"><span data-text="download.source.mirror"></span></label>
             </div>
             <div class="path-row" id="token-row" hidden>
               <input dir="ltr" id="token" type="password" spellcheck="false" autocomplete="off">
@@ -136,6 +283,7 @@
       <footer class="nav">
         <button type="button" class="secondary" data-go="configuration" data-text="back"></button>
         <p id="begin-hint" class="hint grow"></p>
+        <button id="fetch" type="button" class="primary accent" hidden></button>
         <button id="begin" type="button" class="primary accent" data-text="begin"></button>
       </footer>
     </section>
@@ -150,6 +298,7 @@
             <p id="message" role="status" class="grow"></p>
             <span id="elapsed" class="figures"></span>
           </div>
+          <p id="permission-hint" class="hint warning" role="status" hidden></p>
         </div>
         <div class="card failure" id="error-card" hidden>
           <p id="error-text"></p>
@@ -166,6 +315,7 @@
       </div>
     </section>
   </main>
+  <script src="licenses.js"></script>
   <script src="locale.js"></script>
   <script src="translations.js"></script>
   <script src="strings.js"></script>

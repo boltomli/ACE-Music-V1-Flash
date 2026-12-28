@@ -35,6 +35,14 @@ def draft_length(value):
 
 # Sub-directories of the models directory, by command-line option.
 MODEL_DIRECTORIES = {"target": "lm", "drafter": "drafter", "dit": "dit", "decoder": "decoder"}
+# The optional audio encoder (``acemusic setup --audio-encoder``) and the filter that comes with it.
+AUDIO_ENCODER = "audio-encoder"
+HISSYFILTER = Path(AUDIO_ENCODER, "hissyfilter", "hissyfilter.safetensors")
+ENCODER_FILES = (
+    Path("ms2", "ms2_latent_encoder.safetensors"),
+    Path("tokenizer", "flash-audiotok-lm-lora.safetensors"),
+    Path("tokenizer", "flash-audiotok-lm-projector.safetensors"),
+)
 
 
 def checkpoint_scheme(path):
@@ -234,6 +242,10 @@ TORCH_INSTALLED = {}
 FIND_TORCH = "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('torch') else 1)"
 
 
+MLX_INSTALLED = {}
+FIND_MLX = "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('mlx_lm') else 1)"
+
+
 def _installed(cache, code, python):
     """Whether that interpreter can import what ``code`` looks for, asked once per process."""
     key = str(python)
@@ -261,6 +273,14 @@ def vllm_installed(python):
 def torch_installed(python):
     """Whether that interpreter can import PyTorch."""
     return _installed(TORCH_INSTALLED, FIND_TORCH, python)
+
+
+def encoder_backend(python):
+    """What encodes uploaded songs in that environment: "mlx" on Apple silicon, else "pytorch", or None."""
+    apple = platform.system() == "Darwin" and platform.machine() == "arm64"
+    if apple and _installed(MLX_INSTALLED, FIND_MLX, python):
+        return "mlx"
+    return "pytorch" if torch_installed(python) else None
 
 
 def language_model_default(audio, apple, python):
@@ -469,6 +489,9 @@ def worker_commands(args):
             "--decoder",
             str(args.decoder),
         ]
+    post_filter = args.models / HISSYFILTER
+    if audio != "cpp" and post_filter.is_file():
+        audio_worker.extend(["--hissyfilter", str(post_filter)])
     # Metal has no device choice: the MLX worker takes no --device.
     if args.audio_device and audio != "mlx":
         audio_worker.extend(["--device", args.audio_device])

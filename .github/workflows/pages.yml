@@ -1,36 +1,62 @@
-name: Project page
+name: Documentation site
 
-# Publishes docs/site (the speed and quality comparison page) to GitHub Pages.
-# The page is one static HTML file with its data embedded; nothing is built here.
+# Builds the website from README.md, docs/ and the skill (src/tools/site) and publishes
+# it to GitHub Pages. A pull request only builds it: a dead link or a page without a place in
+# the menu fails there. So does a push to main: the site describes the released version, so it is
+# published by hand (Actions > Documentation site > Run workflow, on main) with each release.
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths: &sources
+      - 'README.md'
+      - 'docs/**'
+      - 'skills/**'
+      - 'acemusic/backend/README.md'
+      - 'src/crates/acemusic/assets/pictures.json'
+      - 'src/tools/site/**'
+      - '.github/workflows/pages.yml'
   push:
     branches: [main]
-    paths:
-      - 'docs/site/**'
-      - '.github/workflows/pages.yml'
+    paths: *sources
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/tools/site/package-lock.json
+      - run: npm ci
+        working-directory: src/tools/site
+      - run: npm run build
+        working-directory: src/tools/site
+        env:
+          ASTRO_TELEMETRY_DISABLED: 1
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: src/tools/site/dist
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: docs/site
       - id: deployment
         uses: actions/deploy-pages@v4

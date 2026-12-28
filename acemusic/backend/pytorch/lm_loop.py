@@ -102,8 +102,10 @@ class AceLoopedQwen35ForConditionalGeneration(Qwen3_5ForConditionalGeneration):
         """Load the physical weights once and remap the coda into logical indices."""
         pattern = re.compile(r"^(model\.language_model\.layers\.)(\d+)(\..+)$")
 
+        from ...lora import flash_weights
+
         def remap():
-            for name, value in weights:
+            for name, value in flash_weights(weights):
                 match = pattern.match(name)
                 if match is not None:
                     head, index, tail = match.groups()

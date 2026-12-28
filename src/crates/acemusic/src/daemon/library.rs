@@ -2,18 +2,131 @@
 //! Images and audio are computed by Python; Rust owns records and collection mutations.
 use super::{
     App, new_id,
-    store::{Job, now},
+    store::{Job, now, write_json},
 };
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::{collections::HashMap, fs};
+use std::{collections::HashMap, fs, path::Path};
 use unicode_casefold::UnicodeCaseFold;
 
-fn short(text: &str, length: usize) -> String {
-    text.chars().take(length).collect()
+fn is_combining_or_format(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{0610}'..='\u{061A}'
+            | '\u{061C}'
+            | '\u{064B}'..='\u{065F}'
+            | '\u{0670}'
+            | '\u{06D6}'..='\u{06ED}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
 }
+
+fn is_trim_mark(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'
+                | '\u{200E}'
+                | '\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
+}
+
+fn short(text: &str, length: usize) -> String {
+    let mut out = String::new();
+    let mut base_count = 0usize;
+    for c in text.chars() {
+        if is_combining_or_format(c) {
+            if base_count > 0 {
+                out.push(c);
+            }
+        } else {
+            if base_count >= length {
+                break;
+            }
+            base_count += 1;
+            out.push(c);
+        }
+    }
+    out
+}
+
+pub(crate) fn search_fold(text: &str) -> String {
+    let mut out = String::new();
+    for c in text.case_fold() {
+        match c {
+            '\u{064B}'..='\u{065F}'
+            | '\u{0670}'
+            | '\u{06D6}'..='\u{06ED}'
+            | '\u{0640}'
+            | '\u{061C}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}' => {}
+            'أ' | 'إ' | 'آ' | 'ٱ' => out.push('ا'),
+            '٠'..='٩' => {
+                out.push(char::from_u32('0' as u32 + (c as u32 - '٠' as u32)).unwrap_or(c))
+            }
+            '۰'..='۹' => {
+                out.push(char::from_u32('0' as u32 + (c as u32 - '۰' as u32)).unwrap_or(c))
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 fn string(value: &Value) -> &str {
     value.as_str().unwrap_or("")
+}
+
+/// Only expose the saved model choices. An upload stores a filename in its
+/// options, but the library needs only the fact that it was uploaded.
+fn song_source(options: &Value) -> Value {
+    if options.get("upload").is_some() {
+        return json!({"upload": true});
+    }
+    let mut source = json!({});
+    for key in [
+        "model",
+        "step_lm",
+        "step_dit",
+        "step_vae",
+        "audiocpp",
+        "api_model",
+        "audio_kind",
+    ] {
+        if let Some(value) = options[key].as_str() {
+            source[key] = json!(value);
+        }
+    }
+    for slot in ["lora", "dit_lora"] {
+        if let Some(name) = options[slot]["name"].as_str() {
+            source[slot] = json!({"name":name,"scale":options[slot]["scale"]});
+        }
+    }
+    if source["model"].is_null() {
+        source["model"] = json!("flash");
+    }
+    source
+}
+
+/// What the library's model filter goes by: the model, or the model of audio.cpp or of the
+/// ACE Music API by its own name.
+/// Uploads have none.
+fn model_key(source: &Value) -> Option<String> {
+    let own = source["audiocpp"].as_str();
+    own.or(source["api_model"].as_str())
+        .or(source["model"].as_str())
+        .map(String::from)
 }
 
 /// Empty values ("", 0, false, null, [], {}) count as absent and fall back to the default.
@@ -120,14 +233,16 @@ pub fn song(options: &Value, input: &Value) -> Value {
             rest = &rest[start + end + 1..];
         }
         clean.push_str(rest);
-        if !clean.trim().is_empty() {
-            title = short(clean.trim(), 40);
+        let trimmed = clean.trim_matches(is_trim_mark);
+        if !trimmed.is_empty() {
+            title = short(trimmed, 40);
             break;
         }
     }
     if title.is_empty() {
         title = short(
             &string(&options["caption"])
+                .trim_matches(is_trim_mark)
                 .split_whitespace()
                 .take(6)
                 .collect::<Vec<_>>()
@@ -158,7 +273,10 @@ impl App {
         } else {
             get("offset").parse()?
         };
-        let needle: String = get("q").trim().case_fold().collect();
+        let needle = search_fold(get("q").trim());
+        // The page also lists drawn pictures and exported films, each by its own time.
+        let (media, kind, model) = (get("media") == "1", get("kind"), get("model"));
+        let mut models: Vec<Value> = vec![];
         let store = self.store.lock().unwrap();
         let library = store.document(
             "library",
@@ -204,17 +322,62 @@ impl App {
                     &job.options["seed"],
                     &json!(job.id),
                 ]
-                .iter()
+                .into_iter()
+                .chain(job.song.get("comment"))
                 .any(|v| {
-                    v.as_str()
+                    let raw = v
+                        .as_str()
                         .map(String::from)
-                        .unwrap_or_else(|| v.to_string())
-                        .case_fold()
-                        .collect::<String>()
-                        .contains(&needle)
+                        .unwrap_or_else(|| v.to_string());
+                    search_fold(&raw).contains(&needle)
                 })
             {
                 continue;
+            }
+            let mut keep = |row: Value, of: &str, key: Option<String>, name: Value| {
+                if !kind.is_empty() && kind != of {
+                    return;
+                }
+                if let Some(key) = &key
+                    && !models.iter().any(|known| known["key"] == json!(key))
+                {
+                    let mut known = if name.is_string() {
+                        json!({"name": name})
+                    } else {
+                        row["source"].clone()
+                    };
+                    known["key"] = json!(key);
+                    models.push(known);
+                }
+                if model.is_empty() || key.as_deref() == Some(model) {
+                    rows.push(row);
+                }
+            };
+            if media {
+                let directory = self.root.join(&job.id);
+                let song = json!({"id": job.id, "title": public_song["title"], "cover": public_song["cover"]});
+                for mut row in super::pictures::drawn(&directory, &job.id) {
+                    row["title"] = song["title"].clone();
+                    row["song"] = song.clone();
+                    let (key, name) = (
+                        row["model"].as_str().map(String::from),
+                        row["model_name"].clone(),
+                    );
+                    let kind = if row["media"] == "video" {
+                        "video"
+                    } else {
+                        "image"
+                    };
+                    keep(row, kind, key, name);
+                }
+                if let Some((bytes, updated)) = super::visuals::made(&directory) {
+                    keep(
+                        json!({"media": "video", "title": song["title"], "song": song, "bytes": bytes, "updated": updated}),
+                        "video",
+                        None,
+                        Value::Null,
+                    );
+                }
             }
             let mut row = public_song;
             row["id"] = json!(job.id);
@@ -232,7 +395,16 @@ impl App {
             row["updated"] = json!(job.updated);
             row["seconds"] = json!(job.saved_samples as f64 / 48000.0);
             row["seed"] = job.options["seed"].clone();
-            rows.push(row);
+            let source = song_source(&job.options);
+            let of = match source["audio_kind"].as_str() {
+                Some(of @ ("tts" | "sfx")) => of.to_owned(),
+                _ => "music".to_owned(),
+            };
+            let key = model_key(&source);
+            if get("source") == "1" {
+                row["source"] = source;
+            }
+            keep(row, &of, key, Value::Null);
         }
         let sort = get("sort");
         if !matches!(sort, "" | "newest" | "oldest" | "liked") {
@@ -262,9 +434,11 @@ impl App {
                 })
         });
         let more = rows.len() > offset.saturating_add(20);
-        Ok(
-            json!({"sessions":rows.into_iter().skip(offset).take(20).collect::<Vec<_>>(),"more":more}),
-        )
+        let mut page = json!({"sessions":rows.into_iter().skip(offset).take(20).collect::<Vec<_>>(),"more":more});
+        if media {
+            page["models"] = json!(models);
+        }
+        Ok(page)
     }
 
     pub(super) fn collections(&self, changes: Option<Value>) -> Result<Value> {
@@ -330,6 +504,7 @@ impl App {
                         .context("Invalid playlist")?
                         .retain(|song| song != id);
                 }
+                self.pictures.forget(id);
                 store.delete_song(&job.id, &value)?;
                 return Ok(value);
             } else if matches!(action, "add_song" | "remove_song") {
@@ -425,6 +600,30 @@ impl App {
         Ok(result)
     }
 
+    /// Give a song a picture of the user's as its cover, or with `None` the drawn one back.
+    /// Give a song its own cover, or its drawn one back. `drawn` names the picture it is.
+    pub(super) fn set_cover(
+        &self,
+        id: &str,
+        picture: Option<(&str, &[u8])>,
+        drawn: Option<&str>,
+    ) -> Result<()> {
+        let _admission = self.admission.lock().unwrap();
+        let mut store = self.store.lock().unwrap();
+        let mut job = store.get(id)?;
+        job.song["cover_upload"] = match picture {
+            Some((extension, bytes)) => {
+                let filename = format!("cover-upload.{extension}");
+                fs::write(self.root.join(id).join(&filename), bytes)?;
+                json!(filename)
+            }
+            None => Value::Null,
+        };
+        job.song["cover_picture"] = json!(drawn);
+        job.song["cover_version"] = json!(job.song["cover_version"].as_u64().unwrap_or(0) + 1);
+        store.save(&job, vec![])
+    }
+
     pub(super) fn update_song(&self, id: &str, data: Value) -> Result<Value> {
         let _admission = self.admission.lock().unwrap();
         let describe = data.get("caption").is_some() || data.get("lyrics").is_some();
@@ -456,9 +655,195 @@ impl App {
                 job.song[key] = data[key].clone();
             }
         }
+        // The listener's own note on a song; an empty one removes it.
+        if let Some(comment) = data.get("comment") {
+            let comment = match comment {
+                Value::Null => String::new(),
+                value => text(value).trim().to_string(),
+            };
+            if comment.chars().count() > 4000 {
+                bail!("A comment must fit 4000 characters");
+            }
+            if let Some(song) = job.song.as_object_mut() {
+                if comment.is_empty() {
+                    song.remove("comment");
+                } else {
+                    song.insert("comment".into(), json!(comment));
+                }
+            }
+        }
         store.save(&job, vec![])?;
         let finished = self.root.join(id).join("cover-3.png").is_file();
         Ok(job.public_with_cover(finished)["song"].clone())
+    }
+
+    /// A new library song from a Studio mix of `source`'s tracks. It keeps the source's
+    /// description and lyrics, and `song.studio.from` names the song it was made from.
+    pub(super) fn save_version(&self, source: &str, title: &str, mix: Value) -> Result<Value> {
+        let original = self.store.lock().unwrap().get(source)?;
+        let id = new_id();
+        let directory = self.root.join(&id);
+        fs::create_dir_all(&directory)?;
+        let names: Vec<Value> = mix["tracks"]
+            .as_array()
+            .map(|tracks| {
+                tracks
+                    .iter()
+                    .map(|t| json!({"name": t["name"], "volume": t["volume"]}))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let made = self.engine().call(
+            "mixdown",
+            json!({"id": source, "target": id, "tracks": mix["tracks"], "samples": mix["samples"]}),
+        );
+        let made = match made {
+            Ok(made) => made,
+            Err(error) => {
+                let _ = fs::remove_dir_all(&directory);
+                return Err(error);
+            }
+        };
+        let samples = made["samples"].as_u64().context("Missing audio length")?;
+        let mut options = original.options.clone();
+        if let Some(map) = options.as_object_mut() {
+            map.remove("upload");
+        }
+        let mut song = original.song.clone();
+        song["title"] = json!(title);
+        song["studio"] = json!({"from": source, "tracks": names});
+        song["rating"] = Value::Null;
+        // The chosen cover comes along as a file of the version's own.
+        song["cover_picture"] = Value::Null;
+        if let Some(cover) = original.song["cover_upload"].as_str()
+            && fs::copy(self.root.join(source).join(cover), directory.join(cover)).is_err()
+        {
+            song["cover_upload"] = Value::Null;
+        }
+        let job = Job {
+            id,
+            status: "complete".into(),
+            saved_status: "complete".into(),
+            enqueued: false,
+            loaded: true,
+            options: options.clone(),
+            input: options,
+            parameter_contract: json!({"schema":"studio"}),
+            song,
+            attempt: String::new(),
+            checkpoint: None,
+            samples,
+            saved_samples: samples,
+            group_key: String::new(),
+            capacity: 1,
+            updated: now(),
+            elapsed: 0.0,
+            intent: None,
+            engine_seq: 0,
+            reserved: false,
+        };
+        self.store.lock().unwrap().save(
+            &job,
+            vec![json!({"event":"audio","start":0,"end":samples,"sample_rate":48000,"retained":true}),
+                 json!({"event":"status","status":"complete","samples":samples})],
+        )?;
+        Ok(job.public())
+    }
+
+    /// Save an uploaded song's latents and music tokens as its checkpoint.
+    pub(super) fn encode(&self, job: &Job) -> Result<Value> {
+        self.require_ready()?;
+        if job.options.get("upload").is_none() {
+            bail!("Only an uploaded song needs to be encoded");
+        }
+        if self.info.lock().unwrap()["model"]
+            .as_str()
+            .is_some_and(|model| model != "flash")
+        {
+            bail!("The audio encoder requires Flash");
+        }
+        self.writer.make_way();
+        let result = self.engine().call(
+            "encode",
+            json!({
+                "id": job.id, "attempt": new_id(), "options": job.options,
+                "samples": job.saved_samples,
+            }),
+        )?;
+        let file = result["checkpoint"]
+            .as_str()
+            .context("Missing encoder checkpoint")?;
+        let mut store = self.store.lock().unwrap();
+        // The song can have been renamed or described while the encoder ran.
+        let mut latest = store.get(&job.id)?;
+        let previous = latest.checkpoint.replace(file.into());
+        store.save(&latest, vec![])?;
+        if let Some(previous) = previous.filter(|name| name != file) {
+            let _ = fs::remove_file(self.root.join(&job.id).join(previous));
+        }
+        Ok(result)
+    }
+
+    /// Encode a clip of a finished song as the voice or the style of new songs.
+    pub(super) fn make_reference(&self, job: &Job, data: &Value) -> Result<Value> {
+        self.require_ready()?;
+        let kind = match data["kind"].as_str() {
+            Some(kind @ ("voice" | "style")) => kind,
+            _ => bail!("Choose a voice or a style reference"),
+        };
+        if job.status != "complete" || job.samples == 0 {
+            bail!("Choose a completed song with audio");
+        }
+        if self.info.lock().unwrap()["model"]
+            .as_str()
+            .is_some_and(|model| model != "flash")
+        {
+            bail!("Voice and style references require Flash");
+        }
+        let directory = self.root.join(&job.id);
+        let mut task = json!({
+            "id": job.id, "kind": kind, "samples": job.samples, "source": {"song": true},
+        });
+        if !data["start"].is_null() {
+            let start = data["start"]
+                .as_f64()
+                .filter(|value| *value >= 0.0)
+                .context("The start must be a time in seconds")?;
+            task["start"] = json!(start);
+        }
+        if kind == "voice" {
+            let (source, heard) = super::stems::voice(&job.id, &directory)?;
+            task["source"] = source;
+            task["heard"] = heard;
+            if let Some(lyrics) = data["lyrics"].as_str() {
+                task["lyrics"] = json!(lyrics);
+            }
+        }
+        self.writer.make_way();
+        let clip = self.engine().call("make_reference", task)?;
+        let _store = self.store.lock().unwrap();
+        let mut references = read_references(&directory);
+        references[kind] = clip;
+        write_json(&directory.join(REFERENCES), &references)?;
+        Ok(references)
+    }
+
+    /// Give a new song its own copy of the clips it asks for.
+    pub(super) fn copy_references(&self, options: &Value, id: &str) -> Result<()> {
+        for kind in ["voice", "style"] {
+            if let Some(source) = options[kind].as_str() {
+                if !super::valid_id(source) {
+                    bail!("Invalid {kind} reference");
+                }
+                let file = format!("reference-{kind}.npz");
+                fs::copy(
+                    self.root.join(source).join(&file),
+                    self.root.join(id).join(&file),
+                )
+                .with_context(|| format!("Prepare this song as a {kind} reference first"))?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn upload(&self, name: &str, workspace: &str, bytes: &[u8]) -> Result<Value> {
@@ -503,5 +888,78 @@ impl App {
                  json!({"event":"status","status":"complete","samples":job.samples})],
         )?;
         Ok(job.public())
+    }
+}
+
+const REFERENCES: &str = "references.json";
+
+/// The clips prepared from a song: `voice` and `style`, each with its times and seconds.
+pub(super) fn read_references(directory: &Path) -> Value {
+    fs::read(directory.join(REFERENCES))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_source_keeps_only_saved_model_choices() {
+        let upload = json!({"upload": "private.wav", "seed": 42, "model": "flash"});
+        assert_eq!(song_source(&upload), json!({"upload": true}));
+        assert_eq!(song_source(&json!({"seed": 42})), json!({"model": "flash"}));
+        for model in ["yue2", "ace-step-1.0"] {
+            assert_eq!(
+                song_source(&json!({"model": model, "lyrics": "private"})),
+                json!({"model": model})
+            );
+        }
+        let recipe = json!({
+            "model": "ace-step-1.5", "step_lm": "4B", "step_dit": "xl-sft", "step_vae": "official"
+        });
+        let mut cover = recipe.clone();
+        cover["reference_id"] = json!("uploaded-song");
+        assert_eq!(song_source(&cover), recipe);
+    }
+}
+
+#[cfg(test)]
+mod unicode_tests {
+    use super::*;
+
+    #[test]
+    fn bom_and_bidi_wrapped_section_tags_do_not_become_invisible_titles() {
+        let s = song(
+            &json!({
+                "caption": "عود عربي وإيقاع شرقي",
+                "lyrics": "\u{feff}[Verse 1]\n\u{200f}[مقطع ١]\u{200f}\nأَشْرَقَ النُّورُ فِي المَدِينَة"
+            }),
+            &json!({}),
+        );
+        assert_eq!(s["title"], "أَشْرَقَ النُّورُ فِي المَدِينَة");
+    }
+
+    #[test]
+    fn arabic_harakat_do_not_reduce_base_letter_title_budget() {
+        let vowelled = "أَشْرَقَ النُّورُ فِي المَدِينَةِ القَدِيمَةِ عِنْدَ الفَجْرِ البَاكِرِ";
+        let truncated = short(vowelled, 15);
+        let base_count = truncated
+            .chars()
+            .filter(|c| !is_combining_or_format(*c))
+            .count();
+        assert_eq!(base_count, 15);
+        assert!(truncated.starts_with("أَشْرَقَ النُّورُ"));
+    }
+
+    #[test]
+    fn search_fold_matches_unvowelled_arabic_and_eastern_numerals() {
+        assert_eq!(
+            search_fold("أَشْرَقَ النُّورُ — مَقْطَع ١٢"),
+            search_fold("اشرق النور — مقطع 12")
+        );
+        assert_eq!(search_fold("Straße"), search_fold("STRASSE"));
     }
 }

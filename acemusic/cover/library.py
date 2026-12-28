@@ -22,6 +22,7 @@ import soundfile
 
 from .. import settings
 from ..host.encoding import child_environment
+from ..host.tools import tool_path
 from ..timeline import SAMPLE_RATE
 
 RUNNER = Path(__file__).with_name("sheetsage2_runner.py")
@@ -33,8 +34,15 @@ def read_tags(data: bytes) -> dict:
     tinytag reads ID3, MP4, Vorbis/FLAC, Opus, WAV and AIFF tags from the bytes themselves, so a
     file whose extension does not match its container still works. Lyrics are the "lyrics" tag
     (MP4, Vorbis) or ID3's unsynchronised lyrics frame ("uslt"); the description is the comment.
+    An environment without tinytag gets an error naming it and how to repair, not a bare import failure.
     """
-    from tinytag import TinyTag
+    try:
+        from tinytag import TinyTag
+    except ImportError:
+        raise ValueError(
+            "Reading uploaded songs' titles and lyrics needs tinytag; this Python environment lacks it. "
+            "Reinstall ACE Music, or install tinytag into its environment (pip install tinytag)"
+        ) from None
 
     try:
         tag = TinyTag.get(file_obj=io.BytesIO(data))
@@ -64,14 +72,15 @@ def decode_audio(data: bytes) -> np.ndarray:
     try:
         audio, rate = soundfile.read(io.BytesIO(data), dtype="float32", always_2d=True)
     except soundfile.LibsndfileError:
-        if not shutil.which("ffmpeg"):
+        ffmpeg = shutil.which("ffmpeg", path=tool_path())
+        if not ffmpeg:
             raise ValueError("This audio format needs FFmpeg; install it, or upload WAV, FLAC or MP3")
         # Files, not pipes: an M4A keeps its index at the end, which FFmpeg cannot seek to in a pipe.
         with TemporaryDirectory() as temp:
             source, decoded = Path(temp) / "upload", Path(temp) / "upload.wav"
             source.write_bytes(data)
             done = subprocess.run(
-                ["ffmpeg", "-v", "error", "-nostdin", "-i", str(source), "-vn", str(decoded)], capture_output=True
+                [ffmpeg, "-v", "error", "-nostdin", "-i", str(source), "-vn", str(decoded)], capture_output=True
             )
             if done.returncode != 0:
                 raise ValueError("The file could not be read as audio")
@@ -145,7 +154,7 @@ class SheetSage2:
             report = self.run(folder, "--check")
             state.update(report, ready=bool(report.get("ok")))
             if not state["ready"]:
-                state["error"] = "Missing " + ", ".join(report.get("missing", []))
+                state["error"] = report.get("error") or "Missing " + ", ".join(report.get("missing", []))
         except (ValueError, RuntimeError, OSError) as error:
             state.update(ready=False, error=str(error))
         if state["ready"]:

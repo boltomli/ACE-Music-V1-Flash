@@ -23,6 +23,21 @@ info = dict(
     sampling_defaults={},
     warmup_seconds=0,
 )
+if os.environ.get("FAKE_MODEL"):
+    info["model"] = os.environ["FAKE_MODEL"]
+# Model-switch tests opt in by preparing a fake YuE2 checkpoint.
+if "--yue2" in sys.argv and (out.parent / "fail-yue2").exists():
+    info["readiness"] = "failed"
+if "--lora" in sys.argv:
+    path = Path(sys.argv[sys.argv.index("--lora") + 1])
+    if path.stem == "broken":
+        info.update(readiness="failed", lora_error="Incompatible test adapter")
+    else:
+        info["lora"] = dict(name=path.stem, scale=float(sys.argv[sys.argv.index("--lora-scale") + 1]), sha256="abc")
+if "--dit-lora" in sys.argv:
+    path = Path(sys.argv[sys.argv.index("--dit-lora") + 1])
+    scale = float(sys.argv[sys.argv.index("--dit-lora-scale") + 1])
+    info["dit_lora"] = dict(name=path.stem, scale=scale, sha256="def")
 lock = threading.Lock()
 active = {}
 threads = []
@@ -52,11 +67,16 @@ def run(spec):
     fact("started")
     if spec["options"]["caption"] == "crash":
         os._exit(9)
+    if spec["options"]["caption"] == "progress":
+        fact("progress", data=dict(event="generation_progress", stage="first_window", current=128, total=384))
     event = active[spec["id"]]
     event.wait(spec["options"].get("duration", 0.3))
     checkpoint = f"compute-{spec['attempt']}.npz"
     (root / spec["id"] / checkpoint).write_text("fake checkpoint")
-    fact("checkpoint", file=checkpoint, samples=0)
+    samples = 4800 if spec["options"]["caption"] == "audible" else 0
+    if samples:
+        fact("progress", data=dict(event="audio", start=0, end=samples))
+    fact("checkpoint", file=checkpoint, samples=samples)
     fact("finished", outcome="paused" if event.is_set() else "complete")
 
 
@@ -123,7 +143,8 @@ for line in sys.stdin:
             result = dict(protocol=1, info=info)
         elif op == "cover_check":
             # Status queries inspect this optional dependency without loading it.
-            result = {"ready": False, "folder": None, "python": None}
+            ready = (out / "sheetsage2").exists()
+            result = {"ready": ready, "folder": data["folder"] if ready else None, "python": None}
         elif op == "import":
             result = {"records": [], "next": None}
         elif op == "validate":
@@ -142,8 +163,28 @@ for line in sys.stdin:
                 group_key=str(data.get("concurrency", 1)),
                 capacity=min(data.get("concurrency", 1), 2),
             )
+            for slot in ("lora", "dit_lora"):
+                if slot in info:
+                    result["options"][slot] = info[slot]
             if op == "normalize_next" and result["options"]["seed"] == seed_context["first_seed"]:
                 result["options"]["seed"] += seed_context["index"]
+        elif op == "upload":
+            result = {
+                "options": {"caption": "", "lyrics": "", "upload": data["name"]},
+                "samples": 96000,
+                "title": "Song",
+            }
+        elif op == "encode":
+            result = {"checkpoint": f"compute-{data['attempt']}.npz", "frames": 50, "seconds": 1.0}
+            (root / data["id"] / result["checkpoint"]).write_text("fake checkpoint")
+        elif op == "retake":
+            # An encoded upload arrives with its checkpoint, whatever depth it was made at.
+            assert data["source"]["checkpoint"]
+            result = {
+                "options": {"caption": "Described", "seed": data["seed"], "duration": 0.1},
+                "checkpoint": f"compute-{data['attempt']}.npz",
+                "samples": 0,
+            }
         elif op == "start":
             assert not active
             for spec in data["jobs"]:
@@ -152,10 +193,28 @@ for line in sys.stdin:
             threads.append(thread)
             thread.start()
             result = {"accepted": True}
+        elif op == "export":
+            (root / data["id"] / data["file"]).write_bytes(f"{data['format']} of {data['samples']}".encode())
+            result = {}
+        elif op == "initialize":
+            bits = data["weight_bits"]
+            info["flash_precision"] = "BF16" if bits == 16 else f"{bits}-bit"
+            result = info
         elif op == "cancel":
             if data["id"] in active:
                 active[data["id"]].set()
             result = {"accepted": True}
+        elif op == "mixdown":
+            (root / data["target"] / "audio.f32").write_bytes(bytes(80))
+            result = {"samples": 10, "peak": 0}
+        elif op == "write_words":
+            assert info["model"] == "ace-step-1.5"
+            result = {"caption": f"About {data['idea']}, {data['language']}.", "lyrics": "[Verse]\nWritten"}
+        elif op == "write_words_cancel":
+            result = {}
+        elif op == "score":
+            time.sleep(1)
+            result = {"abc": "X:1", "notes": [], "transcribe_seconds": 1}
         else:
             raise ValueError(f"Unsupported fake operation {op}")
         send(dict(request=message["request"], result=result))

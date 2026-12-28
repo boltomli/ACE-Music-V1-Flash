@@ -34,7 +34,7 @@ flowchart LR
 | `import` | 读取旧版 `state.npz` 歌曲的元数据，每页最多 32 首 |
 | `validate` | 首次访问恢复的歌曲时，检查其计算文件和 PCM 长度 |
 | `initialize` | 切换语言模型精度，失败时回退到之前的精度 |
-| `upload` / `export` / `pcm` / `cover` / `score` / `cover_check` | 处理音频、图像和转谱；曲库记录由服务负责 |
+| `upload` / `export` / `pcm` / `cover` / `visuals` / `score` / `cover_check` | 处理音频、图像和转谱；曲库记录由服务负责 |
 | `shutdown` | 保存并停止模型工作进程 |
 
 选项默认值、限制、容量，以及用于判断歌曲能否一起解码的兼容性键，均由 Python 提供。服务根据这些结果选择要运行的歌曲，不重复定义模型规则。

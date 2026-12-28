@@ -9,6 +9,7 @@ checkpoints/
 models/
 weights/
 outputs/
+src/web/wsb.local.json
 *.safetensors
 *.ckpt
 *.pt

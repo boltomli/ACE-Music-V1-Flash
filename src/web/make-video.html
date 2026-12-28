@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ACE Music</title>
+<style>
+body { margin:0; min-height:100vh; display:grid; place-content:center; justify-items:center; gap:18px; background:#08070b; color:#f4f1ea; font:16px/1.5 system-ui,sans-serif }
+canvas { max-width:80vw; max-height:70vh; border-radius:12px }
+p { margin:0 }
+</style>
+</head>
+<body><canvas></canvas><p role="status"></p>
+<script>
+// Also when a part of the page cannot be loaded, whoever waits for the video hears of it.
+addEventListener("error", (event) => {
+  const asked = new URLSearchParams(location.search);
+  fetch(`/api/sessions/${asked.get("song")}/video?${new URLSearchParams({run: asked.get("run"), error: event.message || "A part of the page could not be loaded"})}`, {method: "POST"});
+}, true);
+</script>
+<script src="/locale.js"></script>
+<script type="module" src="/visuals-make.js"></script></body>
+</html>

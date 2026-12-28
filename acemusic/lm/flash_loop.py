@@ -189,6 +189,9 @@ class Head(nn.Module):
 class Model(_Qwen35):
     def load_weights(self, *args, **kwargs):
         result = super().load_weights(*args, **kwargs)
+        from acemusic.backend.mlx.lora import flash
+
+        flash(self.language_model.model)
         self._expand()
         return result
 

@@ -1,0 +1,2493 @@
+{
+ "pin": "master-1282-96eeca1",
+ "license": "MIT",
+ "fetched": "2026-12-26",
+ "engine": {
+  "macos-aarch64": {
+   "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1282-96eeca1/sd-master-96eeca1-bin-Darwin-macOS-26.7.3-arm64.zip",
+   "size": 48797770,
+   "sha256": "d247ca790ed680ae6c802e9b7817fcbc4d6c681647337ebcfc96b2fa86248923",
+   "macos": 26
+  },
+  "linux-x86_64": {
+   "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1282-96eeca1/sd-master-96eeca1-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip",
+   "size": 48714199,
+   "sha256": "41b110fb4f4f5c5fbea606f2fdebca290f786f496052ac6f8776733da2a8e188",
+   "glibc": 38
+  },
+  "windows-x86_64": {
+   "url": "https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1282-96eeca1/sd-master-96eeca1-bin-win-vulkan-x64.zip",
+   "size": 32809092,
+   "sha256": "d485f1439d70c6f2d7a768e2e69206281e591fc448da7da2cca22a8b23ac1550"
+  }
+ },
+ "families": {
+  "flux2-klein": {
+   "title": "FLUX.2 klein 4B",
+   "about": "Four steps to a finished picture; the smallest download of the fast models.",
+   "recommended": true,
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 4,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
+   "ranking": {
+    "likes": 1217,
+    "released": "2026-01-14",
+    "source": "huggingface"
+   }
+  },
+  "flux2-klein-base": {
+   "title": "FLUX.2 klein Base 4B",
+   "about": "The undistilled klein: slower, with more variety between seeds.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 4,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/FLUX.2-klein-base-4B",
+   "ranking": {
+    "likes": 218,
+    "released": "2026-01-14",
+    "source": "huggingface"
+   }
+  },
+  "flux2-klein-9b": {
+   "title": "FLUX.2 klein 9B",
+   "about": "The larger klein, still in four steps, with finer detail.",
+   "license": "FLUX Non-Commercial License",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 4,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/FLUX.2-klein-9B",
+   "ranking": {
+    "likes": 2038,
+    "released": "2026-01-14",
+    "source": "huggingface"
+   }
+  },
+  "flux2-dev": {
+   "title": "FLUX.2 dev",
+   "about": "The full 32B FLUX.2, for computers with a great deal of memory.",
+   "license": "FLUX Non-Commercial License",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/FLUX.2-dev",
+   "ranking": {
+    "likes": 2715,
+    "released": "2025-11-22",
+    "source": "huggingface"
+   }
+  },
+  "flux3-klein": {
+   "title": "FLUX.3 Image Klein",
+   "about": "Black Forest Labs' newest small model, with clean detail.",
+   "license": "FLUX Kommunity License",
+   "commercial": "conditional",
+   "terms": "revenue-5m",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 16,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/flux-3-image-klein",
+   "ranking": {
+    "likes": 1420,
+    "released": "2026-10-13",
+    "source": "huggingface"
+   }
+  },
+  "flux3-klein-base": {
+   "title": "FLUX.3 Image Klein Base",
+   "about": "The undistilled FLUX.3 Klein: slower, with more variety between seeds.",
+   "license": "FLUX Kommunity License",
+   "commercial": "conditional",
+   "terms": "revenue-5m",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 3.5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/flux-3-image-klein-base",
+   "ranking": {
+    "likes": 335,
+    "released": "2026-10-13",
+    "source": "huggingface"
+   }
+  },
+  "flux1-schnell": {
+   "title": "FLUX.1 schnell",
+   "about": "The first fast FLUX, in four steps.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 4,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/FLUX.1-schnell",
+   "ranking": {
+    "likes": 7225,
+    "released": "2024-07-31",
+    "source": "huggingface"
+   }
+  },
+  "flux1-dev": {
+   "title": "FLUX.1 dev",
+   "about": "The model most FLUX styles were made for.",
+   "license": "FLUX.1 dev Non-Commercial License",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/black-forest-labs/FLUX.1-dev",
+   "ranking": {
+    "likes": 16384,
+    "released": "2024-07-31",
+    "source": "huggingface"
+   }
+  },
+  "z-image-turbo": {
+   "title": "Z-Image-Turbo",
+   "about": "Realistic pictures with natural light, in eight steps.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "text"
+   ],
+   "settings": {
+    "steps": 8,
+    "cfg": 1,
+    "metal_tensor": false,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+   "ranking": {
+    "likes": 5448,
+    "released": "2025-11-25",
+    "source": "huggingface"
+   }
+  },
+  "z-image": {
+   "title": "Z-Image",
+   "about": "The undistilled Z-Image: slower, with a wider range of styles.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 28,
+    "cfg": 5,
+    "metal_tensor": false,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Tongyi-MAI/Z-Image",
+   "ranking": {
+    "likes": 1296,
+    "released": "2026-01-23",
+    "source": "huggingface"
+   }
+  },
+  "qwen-image": {
+   "title": "Qwen-Image",
+   "about": "A 20B model that follows long descriptions closely.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 2.5,
+    "options": {
+     "sampling-method": "euler",
+     "flow-shift": "3"
+    }
+   },
+   "page": "https://huggingface.co/Qwen/Qwen-Image",
+   "ranking": {
+    "likes": 2708,
+    "released": "2025-08-02",
+    "source": "huggingface"
+   }
+  },
+  "qwen-image-2-1": {
+   "title": "Qwen-Image 2.1",
+   "about": "A third of the size of Qwen-Image, and newer.",
+   "license": "Qwen Research License",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 40,
+    "cfg": 6,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Qwen/Qwen-Image-2.1",
+   "ranking": {
+    "likes": 3903,
+    "released": "2026-09-14",
+    "source": "huggingface"
+   }
+  },
+  "qwen-image-2-1-turbo": {
+   "title": "Qwen-Image 2.1 Turbo",
+   "about": "Qwen-Image 2.1 in eight steps.",
+   "license": "Qwen Research License",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 8,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler",
+     "sigmas": "qwen-image-2.1-turbo"
+    }
+   },
+   "page": "https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo",
+   "ranking": {
+    "likes": 1132,
+    "released": "2026-10-09",
+    "source": "huggingface"
+   }
+  },
+  "moss-image": {
+   "title": "MOSS-Image",
+   "about": "A 5B model with a 9B reader for detailed descriptions.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 3,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/OpenMOSS-Team/MOSS-Image-SFT",
+   "ranking": {
+    "likes": 1037,
+    "released": "2026-10-11",
+    "source": "huggingface"
+   }
+  },
+  "ernie-image-turbo": {
+   "title": "ERNIE-Image-Turbo",
+   "about": "Baidu's 8B model in eight steps, good with posters.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 8,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/baidu/ERNIE-Image-Turbo",
+   "ranking": {
+    "likes": 339,
+    "released": "2026-04-02",
+    "source": "huggingface"
+   }
+  },
+  "ernie-image": {
+   "title": "ERNIE-Image",
+   "about": "The undistilled ERNIE-Image.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art",
+    "text"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/baidu/ERNIE-Image",
+   "ranking": {
+    "likes": 612,
+    "released": "2026-04-07",
+    "source": "huggingface"
+   }
+  },
+  "krea2-turbo": {
+   "title": "Krea 2 Turbo",
+   "about": "Strong taste in color and composition, in eight steps.",
+   "license": "Krea 2 Community License",
+   "commercial": "conditional",
+   "terms": "license",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 8,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/krea/Krea-2-Turbo",
+   "ranking": {
+    "likes": 2390,
+    "released": "2026-06-18",
+    "source": "huggingface"
+   }
+  },
+  "chroma": {
+   "title": "Chroma1-HD",
+   "about": "An open community model grown out of FLUX.1 schnell.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art",
+    "anime"
+   ],
+   "settings": {
+    "steps": 40,
+    "cfg": 4,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/lodestones/Chroma1-HD",
+   "ranking": {
+    "likes": 494,
+    "released": "2025-08-08",
+    "source": "huggingface"
+   }
+  },
+  "anima": {
+   "title": "Anima",
+   "about": "A small model for anime and illustration.",
+   "license": "CircleStone Labs Non-Commercial License",
+   "commercial": "no",
+   "tags": [
+    "anime"
+   ],
+   "settings": {
+    "steps": 40,
+    "cfg": 6,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/circlestone-labs/Anima",
+   "ranking": {
+    "likes": 2811,
+    "released": "2026-01-29",
+    "source": "huggingface"
+   }
+  },
+  "anima-turbo": {
+   "title": "Anima Turbo",
+   "about": "Anime and illustration in ten steps.",
+   "license": "CircleStone Labs Non-Commercial License",
+   "commercial": "no",
+   "tags": [
+    "anime"
+   ],
+   "settings": {
+    "steps": 10,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/circlestone-labs/Anima",
+   "ranking": {
+    "likes": 2811,
+    "released": "2026-01-29",
+    "source": "huggingface"
+   }
+  },
+  "longcat-image": {
+   "title": "LongCat-Image",
+   "about": "Meituan's 6B model, strong in Chinese and English descriptions.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "text"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 5,
+    "options": {
+     "sampling-method": "euler",
+     "flow-shift": "3"
+    }
+   },
+   "page": "https://huggingface.co/meituan-longcat/LongCat-Image",
+   "ranking": {
+    "likes": 254,
+    "released": "2025-12-04",
+    "source": "huggingface"
+   }
+  },
+  "ovis-image": {
+   "title": "Ovis-Image 7B",
+   "about": "Made for lettering and layout.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "text",
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/AIDC-AI/Ovis-Image-7B",
+   "ranking": {
+    "likes": 209,
+    "released": "2025-11-28",
+    "source": "huggingface"
+   }
+  },
+  "mage-flow-turbo": {
+   "title": "Mage-Flow Turbo",
+   "about": "A light 4B model in four steps.",
+   "license": "MIT",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 4,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Comfy-Org/Mage-Flow",
+   "ranking": {
+    "likes": 131,
+    "released": "2026-07-24",
+    "source": "huggingface"
+   }
+  },
+  "boogu-image-turbo": {
+   "title": "Boogu Image Turbo",
+   "about": "A 10B model distilled to a few steps.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 8,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Comfy-Org/Boogu-Image",
+   "ranking": {
+    "likes": 143,
+    "released": "2026-06-17",
+    "source": "huggingface"
+   }
+  },
+  "hidream-o1-dev": {
+   "title": "HiDream-O1-Image Dev",
+   "about": "One file does everything: no separate text model or decoder.",
+   "license": "MIT",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 28,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "lcm",
+     "extra-sample-args": "noise_scale_start=7.5,noise_scale_end=7.5,noise_clip_std=2.5",
+     "linear-scale": "0.0078125",
+     "attn-scale": "0.0078125"
+    }
+   },
+   "page": "https://huggingface.co/HiDream-ai/HiDream-O1-Image",
+   "ranking": {
+    "likes": 558,
+    "released": "2026-05-08",
+    "source": "huggingface"
+   }
+  },
+  "ideogram-4-6": {
+   "title": "Ideogram 4.6 dev",
+   "about": "Known for design, posters and lettering.",
+   "license": "Ideogram 4.6 Non-Commercial License",
+   "commercial": "no",
+   "tags": [
+    "text",
+    "art"
+   ],
+   "settings": {
+    "steps": 12,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/ideogram-ai/Ideogram-4.6-dev",
+   "ranking": {
+    "likes": 1532,
+    "released": "2026-12-01",
+    "source": "huggingface"
+   }
+  },
+  "fibo2": {
+   "title": "Fibo 2.0 Dev",
+   "about": "Bria's 8B model.",
+   "license": "CC-BY-NC-4.0",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Comfy-Org/Fibo-2.0",
+   "ranking": {
+    "likes": 223,
+    "released": "2026-10-20",
+    "source": "huggingface"
+   }
+  },
+  "lens-turbo": {
+   "title": "Lens Turbo",
+   "about": "Four steps, with a 20B reader for the description.",
+   "license": "See the model page",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 4,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/Comfy-Org/Lens",
+   "ranking": {
+    "likes": 61,
+    "released": "2026-05-23",
+    "source": "huggingface"
+   }
+  },
+  "ming-image": {
+   "title": "Ming-Image Design",
+   "about": "Made for posters and graphic design; needs a lot of memory.",
+   "license": "MIT",
+   "commercial": "yes",
+   "tags": [
+    "text",
+    "art"
+   ],
+   "settings": {
+    "steps": 12,
+    "cfg": 1,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/inclusionAI/Ming-Image-0.1-Design",
+   "ranking": {
+    "likes": 434,
+    "released": "2026-09-17",
+    "source": "huggingface"
+   }
+  },
+  "nucleus-image": {
+   "title": "Nucleus-Image",
+   "about": "A mixture of experts: 17B parameters, about 2B at work in each step.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 24,
+    "cfg": 4.5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/NucleusAI/Nucleus-Image",
+   "ranking": {
+    "likes": 263,
+    "released": "2026-03-17",
+    "source": "huggingface"
+   }
+  },
+  "iris-3b": {
+   "title": "Iris-3B",
+   "about": "Draws pixels directly, without a decoder.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 3,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/speridlabs/iris-3b",
+   "ranking": {
+    "likes": 322,
+    "released": "2026-10-05",
+    "source": "huggingface"
+   }
+  },
+  "pixart-sigma": {
+   "title": "PixArt-Σ",
+   "about": "A very small model with a painterly look.",
+   "license": "OpenRAIL++",
+   "commercial": "conditional",
+   "terms": "license",
+   "tags": [
+    "art"
+   ],
+   "settings": {
+    "steps": 20,
+    "cfg": 4.5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/PixArt-alpha/PixArt-Sigma-XL-2-1024-MS",
+   "ranking": {
+    "likes": 112,
+    "released": "2024-04-11",
+    "source": "huggingface"
+   }
+  },
+  "minit2i": {
+   "title": "MiniT2I B/16",
+   "about": "A small research model that draws at 512 pixels.",
+   "license": "MIT",
+   "commercial": "yes",
+   "tags": [
+    "art"
+   ],
+   "settings": {
+    "steps": 100,
+    "cfg": 6,
+    "side": 512,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/MiniT2I/MiniT2I",
+   "ranking": {
+    "likes": 39,
+    "released": "2026-06-14",
+    "source": "huggingface"
+   }
+  },
+  "sd35-medium": {
+   "title": "Stable Diffusion 3.5 Medium",
+   "about": "Stability AI's 2.5B model, all in one file.",
+   "license": "Stability AI Community License",
+   "commercial": "conditional",
+   "terms": "revenue-1m",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 28,
+    "cfg": 4.5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/stabilityai/stable-diffusion-3.5-medium",
+   "ranking": {
+    "likes": 1410,
+    "released": "2024-10-29",
+    "source": "huggingface"
+   }
+  },
+  "sd35-large": {
+   "title": "Stable Diffusion 3.5 Large",
+   "about": "Stability AI's 8B model.",
+   "license": "Stability AI Community License",
+   "commercial": "conditional",
+   "terms": "revenue-1m",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 28,
+    "cfg": 4.5,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/stabilityai/stable-diffusion-3.5-large",
+   "ranking": {
+    "likes": 3972,
+    "released": "2024-10-22",
+    "source": "huggingface"
+   }
+  },
+  "sdxl": {
+   "title": "Stable Diffusion XL",
+   "about": "The base of thousands of community styles.",
+   "license": "OpenRAIL++",
+   "commercial": "conditional",
+   "terms": "license",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 25,
+    "cfg": 7,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0",
+   "ranking": {
+    "likes": 8499,
+    "released": "2023-07-25",
+    "source": "huggingface"
+   }
+  },
+  "sdxl-turbo": {
+   "title": "SDXL Turbo",
+   "about": "SDXL in four steps, at 512 pixels.",
+   "license": "Stability AI Non-Commercial Community License",
+   "commercial": "no",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 4,
+    "cfg": 1,
+    "side": 512,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/stabilityai/sdxl-turbo",
+   "ranking": {
+    "likes": 2663,
+    "released": "2023-11-27",
+    "source": "huggingface"
+   }
+  },
+  "ssd-1b": {
+   "title": "SSD-1B",
+   "about": "SDXL at half the size.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 25,
+    "cfg": 7,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/segmind/SSD-1B",
+   "ranking": {
+    "likes": 843,
+    "released": "2023-10-19",
+    "source": "huggingface"
+   }
+  },
+  "sd15": {
+   "title": "Stable Diffusion 1.5",
+   "about": "The classic, at 512 pixels, for computers with little memory.",
+   "license": "CreativeML OpenRAIL-M",
+   "commercial": "conditional",
+   "terms": "license",
+   "tags": [
+    "photo",
+    "art"
+   ],
+   "settings": {
+    "steps": 25,
+    "cfg": 7,
+    "side": 512,
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/stable-diffusion-v1-5/stable-diffusion-v1-5",
+   "ranking": {
+    "likes": 1407,
+    "released": "2024-08-30",
+    "source": "huggingface"
+   }
+  },
+  "fastwan-5b": {
+   "title": "FastWan 2.2 5B",
+   "about": "Five seconds of video in three steps, from words or from a picture.",
+   "recommended": true,
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [],
+   "settings": {
+    "steps": 3,
+    "cfg": 1,
+    "clip": {
+     "frames": 81,
+     "fps": 16,
+     "width": 832,
+     "height": 480
+    },
+    "options": {
+     "sampling-method": "lcm",
+     "sigmas": "1,0.757,0.522,0",
+     "vae-tile-overlap": "0.25"
+    }
+   },
+   "page": "https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers",
+   "ranking": {
+    "likes": 76,
+    "released": "2025-08-02",
+    "source": "huggingface"
+   }
+  },
+  "fastwan-5b-720p": {
+   "title": "FastWan 2.2 5B 720p",
+   "about": "The same model with more than twice the detail and smoother motion, at four times the wait.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "tags": [],
+   "settings": {
+    "steps": 3,
+    "cfg": 1,
+    "clip": {
+     "frames": 121,
+     "fps": 24,
+     "width": 1280,
+     "height": 704
+    },
+    "options": {
+     "sampling-method": "lcm",
+     "sigmas": "1,0.757,0.522,0",
+     "vae-tile-overlap": "0.25"
+    }
+   },
+   "page": "https://huggingface.co/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers",
+   "ranking": {
+    "likes": 76,
+    "released": "2025-08-02",
+    "source": "huggingface"
+   }
+  },
+  "ltx-23": {
+   "title": "LTX-2.3 distilled",
+   "about": "The most detailed of these, at 720p, and closest to a picture it begins with; it moves less. For 16 GB of graphics memory or more.",
+   "license": "LTX-2 Community License",
+   "commercial": "conditional",
+   "terms": "revenue-10m",
+   "tags": [],
+   "settings": {
+    "steps": 8,
+    "cfg": 1,
+    "clip": {
+     "frames": 121,
+     "fps": 24,
+     "width": 1280,
+     "height": 704
+    },
+    "options": {
+     "sampling-method": "euler",
+     "sigmas": "1.0,0.99375,0.9875,0.98125,0.975,0.909375,0.725,0.421875,0.0"
+    }
+   },
+   "page": "https://huggingface.co/Lightricks/LTX-2.3",
+   "ranking": {
+    "likes": 2068,
+    "released": "2026-03-04",
+    "source": "huggingface"
+   }
+  },
+  "h3-flash": {
+   "title": "MiniMax H3 Flash",
+   "about": "MiniMax H3 made smaller and quicker by Video Rebirth: video with its own sound in six steps, from words or from a picture.",
+   "license": "MiniMax H3 Community License",
+   "commercial": "conditional",
+   "terms": "minimax-h3",
+   "tags": [],
+   "settings": {
+    "steps": 6,
+    "cfg": 1,
+    "clip": {
+     "frames": 124,
+     "fps": 24,
+     "width": 864,
+     "height": 480
+    },
+    "options": {
+     "sampling-method": "euler",
+     "sigmas": "hyperflow-h3-flash-6"
+    }
+   },
+   "page": "https://huggingface.co/VideoRebirthAI/hyperflow-h3-flash",
+   "ranking": {
+    "likes": 357,
+    "released": "2026-11-04",
+    "source": "huggingface"
+   }
+  },
+  "h3-flash-768p": {
+   "title": "MiniMax H3 Flash 768p",
+   "about": "The same model with more than twice the detail, at four times the wait. For 24 GB of graphics memory.",
+   "license": "MiniMax H3 Community License",
+   "commercial": "conditional",
+   "terms": "minimax-h3",
+   "tags": [],
+   "settings": {
+    "steps": 6,
+    "cfg": 1,
+    "clip": {
+     "frames": 124,
+     "fps": 24,
+     "width": 1344,
+     "height": 768
+    },
+    "options": {
+     "sampling-method": "euler",
+     "sigmas": "hyperflow-h3-flash-6"
+    }
+   },
+   "page": "https://huggingface.co/VideoRebirthAI/hyperflow-h3-flash",
+   "ranking": {
+    "likes": 357,
+    "released": "2026-11-04",
+    "source": "huggingface"
+   }
+  },
+  "h3": {
+   "title": "MiniMax H3",
+   "about": "The full model: video with its own sound, from words or from a picture. Slow without a large graphics card.",
+   "license": "MiniMax H3 Community License",
+   "commercial": "conditional",
+   "terms": "minimax-h3",
+   "tags": [],
+   "settings": {
+    "steps": 20,
+    "cfg": 1,
+    "clip": {
+     "frames": 124,
+     "fps": 24,
+     "width": 864,
+     "height": 480
+    },
+    "options": {
+     "sampling-method": "euler"
+    }
+   },
+   "page": "https://huggingface.co/MiniMaxAI/MiniMax-H3",
+   "ranking": {
+    "likes": 7708,
+    "released": "2026-07-28",
+    "source": "huggingface"
+   }
+  }
+ },
+ "models": {
+  "flux2-klein": {
+   "family": "flux2-klein",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux-2-klein-4b-Q4_0.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-klein-q8": {
+   "family": "flux2-klein",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux-2-klein-4b-Q8_0.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-klein-base": {
+   "family": "flux2-klein-base",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux-2-klein-base-4b-Q4_0.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-klein-base-q8": {
+   "family": "flux2-klein-base",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux-2-klein-base-4b-Q8_0.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-klein-9b": {
+   "family": "flux2-klein-9b",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux-2-klein-9b-Q4_0.gguf",
+    "llm": "Qwen3-8B-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-klein-9b-q8": {
+   "family": "flux2-klein-9b",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux-2-klein-9b-Q8_0.gguf",
+    "llm": "Qwen3-8B-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-dev": {
+   "family": "flux2-dev",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux2-dev-Q4_K_S.gguf",
+    "llm": "Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux2-dev-q2": {
+   "family": "flux2-dev",
+   "variant": "Q2",
+   "files": {
+    "diffusion-model": "flux2-dev-Q2_K.gguf",
+    "llm": "Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux3-klein": {
+   "family": "flux3-klein",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux3-image-klein-Q4_K.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux3-klein-q6": {
+   "family": "flux3-klein",
+   "variant": "Q6",
+   "files": {
+    "diffusion-model": "flux3-image-klein-Q6_K.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux3-klein-q8": {
+   "family": "flux3-klein",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux3-image-klein-Q8_0.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux3-klein-base": {
+   "family": "flux3-klein-base",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux3-image-klein-base-Q4_K.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux3-klein-base-q8": {
+   "family": "flux3-klein-base",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux3-image-klein-base-Q8_0.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "flux1-schnell": {
+   "family": "flux1-schnell",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux1-schnell-q4_k.gguf",
+    "clip_l": "clip_l.safetensors",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "flux1-schnell-q8": {
+   "family": "flux1-schnell",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux1-schnell-q8_0.gguf",
+    "clip_l": "clip_l.safetensors",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "flux1-dev": {
+   "family": "flux1-dev",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "flux1-dev-q4_k.gguf",
+    "clip_l": "clip_l.safetensors",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "flux1-dev-q8": {
+   "family": "flux1-dev",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "flux1-dev-q8_0.gguf",
+    "clip_l": "clip_l.safetensors",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "z-image-turbo": {
+   "family": "z-image-turbo",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "z_image_turbo-Q4_K.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "z-image-turbo-q6": {
+   "family": "z-image-turbo",
+   "variant": "Q6",
+   "files": {
+    "diffusion-model": "z_image_turbo-Q6_K.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "z-image-turbo-q8": {
+   "family": "z-image-turbo",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "z_image_turbo-Q8_0.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "z-image": {
+   "family": "z-image",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "z-image-Q4_K_M.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "z-image-q8": {
+   "family": "z-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "z-image-Q8_0.gguf",
+    "llm": "Qwen3-4B-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "qwen-image": {
+   "family": "qwen-image",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "Qwen_Image-Q4_K_M.gguf",
+    "llm": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "qwen-image-q8": {
+   "family": "qwen-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "Qwen_Image-Q8_0.gguf",
+    "llm": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "qwen-image-2-1": {
+   "family": "qwen-image-2-1",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "qwen_image_2.1-Q4_K.gguf",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "qwen_image_2.1_vae_bf16.safetensors"
+   }
+  },
+  "qwen-image-2-1-q8": {
+   "family": "qwen-image-2-1",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "qwen_image_2.1-Q8_0.gguf",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "qwen_image_2.1_vae_bf16.safetensors"
+   }
+  },
+  "qwen-image-2-1-turbo": {
+   "family": "qwen-image-2-1-turbo",
+   "variant": "INT8",
+   "files": {
+    "diffusion-model": "qwen_image_2.1_turbo_int8_convrot.safetensors",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "qwen_image_2.1_vae_bf16.safetensors"
+   }
+  },
+  "moss-image": {
+   "family": "moss-image",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "MOSS-Image-SFT-Q4_K.gguf",
+    "llm": "Qwen3.5-9B-Q4_K_M.gguf",
+    "tokenizer": "moss-image-base-tokenizer/tokenizer.json",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "moss-image-q8": {
+   "family": "moss-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "MOSS-Image-SFT-Q8_0.gguf",
+    "llm": "Qwen3.5-9B-Q4_K_M.gguf",
+    "tokenizer": "moss-image-base-tokenizer/tokenizer.json",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "ernie-image-turbo": {
+   "family": "ernie-image-turbo",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "ernie-image-turbo-Q4_K_M.gguf",
+    "llm": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "ernie-image-turbo-q8": {
+   "family": "ernie-image-turbo",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "ernie-image-turbo-Q8_0.gguf",
+    "llm": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "ernie-image": {
+   "family": "ernie-image",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "ernie-image-Q4_K_M.gguf",
+    "llm": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "ernie-image-q8": {
+   "family": "ernie-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "ernie-image-Q8_0.gguf",
+    "llm": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "krea2-turbo": {
+   "family": "krea2-turbo",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "Krea-2-Turbo-Q4_K_M.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "wan_2.1_vae.safetensors"
+   }
+  },
+  "krea2-turbo-q8": {
+   "family": "krea2-turbo",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "Krea-2-Turbo-Q8_0.gguf",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "wan_2.1_vae.safetensors"
+   }
+  },
+  "chroma": {
+   "family": "chroma",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "Chroma1-HD-Q4_0.gguf",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "chroma-q8": {
+   "family": "chroma",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "Chroma1-HD-Q8_0.gguf",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "anima": {
+   "family": "anima",
+   "variant": "Base",
+   "files": {
+    "diffusion-model": "anima-base-v1.0.safetensors",
+    "llm": "qwen_3_06b_base.safetensors",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "anima-aesthetic": {
+   "family": "anima",
+   "variant": "Aesthetic",
+   "files": {
+    "diffusion-model": "anima-aesthetic-v1.1.safetensors",
+    "llm": "qwen_3_06b_base.safetensors",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "anima-turbo": {
+   "family": "anima-turbo",
+   "variant": "BF16",
+   "files": {
+    "diffusion-model": "anima-turbo-v1.2.safetensors",
+    "llm": "qwen_3_06b_base.safetensors",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "longcat-image": {
+   "family": "longcat-image",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "LongCat-Image-Q4_K_M.gguf",
+    "llm": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "longcat-image-q8": {
+   "family": "longcat-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "LongCat-Image-Q8_0.gguf",
+    "llm": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "ovis-image": {
+   "family": "ovis-image",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "ovis_image-Q4_0.gguf",
+    "llm": "ovis_2.5.safetensors",
+    "vae": "ae.safetensors"
+   }
+  },
+  "ovis-image-q8": {
+   "family": "ovis-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "ovis_image-Q8_0.gguf",
+    "llm": "ovis_2.5.safetensors",
+    "vae": "ae.safetensors"
+   }
+  },
+  "mage-flow-turbo": {
+   "family": "mage-flow-turbo",
+   "variant": "INT8",
+   "files": {
+    "diffusion-model": "mage_flow_turbo_int8_convrot.safetensors",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "mage_flow_vae_bf16.safetensors"
+   }
+  },
+  "mage-flow-turbo-bf16": {
+   "family": "mage-flow-turbo",
+   "variant": "BF16",
+   "files": {
+    "diffusion-model": "mage_flow_turbo_bf16.safetensors",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "mage_flow_vae_bf16.safetensors"
+   }
+  },
+  "boogu-image-turbo": {
+   "family": "boogu-image-turbo",
+   "variant": "FP8",
+   "files": {
+    "diffusion-model": "boogu_image_turbo_fp8_scaled.safetensors",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "ae.safetensors"
+   }
+  },
+  "hidream-o1-dev": {
+   "family": "hidream-o1-dev",
+   "variant": "Q5",
+   "files": {
+    "model": "hidream_o1_image_dev_q5_0_akv.gguf"
+   }
+  },
+  "ideogram-4-6": {
+   "family": "ideogram-4-6",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "ideogram_4.6-Q4_K_M.gguf",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "ideogram-4-6-q8": {
+   "family": "ideogram-4-6",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "ideogram_4.6-Q8_0.gguf",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "fibo2": {
+   "family": "fibo2",
+   "variant": "INT8",
+   "files": {
+    "diffusion-model": "fibo2_dev_int8_convrot.safetensors",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "lens-turbo": {
+   "family": "lens-turbo",
+   "variant": "BF16",
+   "files": {
+    "diffusion-model": "lens_turbo_bf16.safetensors",
+    "llm": "gpt-oss-20b-Q4_K_M.gguf",
+    "tokenizer": "gpt-oss-20b/tokenizer.json",
+    "vae": "flux2-vae.safetensors"
+   }
+  },
+  "ming-image": {
+   "family": "ming-image",
+   "variant": "INT8",
+   "files": {
+    "diffusion-model": "ming_image_0.1_design_int8_convrot.safetensors",
+    "llm": "ming_image_0.1_ling_mini_2.0_bf16.safetensors",
+    "tokenizer": "ming-image-0-1-design-mllm/tokenizer.json",
+    "vae": "ming_image_vae_bf16.safetensors"
+   }
+  },
+  "nucleus-image": {
+   "family": "nucleus-image",
+   "variant": "Q5",
+   "files": {
+    "diffusion-model": "Nucleus-Image-Q5_1.gguf",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "nucleus-image-q8": {
+   "family": "nucleus-image",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "Nucleus-Image-Q8_0.gguf",
+    "llm": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "vae": "qwen_image_vae.safetensors"
+   }
+  },
+  "iris-3b": {
+   "family": "iris-3b",
+   "variant": "F32",
+   "files": {
+    "diffusion-model": "iris-3b/model.safetensors",
+    "llm": "Qwen3VL-4B-Instruct-Q4_K_M.gguf"
+   }
+  },
+  "pixart-sigma": {
+   "family": "pixart-sigma",
+   "variant": "F32",
+   "files": {
+    "diffusion-model": "pixart-sigma-xl-2-1024-ms-transformer/diffusion_pytorch_model.safetensors",
+    "t5xxl": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "vae": "pixart-sigma-xl-2-1024-ms-vae/diffusion_pytorch_model.safetensors"
+   }
+  },
+  "minit2i": {
+   "family": "minit2i",
+   "variant": "F32",
+   "files": {
+    "diffusion-model": "minit2i-minit2i-b-16-transformer/diffusion_pytorch_model.safetensors",
+    "t5xxl": "flan-t5-large/model.safetensors"
+   }
+  },
+  "sd35-medium": {
+   "family": "sd35-medium",
+   "variant": "FP8",
+   "files": {
+    "model": "sd3.5_medium_incl_clips_t5xxlfp8scaled.safetensors"
+   }
+  },
+  "sd35-large": {
+   "family": "sd35-large",
+   "variant": "FP8",
+   "files": {
+    "model": "sd3.5_large_fp8_scaled.safetensors"
+   }
+  },
+  "sdxl": {
+   "family": "sdxl",
+   "variant": "FP16",
+   "files": {
+    "model": "sd_xl_base_1.0.safetensors",
+    "vae": "sdxl_vae.safetensors"
+   }
+  },
+  "sdxl-turbo": {
+   "family": "sdxl-turbo",
+   "variant": "FP16",
+   "files": {
+    "model": "sd_xl_turbo_1.0_fp16.safetensors",
+    "vae": "sdxl_vae.safetensors"
+   }
+  },
+  "ssd-1b": {
+   "family": "ssd-1b",
+   "variant": "FP16",
+   "files": {
+    "model": "SSD-1B-A1111.safetensors",
+    "vae": "sdxl_vae.safetensors"
+   }
+  },
+  "sd15": {
+   "family": "sd15",
+   "variant": "FP32",
+   "files": {
+    "model": "v1-5-pruned-emaonly.safetensors"
+   }
+  },
+  "fastwan-5b": {
+   "family": "fastwan-5b",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "FastWan2.2-TI2V-5B-q8_0.gguf",
+    "t5xxl": "umt5-xxl-encoder-Q4_K_M.gguf",
+    "vae": "Wan2.2_VAE.safetensors"
+   }
+  },
+  "fastwan-5b-720p": {
+   "family": "fastwan-5b-720p",
+   "variant": "Q8",
+   "files": {
+    "diffusion-model": "FastWan2.2-TI2V-5B-q8_0.gguf",
+    "t5xxl": "umt5-xxl-encoder-Q4_K_M.gguf",
+    "vae": "Wan2.2_VAE.safetensors"
+   }
+  },
+  "ltx-23": {
+   "family": "ltx-23",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "ltx-2.3-22b-distilled-1.1-Q4_K_M.gguf",
+    "llm": "gemma-3-12b-it-qat-Q4_K_M.gguf",
+    "embeddings-connectors": "ltx-2.3-22b-distilled_embeddings_connectors.safetensors",
+    "vae": "ltx-2.3-22b-distilled_video_vae.safetensors",
+    "audio-vae": "ltx-2.3-22b-distilled_audio_vae.safetensors"
+   }
+  },
+  "h3-flash": {
+   "family": "h3-flash",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf",
+    "llm": "qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+    "vae": "minimax_h3_video_vae_fp16.safetensors",
+    "audio-vae": "minimax_h3_audio_vae_fp32.safetensors"
+   }
+  },
+  "h3-flash-768p": {
+   "family": "h3-flash-768p",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf",
+    "llm": "qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+    "vae": "minimax_h3_video_vae_fp16.safetensors",
+    "audio-vae": "minimax_h3_audio_vae_fp32.safetensors"
+   }
+  },
+  "h3": {
+   "family": "h3",
+   "variant": "Q4",
+   "files": {
+    "diffusion-model": "minimax_h3_fl2va_pruned-Q4_K.gguf",
+    "llm": "qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+    "vae": "minimax_h3_video_vae_fp16.safetensors",
+    "audio-vae": "minimax_h3_audio_vae_fp32.safetensors"
+   }
+  }
+ },
+ "files": {
+  "boogu_image_turbo_fp8_scaled.safetensors": {
+   "repository": "Comfy-Org/Boogu-Image",
+   "revision": "8606e7df2f5389282617b8b534db290e1f5d7811",
+   "path": "diffusion_models/boogu_image_turbo_fp8_scaled.safetensors",
+   "size": 10313835784,
+   "sha256": "a97ccbf40f0e607fb5727fe6568335bf3d2b81c32c704a521d2f129aa428a20b"
+  },
+  "fibo2_dev_int8_convrot.safetensors": {
+   "repository": "Comfy-Org/Fibo-2.0",
+   "revision": "4742d4bec410034142c8e65559e5f00c6f29eccb",
+   "path": "diffusion_models/fibo2_dev_int8_convrot.safetensors",
+   "size": 8408562474,
+   "sha256": "063dd397395809fd22234c6bd32932cfcb22619f4d2282bdbf1dc58c406fe325"
+  },
+  "flux2-vae.safetensors": {
+   "repository": "Comfy-Org/Flux-2-Klein-4B",
+   "revision": "5b3abca5c0dc1ecd4eaf3340868d09063fc1c965",
+   "path": "split_files/vae/flux2-vae.safetensors",
+   "size": 336211292,
+   "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+  },
+  "lens_turbo_bf16.safetensors": {
+   "repository": "Comfy-Org/Lens",
+   "revision": "393618fd7db3e370509f84390b9162b8fd839a25",
+   "path": "diffusion_models/lens_turbo_bf16.safetensors",
+   "size": 8208595784,
+   "sha256": "a9fc0e27261d9199d4e46e573a6b247f3cd94beec0241e61ae9eaee5ae9ef7c9"
+  },
+  "mage_flow_turbo_bf16.safetensors": {
+   "repository": "Comfy-Org/Mage-Flow",
+   "revision": "6ff68fbf3c667325e961d551691b246791d5eec0",
+   "path": "diffusion_models/mage_flow_turbo_bf16.safetensors",
+   "size": 8231536760,
+   "sha256": "6df47df3d7efc9ebdad075b87b3e9e4f74d09dca672d592271788f0ee27ab97d"
+  },
+  "mage_flow_turbo_int8_convrot.safetensors": {
+   "repository": "Comfy-Org/Mage-Flow",
+   "revision": "6ff68fbf3c667325e961d551691b246791d5eec0",
+   "path": "diffusion_models/mage_flow_turbo_int8_convrot.safetensors",
+   "size": 4159146840,
+   "sha256": "327c3967a5190ea52e453ec3dd81ba168e37a2a0ff2c763aa3e9260bbbe1913c"
+  },
+  "mage_flow_vae_bf16.safetensors": {
+   "repository": "Comfy-Org/Mage-Flow",
+   "revision": "6ff68fbf3c667325e961d551691b246791d5eec0",
+   "path": "vae/mage_flow_vae_bf16.safetensors",
+   "size": 345053056,
+   "sha256": "34e076dc1e8a15321e1e07be5111d59cf16dd10b804b7c7e20b4de29013427e0"
+  },
+  "ming_image_0.1_design_int8_convrot.safetensors": {
+   "repository": "Comfy-Org/Ming-Image",
+   "revision": "6d403d8d73dcad7de33d60c856ceeb1e6a90e591",
+   "path": "diffusion_models/ming_image_0.1_design_int8_convrot.safetensors",
+   "size": 6175239953,
+   "sha256": "0d3f5bcc6d2cb830578ea6d0925b30b9fb66058bcb651cc8633e60760dceb1d0"
+  },
+  "ming_image_0.1_ling_mini_2.0_bf16.safetensors": {
+   "repository": "Comfy-Org/Ming-Image",
+   "revision": "6d403d8d73dcad7de33d60c856ceeb1e6a90e591",
+   "path": "text_encoders/ming_image_0.1_ling_mini_2.0_bf16.safetensors",
+   "size": 36677768245,
+   "sha256": "7eccad21934f2e6d9103b5c589a448082e89f7b5b73a6b9c6d0332be7de26c1e"
+  },
+  "ming_image_vae_bf16.safetensors": {
+   "repository": "Comfy-Org/Ming-Image",
+   "revision": "6d403d8d73dcad7de33d60c856ceeb1e6a90e591",
+   "path": "vae/ming_image_vae_bf16.safetensors",
+   "size": 253816696,
+   "sha256": "7f5bed402dc8c77dc2e0ab1929a85d4df433b7cf7b599dfa8c353da98db0b90a"
+  },
+  "ovis_2.5.safetensors": {
+   "repository": "Comfy-Org/Ovis-Image",
+   "revision": "b7d0cb855e82448c28936c9907a143bf319c80a0",
+   "path": "split_files/text_encoders/ovis_2.5.safetensors",
+   "size": 5140950080,
+   "sha256": "f453ee5e7a25cb23cf2adf7aae3e5b405f22097cb67f2cfcca029688cb3f740d"
+  },
+  "qwen_image_2.1_turbo_int8_convrot.safetensors": {
+   "repository": "Comfy-Org/Qwen-Image-2.1",
+   "revision": "aacf31a6d48e707f352ecba714cee0680da3479b",
+   "path": "diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors",
+   "size": 7256787829,
+   "sha256": "8144a0182964aa8403ad6dbc011db837304167d235161b9aabaa8532e967314c"
+  },
+  "qwen_image_2.1_vae_bf16.safetensors": {
+   "repository": "Comfy-Org/Qwen-Image-2.1",
+   "revision": "aacf31a6d48e707f352ecba714cee0680da3479b",
+   "path": "vae/qwen_image_2.1_vae_bf16.safetensors",
+   "size": 675509688,
+   "sha256": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9"
+  },
+  "qwen_image_vae.safetensors": {
+   "repository": "Comfy-Org/Qwen-Image_ComfyUI",
+   "revision": "1f12b17be14c89b026c51a91d67c32f84bb047bc",
+   "path": "split_files/vae/qwen_image_vae.safetensors",
+   "size": 253806246,
+   "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f"
+  },
+  "wan_2.1_vae.safetensors": {
+   "repository": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+   "revision": "ddc3310a3aea914622253a6ef0f14b114ef62f3d",
+   "path": "split_files/vae/wan_2.1_vae.safetensors",
+   "size": 253815318,
+   "sha256": "2fc39d31359a4b0a64f55876d8ff7fa8d780956ae2cb13463b0223e15148976b"
+  },
+  "ae.safetensors": {
+   "repository": "Comfy-Org/Z-Image-Turbo",
+   "revision": "6fc90a3b1b653e935a0d175e260736de25b84df5",
+   "path": "split_files/vae/ae.safetensors",
+   "size": 335304388,
+   "sha256": "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38"
+  },
+  "sd3.5_large_fp8_scaled.safetensors": {
+   "repository": "Comfy-Org/stable-diffusion-3.5-fp8",
+   "revision": "934251d1e6168bcb45a069abc5bd5cdd5f8fea00",
+   "path": "sd3.5_large_fp8_scaled.safetensors",
+   "size": 14934922866,
+   "sha256": "5ad94d6f951556b1ab6b75930fd4effbafaf3130fe9df440e7f2d05a220dd1be"
+  },
+  "sd3.5_medium_incl_clips_t5xxlfp8scaled.safetensors": {
+   "repository": "Comfy-Org/stable-diffusion-3.5-fp8",
+   "revision": "934251d1e6168bcb45a069abc5bd5cdd5f8fea00",
+   "path": "sd3.5_medium_incl_clips_t5xxlfp8scaled.safetensors",
+   "size": 11638004202,
+   "sha256": "1778e8857679042c176c21cd8a0da7b29bded68be018557477f84419df79bacf"
+  },
+  "clip_g.safetensors": {
+   "repository": "Comfy-Org/stable-diffusion-3.5-fp8",
+   "revision": "934251d1e6168bcb45a069abc5bd5cdd5f8fea00",
+   "path": "text_encoders/clip_g.safetensors",
+   "size": 1389382176,
+   "sha256": "ec310df2af79c318e24d20511b601a591ca8cd4f1fce1d8dff822a356bcdb1f4"
+  },
+  "FastWan2.2-TI2V-5B-q8_0.gguf": {
+   "repository": "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF",
+   "revision": "3e8fe5537b1200654868aa24ea8d0f4012fb3a1e",
+   "path": "FastWan2.2-TI2V-5B-q8_0.gguf",
+   "size": 5412844128,
+   "sha256": "b62f50ff87c4dfa2910c6883d45015e05b709366581698b302e259e7f25c9208"
+  },
+  "minit2i-minit2i-b-16-transformer/diffusion_pytorch_model.safetensors": {
+   "repository": "MiniT2I/MiniT2I",
+   "revision": "5b4da2870d1554992670d1005567e9d55b1b37bb",
+   "path": "minit2i-b-16/transformer/diffusion_pytorch_model.safetensors",
+   "size": 1032534472,
+   "sha256": "5114de36379acd45f810001d9da82d48f96559ce4428cde7a79b1e724983ced1",
+   "folder": "minit2i-minit2i-b-16-transformer"
+  },
+  "moss-image-base-tokenizer/tokenizer.json": {
+   "repository": "OpenMOSS-Team/MOSS-Image-Base",
+   "revision": "85975793d8b3d432f1b6e27f352abaa4c2a4c0d3",
+   "path": "tokenizer/tokenizer.json",
+   "size": 19989325,
+   "sha256": "06b9509352d2af50381ab2247e083b80d32d5c0aba91c272ca9ff729b6a0e523",
+   "folder": "moss-image-base-tokenizer"
+  },
+  "pixart-sigma-xl-2-1024-ms-transformer/diffusion_pytorch_model.safetensors": {
+   "repository": "PixArt-alpha/PixArt-Sigma-XL-2-1024-MS",
+   "revision": "e102b3591cc82e97071b8b4cb90d834d0c487207",
+   "path": "transformer/diffusion_pytorch_model.safetensors",
+   "size": 2443492488,
+   "sha256": "2fa4dee9229c02b03163f57bdb8e80c7a5ee364b7161796abe9c05e8dd13f239",
+   "folder": "pixart-sigma-xl-2-1024-ms-transformer"
+  },
+  "pixart-sigma-xl-2-1024-ms-vae/diffusion_pytorch_model.safetensors": {
+   "repository": "PixArt-alpha/PixArt-Sigma-XL-2-1024-MS",
+   "revision": "e102b3591cc82e97071b8b4cb90d834d0c487207",
+   "path": "vae/diffusion_pytorch_model.safetensors",
+   "size": 334643238,
+   "sha256": "1b909373b28f2137098b0fd9dbc6f97f8410854f31f84ddc9fa04b077b0ace2c",
+   "folder": "pixart-sigma-xl-2-1024-ms-vae"
+  },
+  "Qwen_Image-Q4_K_M.gguf": {
+   "repository": "QuantStack/Qwen-Image-GGUF",
+   "revision": "257f261fa92593bed760aa6fa3f7921a49fea00f",
+   "path": "Qwen_Image-Q4_K_M.gguf",
+   "size": 13065746976,
+   "sha256": "645473886d7dbb0103f84c563c798f7b0867293d919752d4d6be6a432b0bc988"
+  },
+  "Qwen_Image-Q8_0.gguf": {
+   "repository": "QuantStack/Qwen-Image-GGUF",
+   "revision": "257f261fa92593bed760aa6fa3f7921a49fea00f",
+   "path": "Qwen_Image-Q8_0.gguf",
+   "size": 21761817120,
+   "sha256": "43142b32778dc0568c27395abc6f8291ac53f1de0b98eed919712cf161f248de"
+  },
+  "Wan2.2_VAE.safetensors": {
+   "repository": "QuantStack/Wan2.2-TI2V-5B-GGUF",
+   "revision": "57437632ddd08bdcbd1508c866aa22e126ed51d2",
+   "path": "VAE/Wan2.2_VAE.safetensors",
+   "size": 1409400960,
+   "sha256": "e40321bd36b9709991dae2530eb4ac303dd168276980d3e9bc4b6e2b75fed156"
+  },
+  "Qwen3VL-4B-Instruct-Q4_K_M.gguf": {
+   "repository": "Qwen/Qwen3-VL-4B-Instruct-GGUF",
+   "revision": "1cd86afb9a95c410a6038ab3b40d8b578c892266",
+   "path": "Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+   "size": 2497281664,
+   "sha256": "66358cb18bb6b3b1b6675aa412c7a88ef01d228f481184d13668e5201c730a0a"
+  },
+  "Qwen3VL-8B-Instruct-Q4_K_M.gguf": {
+   "repository": "Qwen/Qwen3-VL-8B-Instruct-GGUF",
+   "revision": "f982a07559d4a2f6c8744d840bf6fccab30eea96",
+   "path": "Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+   "size": 5027784800,
+   "sha256": "67d1659bfe71b89d50b45a4ad1a9e5b997e5bb16ce5da66a6a6167abd569e9e2"
+  },
+  "hidream_o1_image_dev_q5_0_akv.gguf": {
+   "repository": "Solictous/HiDream-O1-Image-GGUF",
+   "revision": "290675e174cfc383d0f8527463d57cec9323c893",
+   "path": "hidream_o1_image_dev_q5_0_akv.gguf",
+   "size": 6980825216,
+   "sha256": "9e91b24cd8727abee258d43ae256c2f374215e02ae73c2b066be07c813e86b77"
+  },
+  "minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf": {
+   "repository": "VideoRebirthAI/hyperflow-h3-flash",
+   "revision": "6834923e1a9ca4d15a2349a622b6677bea1404cb",
+   "path": "fl2va_gguf/minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf",
+   "size": 9053456480,
+   "sha256": "ee251661dffdebfa4a8c2555d2967b642f0efe9f2e350830a6e5c691935e23c3"
+  },
+  "anima-aesthetic-v1.1.safetensors": {
+   "repository": "circlestone-labs/Anima",
+   "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+   "path": "split_files/diffusion_models/anima-aesthetic-v1.1.safetensors",
+   "size": 4182230656,
+   "sha256": "3c1868387a3a1ff504bbb87c33678321965ead381fcf87afbd0264daa600c082"
+  },
+  "anima-base-v1.0.safetensors": {
+   "repository": "circlestone-labs/Anima",
+   "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+   "path": "split_files/diffusion_models/anima-base-v1.0.safetensors",
+   "size": 4182218328,
+   "sha256": "bd43b7cffe1ed1153d9c41e7beb2f18cb1273eafbaa3af3edd6a173dc90a006e"
+  },
+  "anima-turbo-v1.2.safetensors": {
+   "repository": "circlestone-labs/Anima",
+   "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+   "path": "split_files/diffusion_models/anima-turbo-v1.2.safetensors",
+   "size": 4182230656,
+   "sha256": "61399914175858db09b03f329a93193277a8e682077695b5ee006c12fb22be21"
+  },
+  "qwen_3_06b_base.safetensors": {
+   "repository": "circlestone-labs/Anima",
+   "revision": "1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101",
+   "path": "split_files/text_encoders/qwen_3_06b_base.safetensors",
+   "size": 1192135096,
+   "sha256": "cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba"
+  },
+  "flux2-dev-Q2_K.gguf": {
+   "repository": "city96/FLUX.2-dev-gguf",
+   "revision": "ade5d688ddab0d9cf4a5b01bf4321e01c115020d",
+   "path": "flux2-dev-Q2_K.gguf",
+   "size": 12858250208,
+   "sha256": "b9d1f9388a328efa01a7dfc2155e45fac584d20db11ef0436a9558a07ecbc83a"
+  },
+  "flux2-dev-Q4_K_S.gguf": {
+   "repository": "city96/FLUX.2-dev-gguf",
+   "revision": "ade5d688ddab0d9cf4a5b01bf4321e01c115020d",
+   "path": "flux2-dev-Q4_K_S.gguf",
+   "size": 19299128288,
+   "sha256": "b9c1c8295ed044f54c3a9894a800e003b4ecc94bfb0f63192b68bafc232c2b27"
+  },
+  "t5-v1_1-xxl-encoder-Q4_K_M.gguf": {
+   "repository": "city96/t5-v1_1-xxl-encoder-gguf",
+   "revision": "005a6ea51a7d0b84d677b3e633bb52a8c85a83d9",
+   "path": "t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+   "size": 2896123072,
+   "sha256": "6be2b0b7e2de7cf2919340c88cb802a103a997ce46c53131cec91958c1db1af4"
+  },
+  "umt5-xxl-encoder-Q4_K_M.gguf": {
+   "repository": "city96/umt5-xxl-encoder-gguf",
+   "revision": "b535255bee98c2b0a59ea7c0ae2dcd0c6657b3b7",
+   "path": "umt5-xxl-encoder-Q4_K_M.gguf",
+   "size": 3655145312,
+   "sha256": "17cf97a5bbbc60a646d6105b832b6f657ce904a8a1ad970e4b59df0c67584a40"
+  },
+  "clip_l.safetensors": {
+   "repository": "comfyanonymous/flux_text_encoders",
+   "revision": "6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5",
+   "path": "clip_l.safetensors",
+   "size": 246144152,
+   "sha256": "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd"
+  },
+  "flan-t5-large/model.safetensors": {
+   "repository": "google/flan-t5-large",
+   "revision": "0613663d0d48ea86ba8cb3d7a44f0f65dc596a2a",
+   "path": "model.safetensors",
+   "size": 3132668804,
+   "sha256": "a9dd06ce490f139af36e9eb77dd3758b4fd07a08a73d5a1abe5ff2591e2d388e",
+   "folder": "flan-t5-large"
+  },
+  "ming-image-0-1-design-mllm/tokenizer.json": {
+   "repository": "inclusionAI/Ming-Image-0.1-Design",
+   "revision": "c57c49689d12ef7d4e24a170014f1dc43d3ce258",
+   "path": "mllm/tokenizer.json",
+   "size": 12210709,
+   "sha256": "e7ff01708d504f7bf4dbf7f5815adde57bab9a40e7f563ab6ad1acace4464917",
+   "folder": "ming-image-0-1-design-mllm"
+  },
+  "flux1-dev-q4_k.gguf": {
+   "repository": "leejet/FLUX.1-dev-gguf",
+   "revision": "f7bc04e43c9f7e1745af972618af6af5a39d0333",
+   "path": "flux1-dev-q4_k.gguf",
+   "size": 6925526176,
+   "sha256": "962d536a2a51342b4793e46cb2c491f3ea5fa62a66fbfc38684638fa7bff646b"
+  },
+  "flux1-dev-q8_0.gguf": {
+   "repository": "leejet/FLUX.1-dev-gguf",
+   "revision": "f7bc04e43c9f7e1745af972618af6af5a39d0333",
+   "path": "flux1-dev-q8_0.gguf",
+   "size": 12842640544,
+   "sha256": "f1a060bfcd0b5f57dbb0026ae123dc7ac3651972a9c3283e0e40026fb5fa6952"
+  },
+  "flux1-schnell-q4_k.gguf": {
+   "repository": "leejet/FLUX.1-schnell-gguf",
+   "revision": "6aed6e76e52ba97c0050cbb5b595bfb779a19545",
+   "path": "flux1-schnell-q4_k.gguf",
+   "size": 6884606880,
+   "sha256": "619697cc4c2bf587416aa1afa98d474a44c80eb4e3a3f64ea8f99ab0ed9adb7a"
+  },
+  "flux1-schnell-q8_0.gguf": {
+   "repository": "leejet/FLUX.1-schnell-gguf",
+   "revision": "6aed6e76e52ba97c0050cbb5b595bfb779a19545",
+   "path": "flux1-schnell-q8_0.gguf",
+   "size": 12801721248,
+   "sha256": "098c424cfa97526d9227da984563ad1509298f7573458ed210cd5ba0220ab635"
+  },
+  "flux-2-klein-4b-Q4_0.gguf": {
+   "repository": "leejet/FLUX.2-klein-4B-GGUF",
+   "revision": "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd",
+   "path": "flux-2-klein-4b-Q4_0.gguf",
+   "size": 2460378560,
+   "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4"
+  },
+  "flux-2-klein-4b-Q8_0.gguf": {
+   "repository": "leejet/FLUX.2-klein-4B-GGUF",
+   "revision": "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd",
+   "path": "flux-2-klein-4b-Q8_0.gguf",
+   "size": 4300629440,
+   "sha256": "0bba6951258ec8f92d51114a8fa13e66828297bfff58a738f52729b3ef66fa28"
+  },
+  "flux-2-klein-9b-Q4_0.gguf": {
+   "repository": "leejet/FLUX.2-klein-9B-GGUF",
+   "revision": "cc588497a95ffc2937ebbd6b9b3916a11ada6e5b",
+   "path": "flux-2-klein-9b-Q4_0.gguf",
+   "size": 5616208032,
+   "sha256": "a7e77afa96871d16679ff7b949bd25f20c8179f219c4b662cac91e81ed99b944"
+  },
+  "flux-2-klein-9b-Q8_0.gguf": {
+   "repository": "leejet/FLUX.2-klein-9B-GGUF",
+   "revision": "cc588497a95ffc2937ebbd6b9b3916a11ada6e5b",
+   "path": "flux-2-klein-9b-Q8_0.gguf",
+   "size": 9978284192,
+   "sha256": "67ca777c7aa2d6a0d63d4a7564f823c63af88e9688643df727e1867789062982"
+  },
+  "flux-2-klein-base-4b-Q4_0.gguf": {
+   "repository": "leejet/FLUX.2-klein-base-4B-GGUF",
+   "revision": "d12671125306ca6b5f6db1b33ed4c80c8511a53f",
+   "path": "flux-2-klein-base-4b-Q4_0.gguf",
+   "size": 2460378560,
+   "sha256": "c3a2854510677b7aa37dd7547d908c54889a76c6d6aa3ffe902fcaa092d1328b"
+  },
+  "flux-2-klein-base-4b-Q8_0.gguf": {
+   "repository": "leejet/FLUX.2-klein-base-4B-GGUF",
+   "revision": "d12671125306ca6b5f6db1b33ed4c80c8511a53f",
+   "path": "flux-2-klein-base-4b-Q8_0.gguf",
+   "size": 4300629440,
+   "sha256": "197fbc64147d4f0a0ddf4c9e667b05a3790a73ed12f92d391f0f4d286ee30fe8"
+  },
+  "ideogram_4.6-Q4_K_M.gguf": {
+   "repository": "leejet/Ideogram-4.6-dev-GGUF",
+   "revision": "b04f25e3dbe125cfbcd83d4eeea372eef9ebd70b",
+   "path": "ideogram_4.6-Q4_K_M.gguf",
+   "size": 5808999520,
+   "sha256": "9eab2ae11245f83db74bae76af1a6fae24d68f5de6fdcfb90ff8bd84a4323f0e"
+  },
+  "ideogram_4.6-Q8_0.gguf": {
+   "repository": "leejet/Ideogram-4.6-dev-GGUF",
+   "revision": "b04f25e3dbe125cfbcd83d4eeea372eef9ebd70b",
+   "path": "ideogram_4.6-Q8_0.gguf",
+   "size": 10140666976,
+   "sha256": "84dd83b70bbec8537c59dfc98017f4137f75344d1d36ee6898023182319e6c24"
+  },
+  "MOSS-Image-SFT-Q4_K.gguf": {
+   "repository": "leejet/MOSS-Image-SFT-GGUF",
+   "revision": "2df0cb525ccf55467c6f8a9ee52fa8310db23b34",
+   "path": "MOSS-Image-SFT-Q4_K.gguf",
+   "size": 3327400800,
+   "sha256": "902dbb0364d8b313cd91792b3cfe7c87b987386f0c5414986f3f1027b82b2225"
+  },
+  "MOSS-Image-SFT-Q8_0.gguf": {
+   "repository": "leejet/MOSS-Image-SFT-GGUF",
+   "revision": "2df0cb525ccf55467c6f8a9ee52fa8310db23b34",
+   "path": "MOSS-Image-SFT-Q8_0.gguf",
+   "size": 5705571168,
+   "sha256": "740040af6492ae5f951d5b7a8cb56927c1a02e64696f4bd4bd124bb798ce5635"
+  },
+  "ovis_image-Q4_0.gguf": {
+   "repository": "leejet/Ovis-Image-7B-GGUF",
+   "revision": "0e0e56e1d63bf3c57282cf11846211e683f68871",
+   "path": "ovis_image-Q4_0.gguf",
+   "size": 4200182496,
+   "sha256": "59832ca60a34671579fdc95b48dd772c6014b793b497b4bdadf1f3017d1a0125"
+  },
+  "ovis_image-Q8_0.gguf": {
+   "repository": "leejet/Ovis-Image-7B-GGUF",
+   "revision": "0e0e56e1d63bf3c57282cf11846211e683f68871",
+   "path": "ovis_image-Q8_0.gguf",
+   "size": 7866528480,
+   "sha256": "df9eb46ba49c392c6acd2b5762d11b508506a8f378ea8c231d3aec65a8b9c678"
+  },
+  "qwen_image_2.1-Q4_K.gguf": {
+   "repository": "leejet/Qwen-Image-2.1-GGUF",
+   "revision": "0bca76da6edd8a18211e9717454615c1bbaaf6ed",
+   "path": "qwen_image_2.1-Q4_K.gguf",
+   "size": 4197494816,
+   "sha256": "29f9c83c249ff0292fb2943fceddfa2319b446601866c82a4f8be062abea72c2"
+  },
+  "qwen_image_2.1-Q8_0.gguf": {
+   "repository": "leejet/Qwen-Image-2.1-GGUF",
+   "revision": "0bca76da6edd8a18211e9717454615c1bbaaf6ed",
+   "path": "qwen_image_2.1-Q8_0.gguf",
+   "size": 7687155744,
+   "sha256": "f8b244b00937f0e444a40dbf7866460871b89b30142594973b6012d1b471dc0a"
+  },
+  "z_image_turbo-Q4_K.gguf": {
+   "repository": "leejet/Z-Image-Turbo-GGUF",
+   "revision": "c61c0e422dc8b541b7548cf33a4ef8302b0f8085",
+   "path": "z_image_turbo-Q4_K.gguf",
+   "size": 3864250304,
+   "sha256": "14b375ab4f226bc5378f68f37e899ef3c2242b8541e61e2bc1aff40976086fbd"
+  },
+  "z_image_turbo-Q6_K.gguf": {
+   "repository": "leejet/Z-Image-Turbo-GGUF",
+   "revision": "c61c0e422dc8b541b7548cf33a4ef8302b0f8085",
+   "path": "z_image_turbo-Q6_K.gguf",
+   "size": 5263239104,
+   "sha256": "319f627beac8059b7546f36a7b4d5097b7f4ee6a1fc37585d0f75ca1d12d01af"
+  },
+  "z_image_turbo-Q8_0.gguf": {
+   "repository": "leejet/Z-Image-Turbo-GGUF",
+   "revision": "c61c0e422dc8b541b7548cf33a4ef8302b0f8085",
+   "path": "z_image_turbo-Q8_0.gguf",
+   "size": 6577440704,
+   "sha256": "df1c5baa86d1398c979495a6072dbcee79444fdb884a2445582ba0769c44e9a1"
+  },
+  "flux3-image-klein-Q4_K.gguf": {
+   "repository": "leejet/flux-3-image-klein-GGUF",
+   "revision": "57dfa91df2284f4985a4107c399d05d12e0f9b63",
+   "path": "flux3-image-klein-Q4_K.gguf",
+   "size": 3514023104,
+   "sha256": "19ddbfbed61da4bb16ebf169aaf48e9e5db43aba557be1ee537e9f00f586092e"
+  },
+  "flux3-image-klein-Q6_K.gguf": {
+   "repository": "leejet/flux-3-image-klein-GGUF",
+   "revision": "57dfa91df2284f4985a4107c399d05d12e0f9b63",
+   "path": "flux3-image-klein-Q6_K.gguf",
+   "size": 4874083520,
+   "sha256": "a1ba881f2940a58a3f6090d357516ee611bcc29215256bbf46731c0350b9e6d4"
+  },
+  "flux3-image-klein-Q8_0.gguf": {
+   "repository": "leejet/flux-3-image-klein-GGUF",
+   "revision": "57dfa91df2284f4985a4107c399d05d12e0f9b63",
+   "path": "flux3-image-klein-Q8_0.gguf",
+   "size": 6151716032,
+   "sha256": "8b71ffd749bcacbd50cc0acca4f2d31a044c94412743e1e780db99bf13f89752"
+  },
+  "flux3-image-klein-base-Q4_K.gguf": {
+   "repository": "leejet/flux-3-image-klein-base-GGUF",
+   "revision": "d4b505c40929b77695c1b629e6ae3689239d65b9",
+   "path": "flux3-image-klein-base-Q4_K.gguf",
+   "size": 3493575712,
+   "sha256": "924ec5cf4b02ce612cbcf6722a031ef0ef63a765b21b5012e7df8c675b1bd404"
+  },
+  "flux3-image-klein-base-Q8_0.gguf": {
+   "repository": "leejet/flux-3-image-klein-base-GGUF",
+   "revision": "d4b505c40929b77695c1b629e6ae3689239d65b9",
+   "path": "flux3-image-klein-base-Q8_0.gguf",
+   "size": 6131268640,
+   "sha256": "ab3b8faa5391478c2d6c74321745fd009858a325ca9b4fb2776c6401da11c270"
+  },
+  "sdxl_vae.safetensors": {
+   "repository": "madebyollin/sdxl-vae-fp16-fix",
+   "revision": "207b116dae70ace3637169f1ddd2434b91b3a8cd",
+   "path": "sdxl_vae.safetensors",
+   "size": 334641162,
+   "sha256": "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1"
+  },
+  "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf": {
+   "repository": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF",
+   "revision": "cfa2baa09946b211c107e6e104948987a64dd2c1",
+   "path": "Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+   "size": 4683072512,
+   "sha256": "0f00a930ba3108b6861ddadf74d8ebbd82e257c63eba728e62c3e8970f5eed94"
+  },
+  "gpt-oss-20b/tokenizer.json": {
+   "repository": "openai/gpt-oss-20b",
+   "revision": "6cee5e81ee83917806bbde320786a8fb61efebee",
+   "path": "tokenizer.json",
+   "size": 27868174,
+   "sha256": "0614fe83cadab421296e664e1f48f4261fa8fef6e03e63bb75c20f38e37d07d3",
+   "folder": "gpt-oss-20b"
+  },
+  "Krea-2-Turbo-Q4_K_M.gguf": {
+   "repository": "realrebelai/KREA-2_GGUFs",
+   "revision": "9721c3ec932c43dff6dbb5793a816d9ad105277f",
+   "path": "TURBO/Krea-2-Turbo-Q4_K_M.gguf",
+   "size": 7216993376,
+   "sha256": "273a98be1afe317bc7228403b6434647eaf866cebe6aff1980c401b950473807"
+  },
+  "Krea-2-Turbo-Q8_0.gguf": {
+   "repository": "realrebelai/KREA-2_GGUFs",
+   "revision": "9721c3ec932c43dff6dbb5793a816d9ad105277f",
+   "path": "TURBO/Krea-2-Turbo-Q8_0.gguf",
+   "size": 13625717856,
+   "sha256": "b98b339068e1e26a9bd01f987d9dcae3f4a4913b8c0d571f5ddb068194e8e500"
+  },
+  "SSD-1B-A1111.safetensors": {
+   "repository": "segmind/SSD-1B",
+   "revision": "60987f37e94cd59c36b1cba832b9f97b57395a10",
+   "path": "SSD-1B-A1111.safetensors",
+   "size": 4465671322,
+   "sha256": "1895a00bfc769a00b0c0c43a95e433e79e9db8a85402b45a33e8448785bde94d"
+  },
+  "Chroma1-HD-Q4_0.gguf": {
+   "repository": "silveroxides/Chroma-GGUF",
+   "revision": "f73313e53e7c07bc68957bd58d350d7a941ce57b",
+   "path": "Chroma1-HD/Chroma1-HD-Q4_0.gguf",
+   "size": 5432053920,
+   "sha256": "1aa9f3c059a415320bb9b8b6231ea14e118df26653b5bb937c92e00cf0cc127e"
+  },
+  "Chroma1-HD-Q8_0.gguf": {
+   "repository": "silveroxides/Chroma-GGUF",
+   "revision": "f73313e53e7c07bc68957bd58d350d7a941ce57b",
+   "path": "Chroma1-HD/Chroma1-HD-Q8_0.gguf",
+   "size": 9735409824,
+   "sha256": "8c8d66177bfc584573dd21584399ebc1f00bde60acbbc48ac3cc8f58f10c6094"
+  },
+  "iris-3b/model.safetensors": {
+   "repository": "speridlabs/iris-3b",
+   "revision": "adc05b909fb05d4276d26aae5a52b36406b2ef26",
+   "path": "model.safetensors",
+   "size": 11950112680,
+   "sha256": "a90e1f4c197bac8491f82078def68884b6a3527ea7fc97a693e3e367372aa80f",
+   "folder": "iris-3b"
+  },
+  "sd_xl_turbo_1.0_fp16.safetensors": {
+   "repository": "stabilityai/sdxl-turbo",
+   "revision": "71153311d3dbb46851df1931d3ca6e939de83304",
+   "path": "sd_xl_turbo_1.0_fp16.safetensors",
+   "size": 6938081905,
+   "sha256": "e869ac7d6942cb327d68d5ed83a40447aadf20e0c3358d98b2cc9e270db0da26"
+  },
+  "sd_xl_base_1.0.safetensors": {
+   "repository": "stabilityai/stable-diffusion-xl-base-1.0",
+   "revision": "462165984030d82259a11f4367a4eed129e94a7b",
+   "path": "sd_xl_base_1.0.safetensors",
+   "size": 6938078334,
+   "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b"
+  },
+  "v1-5-pruned-emaonly.safetensors": {
+   "repository": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+   "revision": "451f4fe16113bff5a5d2269ed5ad43b0592e9a14",
+   "path": "v1-5-pruned-emaonly.safetensors",
+   "size": 4265146304,
+   "sha256": "6ce0161689b3853acaa03779ec93eafe75a02f4ced659bee03f50797806fa2fa"
+  },
+  "Nucleus-Image-Q5_1.gguf": {
+   "repository": "stduhpf/Nucleus-Image-sdcpp",
+   "revision": "932ebda8391a1a6829407c34bd9637ea018e12f3",
+   "path": "Nucleus-Image-Q5_1.gguf",
+   "size": 12692652736,
+   "sha256": "ae1a3c955f441120fe017c46622b54352f8667257fd2c1d694bf52b2ec938163"
+  },
+  "Nucleus-Image-Q8_0.gguf": {
+   "repository": "stduhpf/Nucleus-Image-sdcpp",
+   "revision": "932ebda8391a1a6829407c34bd9637ea018e12f3",
+   "path": "Nucleus-Image-Q8_0.gguf",
+   "size": 17980844608,
+   "sha256": "03d9d36432b73ec9385e60070947d2e81a869170b140f360f4607f85467264a5"
+  },
+  "ernie-image-Q4_K_M.gguf": {
+   "repository": "unsloth/ERNIE-Image-GGUF",
+   "revision": "7b6dfaae7389b463d7fb4669e33c560d36ad108c",
+   "path": "ernie-image-Q4_K_M.gguf",
+   "size": 5019124416,
+   "sha256": "ed43d36ab45df0ef24e55d88e72bea241d0d54e4006ce0442386aba071b04c2a"
+  },
+  "ernie-image-Q8_0.gguf": {
+   "repository": "unsloth/ERNIE-Image-GGUF",
+   "revision": "7b6dfaae7389b463d7fb4669e33c560d36ad108c",
+   "path": "ernie-image-Q8_0.gguf",
+   "size": 8694907584,
+   "sha256": "dc6ed503a2b66e01a86edbda7c557141a95ad4c262a5ee6cad90c41559e0a499"
+  },
+  "ernie-image-turbo-Q4_K_M.gguf": {
+   "repository": "unsloth/ERNIE-Image-Turbo-GGUF",
+   "revision": "a38270280633a5d318a9f51c18ef95eefb07c423",
+   "path": "ernie-image-turbo-Q4_K_M.gguf",
+   "size": 5019124416,
+   "sha256": "ed3e035b631da47b0469b314dcce0afc3618fc9386f1af3d3e28710181e21d93"
+  },
+  "ernie-image-turbo-Q8_0.gguf": {
+   "repository": "unsloth/ERNIE-Image-Turbo-GGUF",
+   "revision": "a38270280633a5d318a9f51c18ef95eefb07c423",
+   "path": "ernie-image-turbo-Q8_0.gguf",
+   "size": 8694907584,
+   "sha256": "c90af9c9a2cf6f7d0404c3fb17e84391c59b240362284f702168f8d71cfeba5d"
+  },
+  "ltx-2.3-22b-distilled-1.1-Q4_K_M.gguf": {
+   "repository": "unsloth/LTX-2.3-GGUF",
+   "revision": "96e8ed4925ead3db9ff4d0084f165ef6a74f28d0",
+   "path": "distilled-1.1/ltx-2.3-22b-distilled-1.1-Q4_K_M.gguf",
+   "size": 14194441248,
+   "sha256": "5d09efdc0b8ec2054c44a05366cd7c6634ffa333b379b1f8baf018a78974b73d"
+  },
+  "ltx-2.3-22b-distilled_embeddings_connectors.safetensors": {
+   "repository": "unsloth/LTX-2.3-GGUF",
+   "revision": "96e8ed4925ead3db9ff4d0084f165ef6a74f28d0",
+   "path": "text_encoders/ltx-2.3-22b-distilled_embeddings_connectors.safetensors",
+   "size": 2312144712,
+   "sha256": "c61cbb396e2a8175d8b2da51f0fdac885a4ccd22c9f64dafa5aa2c455dc8a507"
+  },
+  "ltx-2.3-22b-distilled_audio_vae.safetensors": {
+   "repository": "unsloth/LTX-2.3-GGUF",
+   "revision": "96e8ed4925ead3db9ff4d0084f165ef6a74f28d0",
+   "path": "vae/ltx-2.3-22b-distilled_audio_vae.safetensors",
+   "size": 364853140,
+   "sha256": "3cd6a6eb8cb28f5ecc12f1f3126952b2a3d2b0b42ad3270e63cefafafe0d9b57"
+  },
+  "ltx-2.3-22b-distilled_video_vae.safetensors": {
+   "repository": "unsloth/LTX-2.3-GGUF",
+   "revision": "96e8ed4925ead3db9ff4d0084f165ef6a74f28d0",
+   "path": "vae/ltx-2.3-22b-distilled_video_vae.safetensors",
+   "size": 1452256522,
+   "sha256": "e68d6d8f8a42942ac9b862cc315beb3bc30805a8876c7ad63ba5bf7a2b8e168a"
+  },
+  "minimax_h3_fl2va_pruned-Q4_K.gguf": {
+   "repository": "unsloth/MiniMax-H3-GGUF",
+   "revision": "babc040eff0084465460ead58fdb8ec44296f8dd",
+   "path": "minimax_h3_fl2va_pruned-Q4_K.gguf",
+   "size": 11420663904,
+   "sha256": "dd948e08ad0ba3c71bd42f368e283dd82e790f5122a63b276e22a3e0283d0c10"
+  },
+  "qwen3vl_32b_minimax_h3-Q4_K_M.gguf": {
+   "repository": "unsloth/MiniMax-H3-GGUF",
+   "revision": "babc040eff0084465460ead58fdb8ec44296f8dd",
+   "path": "qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+   "size": 18218065024,
+   "sha256": "11e6efe70a57ce7f4838c47bdbd1a1c4b8ce10e2b7747f1b065990b70f4b05fc"
+  },
+  "minimax_h3_audio_vae_fp32.safetensors": {
+   "repository": "unsloth/MiniMax-H3-GGUF",
+   "revision": "babc040eff0084465460ead58fdb8ec44296f8dd",
+   "path": "vae/minimax_h3_audio_vae_fp32.safetensors",
+   "size": 605254808,
+   "sha256": "8e505d95dd1561d47abd43d4238fd40d9bb1ae9e147ed0a4cba778d76ae4db48"
+  },
+  "minimax_h3_video_vae_fp16.safetensors": {
+   "repository": "unsloth/MiniMax-H3-GGUF",
+   "revision": "babc040eff0084465460ead58fdb8ec44296f8dd",
+   "path": "vae/minimax_h3_video_vae_fp16.safetensors",
+   "size": 5207808496,
+   "sha256": "7c1f131492e7eddacaac9069a61b81bdd39de5cc96561e677c5eab1cdce5e522"
+  },
+  "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf": {
+   "repository": "unsloth/Ministral-3-3B-Instruct-2512-GGUF",
+   "revision": "7564922f37fa5bbb62b87f09a55c12f1f91d7a6a",
+   "path": "Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+   "size": 2146497824,
+   "sha256": "fd46fc371ff0509bfa8657ac956b7de8534d7d9baaa4947975c0648c3aa397f4"
+  },
+  "Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf": {
+   "repository": "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF",
+   "revision": "b750ec2299225e492f1bd27cab88a0a595fa848f",
+   "path": "Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+   "size": 14333922848,
+   "sha256": "a3cc56310807ed0d145eaf9f018ccda9ae7ad8edb41ec870aa2454b0d4700b3c"
+  },
+  "Qwen3-4B-Q4_K_M.gguf": {
+   "repository": "unsloth/Qwen3-4B-GGUF",
+   "revision": "22c9fc8a8c7700b76a1789366280a6a5a1ad1120",
+   "path": "Qwen3-4B-Q4_K_M.gguf",
+   "size": 2497281312,
+   "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+  },
+  "Qwen3-8B-Q4_K_M.gguf": {
+   "repository": "unsloth/Qwen3-8B-GGUF",
+   "revision": "a6adef130ffb23ddaf1a62fec9dced968c9bc482",
+   "path": "Qwen3-8B-Q4_K_M.gguf",
+   "size": 5027784512,
+   "sha256": "120307ba529eb2439d6c430d94104dabd578497bc7bfe7e322b5d9933b449bd4"
+  },
+  "Qwen3.5-9B-Q4_K_M.gguf": {
+   "repository": "unsloth/Qwen3.5-9B-GGUF",
+   "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+   "path": "Qwen3.5-9B-Q4_K_M.gguf",
+   "size": 5680522464,
+   "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+  },
+  "z-image-Q4_K_M.gguf": {
+   "repository": "unsloth/Z-Image-GGUF",
+   "revision": "a84a5f4e7dcff6bc446c0a54a477a4a21aa800b0",
+   "path": "z-image-Q4_K_M.gguf",
+   "size": 3850115136,
+   "sha256": "e7fe0cd70917d8f266df936672210b5397bca8092a22608cf2c1fdc266f78a8c"
+  },
+  "z-image-Q8_0.gguf": {
+   "repository": "unsloth/Z-Image-GGUF",
+   "revision": "a84a5f4e7dcff6bc446c0a54a477a4a21aa800b0",
+   "path": "z-image-Q8_0.gguf",
+   "size": 7224707136,
+   "sha256": "a51d4e36f84caa972e0eff65e8bd2961add14374d8a7038a51eefea2fe45f2c9"
+  },
+  "gemma-3-12b-it-qat-Q4_K_M.gguf": {
+   "repository": "unsloth/gemma-3-12b-it-qat-GGUF",
+   "revision": "858acec7ec0541a46c39985c95d3b52d8f3ab183",
+   "path": "gemma-3-12b-it-qat-Q4_K_M.gguf",
+   "size": 7300778368,
+   "sha256": "5be55c72dac2e6ccaf8140bb6e793ad1c9d39f54fc4f3ccde54f2412e75cc830"
+  },
+  "gpt-oss-20b-Q4_K_M.gguf": {
+   "repository": "unsloth/gpt-oss-20b-GGUF",
+   "revision": "d449b42d93e1c2c7bda5312f5c25c8fb91dfa9b4",
+   "path": "gpt-oss-20b-Q4_K_M.gguf",
+   "size": 11624759488,
+   "sha256": "c27536640e410032865dc68781d80a08b98f8db5e93575919af8ccc0568aeb4f"
+  },
+  "LongCat-Image-Q4_K_M.gguf": {
+   "repository": "vantagewithai/LongCat-Image-GGUF",
+   "revision": "22f38d64150ed3a99454e5e3a3bbfcf639969b05",
+   "path": "comfy/LongCat-Image-Q4_K_M.gguf",
+   "size": 3661869280,
+   "sha256": "8231f4f177bcb5422cd76028ce740183eda5541fc1b09f5aa6e95bd4fba6992c"
+  },
+  "LongCat-Image-Q8_0.gguf": {
+   "repository": "vantagewithai/LongCat-Image-GGUF",
+   "revision": "22f38d64150ed3a99454e5e3a3bbfcf639969b05",
+   "path": "comfy/LongCat-Image-Q8_0.gguf",
+   "size": 6705361120,
+   "sha256": "e45928b01712af742ccec57ac515d54c97ba276e6f86b825022e866ae4f329a5"
+  }
+ }
+}

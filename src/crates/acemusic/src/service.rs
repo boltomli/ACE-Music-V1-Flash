@@ -6,7 +6,7 @@ use fs2::FileExt;
 use serde_json::{Value, json};
 use std::{
     env, fs, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
@@ -117,6 +117,21 @@ impl Service {
         Ok(response)
     }
 
+    /// Send bytes, a piece of a file.
+    pub fn send(&self, path: &str, body: &[u8]) -> Result<Value> {
+        let response = self
+            .agent
+            .post(format!("{}{path}", self.host))
+            .header("Content-Type", "application/octet-stream")
+            .send(body)?;
+        Ok(self.check(response, "POST", path)?.body_mut().read_json()?)
+    }
+
+    /// A path of the service as an address for a browser.
+    pub fn address(&self, path: &str) -> String {
+        format!("{}{path}", self.host)
+    }
+
     pub fn call(&self, method: &str, path: &str, body: Option<&Value>) -> Result<Value> {
         let mut response = self.response(method, path, body, None)?;
         let bytes = response
@@ -183,6 +198,33 @@ impl Service {
     }
 
     pub fn shutdown_complete(&self) -> Result<bool> {
+        // After a shutdown acknowledgement the executor can stop answering
+        // /api/info before the listener closes. For a literal local address,
+        // probe that same socket without asking the model for another status.
+        // Only refusal proves exit. Keep the HTTP policy for remote hosts,
+        // DNS names and proxies, which may resolve to multiple destinations.
+        if let Some(address) = self
+            .host
+            .strip_prefix("http://")
+            .and_then(|host| host.parse::<std::net::SocketAddr>().ok())
+            .filter(|address| address.ip().is_loopback())
+        {
+            return match std::net::TcpStream::connect_timeout(&address, Duration::from_secs(3)) {
+                Ok(_) => Ok(false),
+                Err(error) if error.kind() == io::ErrorKind::ConnectionRefused => Ok(true),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut
+                            | io::ErrorKind::ConnectionAborted
+                            | io::ErrorKind::ConnectionReset
+                    ) =>
+                {
+                    Ok(false)
+                }
+                Err(error) => Err(error).context("Could not confirm local service shutdown"),
+            };
+        }
         match self.response("GET", "/api/info", None, Some(Duration::from_secs(3))) {
             Ok(_) => Ok(false),
             Err(error) if connection_refused(&error) => Ok(true),
@@ -242,6 +284,15 @@ impl Service {
         self.wait_for_service(quiet, options, false)
     }
 
+    /// Separation runs its own audio.cpp model: start the service without loading the
+    /// generation models, and use a running one in whatever state it is.
+    pub fn for_media(&self, quiet: bool) -> Result<()> {
+        if !quiet && self.reachable()?.is_none() {
+            eprintln!("Starting ACE Music in the background without loading song models…");
+        }
+        self.wait_for_service(true, &json!({}), true)
+    }
+
     /// A benchmark must be able to probe an 8 GiB device before loading default weights.
     pub fn for_profile(&self, quiet: bool) -> Result<()> {
         self.wait_for_service(quiet, &json!({}), true)
@@ -258,7 +309,7 @@ impl Service {
         if crate::interrupted() {
             bail!(crate::Interrupted);
         }
-        let _launch_lock = if local && self.startup_info()?.is_none() {
+        let _launch_lock = if local && replaceable(self.startup_info()?.as_ref(), profile) {
             let path = log_path().with_file_name(format!(
                 "start-{}.lock",
                 url.port().unwrap_or(acemusic::address::DEFAULT_PORT)
@@ -291,6 +342,16 @@ impl Service {
             None
         };
         let mut info = self.startup_info()?;
+        if local && info.is_some() && replaceable(info.as_ref(), profile) {
+            // Its model processes ended (for example, one was closed in Task Manager) or its
+            // warmup failed: it cannot load models again by itself, but it still holds the
+            // port. Stop it through its own shutdown path and start a fresh one in its place.
+            if !quiet {
+                eprintln!("The running service cannot load its models; restarting it…");
+            }
+            self.stop_failed()?;
+            info = None;
+        }
         let mut child = None;
         if info.is_none() {
             let url = Url::parse(&self.host)?;
@@ -423,11 +484,40 @@ impl Service {
                     );
                 }
             }
-            info = self.startup_info()?;
+            info = match self.startup_info() {
+                // The service takes its port first and answers once its model process has
+                // started, which can take longer than one request waits on a slow computer.
+                Err(_) if info.is_none() && child.is_some() => None,
+                answer => answer?,
+            };
             if info.is_none() && child.is_none() {
                 bail!("The service exited while waiting for model readiness");
             }
         }
+    }
+
+    /// Stop a service found in the failed state and wait until its port is free.
+    fn stop_failed(&self) -> Result<()> {
+        if !self
+            .request_shutdown()
+            .context("Could not stop the failed service")?
+        {
+            return Ok(());
+        }
+        let deadline = Instant::now() + Duration::from_secs(45);
+        while Instant::now() < deadline {
+            if crate::interrupted() {
+                bail!(crate::Interrupted);
+            }
+            if self.shutdown_complete()? {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(200));
+        }
+        bail!(
+            "The failed service at {} did not stop within 45 seconds; use `acemusic service stop`",
+            self.host
+        )
     }
 
     /// Compare only explicit options. Older servers cannot confirm these options,
@@ -451,8 +541,8 @@ impl Service {
                     | "dit"
                     | "decoder"
                     | "commands"
-                    | "ar-python"
-                    | "audio-python"
+                    | "lora"
+                    | "dit-lora"
             ) && value
                 .as_str()
                 .and_then(|path| fs::canonicalize(path).ok())
@@ -462,7 +552,15 @@ impl Service {
                         .and_then(|path| fs::canonicalize(path).ok()),
                 )
                 .is_some_and(|(requested, actual)| requested == actual);
-            if config[name] != *value && !same_path {
+            // Different venvs often symlink bin/python to the same base executable.
+            let same_interpreter = matches!(name.as_str(), "ar-python" | "audio-python")
+                && value
+                    .as_str()
+                    .zip(config[name].as_str())
+                    .is_some_and(|(a, b)| {
+                        acemusic::runtime::same_interpreter(Path::new(a), Path::new(b))
+                    });
+            if config[name] != *value && !same_path && !same_interpreter {
                 bail!(
                     "The running service does not confirm --{name} {}; use `acemusic service stop`, then start with the requested options",
                     value.as_str().unwrap_or_default()
@@ -475,7 +573,8 @@ impl Service {
     fn start_background(&self, port: u16, options: &Value, profile: bool) -> Result<Child> {
         // Complete dependency setup before the model-readiness timer starts. Both
         // launchers share this runtime, including its cross-process install lock.
-        let python = acemusic::runtime::prepare_for_launch(|line| eprintln!("{line}"))?;
+        acemusic::runtime::Launch::resolve(options, &acemusic::settings::read()["launch"])
+            .prepare(|line| eprintln!("{line}"))?;
         let log = log_path();
         fs::create_dir_all(log.parent().context("Invalid log path")?)?;
         let output = fs::OpenOptions::new()
@@ -483,10 +582,7 @@ impl Service {
             .append(true)
             .open(&log)?;
         let mut command = Command::new(env::current_exe()?);
-        if let Some(python) = python {
-            acemusic::runtime::isolate(&mut command);
-            command.env("ACEMUSIC_PYTHON", python);
-        }
+        acemusic::runtime::host_environment(&mut command);
         if profile {
             command.env("ACEMUSIC_DEFER_MODELS", "1");
         }
@@ -556,6 +652,13 @@ fn keep_standard_handles() {
     }
 }
 
+/// Whether a local start should launch a service: none answers, or the one that answers
+/// has failed. A failed service cannot recover its models without a restart, so leaving it
+/// in place would hold the port forever. A benchmark inspects a failed service instead.
+fn replaceable(info: Option<&Value>, profile: bool) -> bool {
+    info.is_none_or(|info| !profile && info["readiness"] == "failed")
+}
+
 /// The reason the model executor wrote for its last failed warmup, from the service log
 /// a started service writes to, so the terminal shows it instead of only the log's path.
 fn warmup_failure() -> Option<String> {
@@ -605,38 +708,18 @@ pub fn home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-pub fn python_engine() -> Command {
-    let mut command = python_command();
+pub fn python_engine(profile: acemusic::runtime::Profile) -> Command {
+    let mut command = profile.command();
     command.args(["-m", "acemusic.engine"]);
-    command
+    utf8(command)
 }
 
 /// Locate the package's Python environment without starting model processes.
 pub fn python_command() -> Command {
-    // A source checkout runs its own code, before a managed runtime's installed snapshot.
-    let interpreter = env::var_os("ACEMUSIC_PYTHON")
-        .map(PathBuf::from)
-        .or_else(acemusic::runtime::checkout_python)
-        .or_else(acemusic::runtime::ready_python)
-        .unwrap_or_else(|| {
-            // Wheels install the native binary beside their Python interpreter. Preserve
-            // that environment even when the user invokes its absolute path without activation.
-            if let Ok(executable) = env::current_exe().and_then(fs::canonicalize)
-                && let Some(directory) = executable.parent()
-                && let Some(python) = acemusic::runtime::environment_python(directory)
-            {
-                return python;
-            }
-            PathBuf::from(if cfg!(windows) { "python" } else { "python3" })
-        });
-    let mut command = Command::new(&interpreter);
-    // The background service has no console. Without this, Windows opens a console window
-    // for the executor, and the commands its workers run bring it to the front.
-    acemusic::runtime::quiet_console(&mut command);
-    if acemusic::runtime::ready_python().as_ref() == Some(&interpreter) {
-        acemusic::runtime::isolate(&mut command);
-        command.arg("-I");
-    }
+    utf8(acemusic::runtime::Profile::Flash.command())
+}
+
+fn utf8(mut command: Command) -> Command {
     // The engine protocol and every model worker are UTF-8. Without UTF-8 mode Windows gives
     // a pipe the ANSI code page (gbk, cp1252, cp1251...), and a caption or plan holding a
     // character outside it fails while a JSON line is written.
@@ -648,8 +731,24 @@ pub fn python_command() -> Command {
 
 #[cfg(test)]
 mod tests {
-    use super::connection_refused;
+    use super::{connection_refused, replaceable};
+    use serde_json::json;
     use std::io;
+
+    #[test]
+    fn only_an_absent_or_failed_service_is_replaced() {
+        assert!(replaceable(None, false));
+        assert!(replaceable(None, true));
+        assert!(replaceable(Some(&json!({"readiness":"failed"})), false));
+        // A benchmark reports on the failed service rather than restarting it.
+        assert!(!replaceable(Some(&json!({"readiness":"failed"})), true));
+        for readiness in ["cold", "warming", "ready", "profiling"] {
+            assert!(!replaceable(
+                Some(&json!({ "readiness": readiness })),
+                false
+            ));
+        }
+    }
 
     #[test]
     fn shutdown_does_not_treat_network_failures_as_exit() {

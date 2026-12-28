@@ -41,6 +41,22 @@ def is_gpu_type(kind: str) -> bool:
     return kind in GPU_DEVICE_TYPES
 
 
+def gpu_api(kind: str):
+    """The ``torch`` module that drives a GPU of this ``torch.device.type``.
+
+    Intel GPUs (``"xpu"``) have their own ``torch.xpu`` and Moore Threads GPUs
+    (``"musa"``) use ``torch.musa`` directly when available (working both with and
+    without ``torchada``).
+    """
+    import torch
+
+    if kind == "xpu":
+        return torch.xpu
+    if kind == "musa" and hasattr(torch, "musa"):
+        return torch.musa
+    return torch.cuda
+
+
 def enable_gpu_compatibility() -> bool:
     """Load the MUSA compatibility layer when it is installed, before ``import torch``.
 
@@ -64,15 +80,14 @@ def enable_gpu_compatibility() -> bool:
     if not torch.musa.is_available():
         # A MUSA build without a usable device; do not redirect torch.cuda to it.
         return False
-    if _find_spec("torchada") is None:
-        return False
-    # This code base uses torch.cuda.* throughout, so ask TorchAda to answer as it does on
-    # CUDA. Set before the import because TorchAda reads the switch while patching.
-    os.environ.setdefault("TORCHADA_FORCE_CUDA_AVAILABLE", "1")
-    try:
-        import torchada  # noqa: F401  (redirects torch.cuda and torch.device before use)
-    except Exception:
-        return False
+    if _find_spec("torchada") is not None:
+        # This code base uses torch.cuda.* throughout, so ask TorchAda to answer as it does on
+        # CUDA. Set before the import because TorchAda reads the switch while patching.
+        os.environ.setdefault("TORCHADA_FORCE_CUDA_AVAILABLE", "1")
+        try:
+            import torchada  # noqa: F401  (redirects torch.cuda and torch.device before use)
+        except Exception:
+            pass
     allow_transformers_musa_kernels()
     return True
 

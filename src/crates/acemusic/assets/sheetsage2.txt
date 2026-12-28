@@ -1,8 +1,9 @@
-A cover needs SheetSage2, which turns a song into a musical score. Install it once:
+For cover transcription, run acemusic setup --sheetsage2 or use the desktop model setup.
+To use a separate installation instead:
   1. Request access on Hugging Face to m-a-p/SheetSage2 and m-a-p/MERT-v2-FullSong.
   2. In a new folder:
-       hf download m-a-p/SheetSage2 --local-dir SheetSage2
-       hf download m-a-p/MERT-v2-FullSong --local-dir MERT-v2-FullSong
+       hf download m-a-p/SheetSage2 --revision fc5537d158e6045d5f45b3410c831fce638ca4c1 --local-dir SheetSage2
+       hf download m-a-p/MERT-v2-FullSong --revision ef3b0e441d17b9f6ecd3b031d8d6d2d8f25fc683 --local-dir MERT-v2-FullSong
        python3.11 -m venv .venv
        .venv/bin/pip install torch==2.8.0 torchaudio==2.8.0 -r SheetSage2/requirements.txt
      On Windows: py -3.11 -m venv .venv, then .venv\Scripts\pip install ... with the same packages.

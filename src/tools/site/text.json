@@ -1,0 +1,90 @@
+{
+  "en": {
+    "name": "English",
+    "online": "Try online", "online_text": "No installation: use ACE Music v1 at {place}.",
+    "title": "Make full songs on your own computer",
+    "lead": "Describe a song, add your words, and hear it while it is still being written. Open source and free, and the song is made on your own machine.",
+    "download": "Download for {system}", "guide": "Make your first song", "version": "What is new in {version}",
+    "do": "What you can do",
+    "watch": "Every song can become a film", "watch_text": "41 looks, drawn from the melody, the beat and the lyrics, and saved as a video.", "watch_link": "Make a music video",
+    "measured": "How it compares", "measured_results": "All results", "measured_speed": "Speed on your kind of computer",
+    "terminal": "Or install from a terminal", "terminal_link": "What each computer needs",
+    "all": "All pages",
+    "overview": "The app at a glance", "speed": "Speed comparison",
+    "groups": {"start": "Get started", "make": "Make music", "finish": "Listen and edit", "show": "Pictures and videos", "every": "Everyday use", "models": "Models", "results": "Results", "reference": "Commands and API", "agents": "Use it from an agent", "machines": "Computers and backends", "project": "The project"},
+    "menu": {"covers": "Covers in depth", "prompting": "Writing prompts", "agents": "The agent skill", "agents/workflows": "Workflows", "agents/http-api": "HTTP API for agents", "profile": "Benchmark this computer", "packages": "Model packages and licenses"},
+    "images": {
+      "title": "Image models for artwork",
+      "intro": "The app draws artwork with any of these {families} model families ({models} sizes) through [sd.cpp](SDCPP). A star marks the recommended ones. Every size was drawn with the settings below and engine `{pin}`, and the picture was looked at. The download includes the text encoder and decoder a model needs; models that share a file download it once.",
+      "columns": ["Model", "Good at", "Sizes and download", "Steps", "Released", "License"],
+      "tags": {"art": "art", "photo": "photos", "text": "text in pictures", "anime": "anime"},
+      "commercial": {"yes": "commercial use allowed", "no": "no commercial use", "conditional": "commercial use with conditions"}
+    }
+  },
+  "zh": {
+    "name": "简体中文",
+    "online": "体验线上版", "online_text": "不想安装？可以在 {place} 直接使用 ACE Music v1。",
+    "title": "在自己的电脑上，做一首完整的歌",
+    "lead": "写一句描述，填上歌词，歌还没写完就能开始听。开源、免费，歌就在你自己的电脑上生成。",
+    "download": "下载 {system} 版", "guide": "做第一首歌", "version": "{version} 更新了什么",
+    "do": "能做什么",
+    "watch": "每首歌都能变成一支影片", "watch_text": "41 种画面，跟着旋律、节拍和歌词变化，可以直接存成视频。", "watch_link": "制作音乐视频",
+    "measured": "和其他模型比", "measured_results": "查看全部评测", "measured_speed": "你的电脑有多快",
+    "terminal": "也可以用终端安装", "terminal_link": "各类电脑的配置要求",
+    "all": "全部页面",
+    "overview": "应用概览", "speed": "速度对比",
+    "groups": {"start": "开始使用", "make": "写歌", "finish": "收听与编辑", "show": "封面与视频", "every": "日常使用", "models": "模型", "results": "评测", "reference": "命令与接口", "agents": "让智能体调用", "machines": "硬件与后端", "project": "项目"},
+    "menu": {"covers": "翻唱详解", "prompting": "提示词写法", "agents": "智能体 Skill", "agents/workflows": "工作流程", "agents/http-api": "给智能体的 HTTP API", "profile": "给这台电脑测速", "packages": "模型包与许可证（英文）"},
+    "images": {
+      "title": "封面图像模型",
+      "intro": "应用通过 [sd.cpp](SDCPP) 绘制封面，以下 {families} 个模型系列（共 {models} 种大小）均可使用，星号表示推荐。每种大小都用下表参数和引擎 `{pin}` 实际画过，并由人看过结果。下载大小包含所需的文本编码器和解码器；多个模型共用的文件只下载一次。",
+      "columns": ["模型", "擅长", "版本与下载大小", "步数", "发布时间", "许可证"],
+      "tags": {"art": "插画", "photo": "照片", "text": "图中文字", "anime": "动漫"},
+      "commercial": {"yes": "可商用", "no": "不可商用", "conditional": "有条件商用"}
+    }
+  },
+  "ja": {
+    "name": "日本語",
+    "online": "オンライン版を試す", "online_text": "インストールせずに、{place} で ACE Music v1 をすぐ使えます。",
+    "title": "自分のパソコンで、1曲を丸ごと",
+    "lead": "曲の説明と歌詞を書けば、完成を待たずに聴き始められます。オープンソースで無料。曲はお使いのコンピューターで作られます。",
+    "download": "{system} 版をダウンロード", "guide": "最初の1曲を作る", "version": "{version} の新機能",
+    "do": "できること",
+    "watch": "どの曲も映像になります", "watch_text": "メロディー、ビート、歌詞に合わせて動く41種類の映像を、動画として保存できます。", "watch_link": "ミュージックビデオを作る",
+    "measured": "ほかのモデルとの比較", "measured_results": "すべての結果", "measured_speed": "お使いの環境での速度",
+    "terminal": "ターミナルからもインストールできます", "terminal_link": "必要なスペック",
+    "all": "すべてのページ",
+    "overview": "アプリの概要", "speed": "速度の比較",
+    "groups": {"start": "はじめに", "make": "曲を作る", "finish": "聴く・編集する", "show": "アートワークと動画", "every": "ふだんの使い方", "models": "モデル", "results": "評価", "reference": "コマンドと API", "agents": "エージェントから使う", "machines": "ハードウェアとバックエンド", "project": "プロジェクト"},
+    "menu": {"covers": "カバーの詳細", "prompting": "プロンプトの書き方", "agents": "エージェントスキル", "agents/workflows": "ワークフロー", "agents/http-api": "エージェント向け HTTP API", "profile": "このコンピューターの速度を測る", "packages": "モデルパッケージとライセンス（英語）"},
+    "images": {
+      "title": "アートワーク用の画像モデル",
+      "intro": "アプリは [sd.cpp](SDCPP) を使い、次の {families} 系列（{models} サイズ）のモデルでアートワークを描けます。星印はおすすめのモデルです。どのサイズも下の設定とエンジン `{pin}` で実際に描き、画像を目で確認しています。ダウンロード容量には必要なテキストエンコーダーとデコーダーを含みます。複数のモデルが共有するファイルのダウンロードは一度だけです。",
+      "columns": ["モデル", "得意分野", "サイズとダウンロード容量", "ステップ数", "公開", "ライセンス"],
+      "tags": {"art": "イラスト", "photo": "写真", "text": "画像内の文字", "anime": "アニメ"},
+      "commercial": {"yes": "商用利用可", "no": "商用利用不可", "conditional": "条件付きで商用利用可"}
+    }
+  },
+  "ko": {
+    "name": "한국어",
+    "online": "온라인에서 사용해 보기", "online_text": "설치 없이 사용하려면 {place}에서 온라인으로 체험할 수 있습니다.",
+    "title": "내 컴퓨터에서 노래 한 곡을 끝까지",
+    "lead": "곡을 설명하고 가사를 넣으면, 다 만들어지기 전에 바로 들을 수 있습니다. 오픈 소스이고 무료이며, 곡은 내 컴퓨터에서 만들어집니다.",
+    "download": "{system}용 다운로드", "guide": "첫 곡 만들기", "version": "{version}의 새로운 기능",
+    "do": "할 수 있는 일",
+    "watch": "모든 곡을 영상으로", "watch_text": "멜로디와 비트, 가사를 따라 움직이는 41가지 화면을 동영상으로 저장할 수 있습니다.", "watch_link": "뮤직비디오 만들기",
+    "measured": "다른 모델과 비교", "measured_results": "전체 결과", "measured_speed": "내 컴퓨터에서의 속도",
+    "terminal": "터미널에서도 설치할 수 있습니다", "terminal_link": "필요한 사양",
+    "all": "모든 페이지",
+    "overview": "앱 한눈에 보기", "speed": "속도 비교",
+    "groups": {"start": "시작하기", "make": "곡 만들기", "finish": "듣기와 편집", "show": "아트워크와 영상", "every": "일상적인 사용", "models": "모델", "results": "평가", "reference": "명령과 API", "agents": "에이전트에서 사용하기", "machines": "하드웨어와 백엔드", "project": "프로젝트"},
+    "menu": {"covers": "커버 자세히 알아보기", "prompting": "프롬프트 작성법", "agents": "에이전트 스킬", "agents/workflows": "작업 흐름", "agents/http-api": "에이전트용 HTTP API", "profile": "이 컴퓨터의 속도 측정", "packages": "모델 패키지와 라이선스(영문)"},
+    "images": {
+      "title": "아트워크용 이미지 모델",
+      "intro": "앱은 [sd.cpp](SDCPP)를 통해 아래 {families}개 모델 계열({models}가지 크기)로 아트워크를 그립니다. 별표는 추천 모델입니다. 모든 크기를 아래 설정과 엔진 `{pin}`으로 실제로 그려 보고 그림을 눈으로 확인했습니다. 다운로드 크기에는 필요한 텍스트 인코더와 디코더가 포함됩니다. 여러 모델이 함께 쓰는 파일은 한 번만 다운로드합니다.",
+      "columns": ["모델", "잘하는 분야", "크기와 다운로드 용량", "스텝", "공개", "라이선스"],
+      "tags": {"art": "일러스트", "photo": "사진", "text": "그림 속 글자", "anime": "애니메이션"},
+      "commercial": {"yes": "상업적 이용 가능", "no": "상업적 이용 불가", "conditional": "조건부 상업적 이용 가능"}
+    }
+  }
+}

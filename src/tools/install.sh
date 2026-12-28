@@ -3,10 +3,10 @@
 #
 #   curl -fsSL https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/install.sh | sh
 #
-# With no arguments this does what the desktop client does on first start: it downloads the
+# On a first install with no arguments, the script downloads the
 # `acemusic` program for this computer from the latest release, checks it against the
 # published checksum, prepares the Python environment (`acemusic setup`) and downloads the
-# model files this computer's GPU needs (`acemusic download`).
+# model files this computer's GPU needs (`acemusic download`). Later installs only replace the CLI.
 #
 #   sh install.sh --archive FILE    install the program from a local archive, nothing else
 #   sh install.sh --rollback        put back the program the last install replaced
@@ -76,8 +76,8 @@ install_flash() {
     destination=$prefix/acemusic
     previous=$prefix/acemusic.previous
 
-    # Without --archive the program comes from the latest release, and the environment
-    # and models follow. With --archive only the program is installed.
+    # Only a first install from a release prepares an environment and fetches models.
+    # Replacing a CLI must not rerun the hardware-default setup.
     complete=false
     if [ "$rollback" = true ]; then
         [ -f "$previous" ] || { echo 'No previous installation to restore.' >&2; exit 1; }
@@ -103,7 +103,12 @@ install_flash() {
         chmod 755 "$temporary"
     fi
     "$temporary" --version
-    if [ -f "$destination" ]; then cp -p "$destination" "$previous"; fi
+    replaced=false
+    if [ -f "$destination" ]; then
+        cp -p "$destination" "$previous"
+        replaced=true
+        complete=false
+    fi
     mv -f "$temporary" "$destination"
     echo "Installed $destination"
 
@@ -129,6 +134,9 @@ install_flash() {
     if [ "$complete" = true ]; then
         echo 'Ready. Make a song:'
         echo "  $program run \"Warm jazz piano\" -o piano.flac"
+    elif [ "$replaced" = true ]; then
+        echo 'Existing settings and models were left unchanged.'
+        echo 'If a service is running, let any songs finish before restarting it.'
     elif [ "$rollback" = false ]; then
         echo "Next: $program setup (Python environment), then $program download (models)."
         echo 'For a developer-managed environment, set ACEMUSIC_PYTHON to its interpreter.'

@@ -11,10 +11,6 @@ class StreamPlayer extends AudioWorkletProcessor {
     this.report = 0;
     this.port.onmessage = ({data}) => {
       if (data.kind === "chunk") this.chunks.push(data);
-      if (data.kind === "recording") {
-        this.chunks = data.chunks;
-        this.cursor = 0;
-      }
       if (data.kind === "play") this.play = data.value;
       if (data.kind === "seek") { this.position = data.position; this.cursor = 0; }
       if (data.kind === "end") this.finished = true;
@@ -51,7 +47,9 @@ class StreamPlayer extends AudioWorkletProcessor {
         state = "playing";
       }
     }
-    if (state !== this.state || ++this.report >= 12) {
+    // The page needs the position about ten times a second (36 blocks of 128 frames); more
+    // often only makes it redraw the player for nothing.
+    if (state !== this.state || (state === "playing" && ++this.report >= 36)) {
       this.port.postMessage({state, position: this.position});
       this.state = state; this.report = 0;
     }

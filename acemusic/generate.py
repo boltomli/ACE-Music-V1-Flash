@@ -50,8 +50,6 @@ def generate(args):
             abc=args.abc,
             music=True,
             score=args.score.read_text(encoding="utf-8") if args.score else None,
-            sampler="ab3",
-            steps=15,
             cfg_scale=1,
             fixed_window=True,
             streaming=not args.whole_song,

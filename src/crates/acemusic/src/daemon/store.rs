@@ -86,6 +86,18 @@ impl Job {
             "draft".into()
         };
         song["cover"] = json!(format!("/api/sessions/{}/cover?v={version}", self.id));
+        // Only songs that have one carry a comment, so every other reply stays as it was.
+        if let Some(comment) = self
+            .song
+            .get("comment")
+            .filter(|value| super::library::truthy(value))
+        {
+            song["comment"] = comment.clone();
+        }
+        // An upload has a checkpoint only once it has been encoded into latents and tokens.
+        if self.options.get("upload").is_some() && self.checkpoint.is_some() {
+            song["encoded"] = json!(true);
+        }
         if let Some(map) = song.as_object_mut() {
             map.remove("cover_upload");
             map.remove("cover_version");
@@ -108,6 +120,31 @@ pub struct Store {
     order: Vec<String>,
     next_order: u64,
     sequences: HashMap<String, u64>,
+    // Live counters are not checkpoints. Keep only the latest reading per running job.
+    progress: HashMap<String, Value>,
+}
+
+/// Rename a song's folder, waiting briefly for files in it to be released.
+///
+/// Windows refuses to move a folder while a file in it is open or mapped: the executor maps
+/// `audio.f32` while it reads a playback range, an export or a cover from it. Those finish
+/// within a second or two, so try again for about three seconds before reporting the error.
+fn rename_when_released(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut attempts = 0;
+    loop {
+        match fs::rename(from, to) {
+            Err(error)
+                if cfg!(windows)
+                    && attempts < 30
+                    && (error.kind() == std::io::ErrorKind::PermissionDenied
+                        || error.raw_os_error() == Some(32)) =>
+            {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
 }
 
 /// JSON files are written to a temporary file and then renamed into place.
@@ -191,6 +228,7 @@ impl Store {
             order,
             next_order,
             sequences: HashMap::new(),
+            progress: HashMap::new(),
         })
     }
 
@@ -215,6 +253,7 @@ impl Store {
     fn forget(&mut self, id: &str) {
         self.jobs.remove(id);
         self.sequences.remove(id);
+        self.progress.remove(id);
         self.order.retain(|key| key != id);
     }
 
@@ -230,9 +269,9 @@ impl Store {
         let has_source = source.try_exists()?;
         fs::create_dir(&staging)?;
         let result = (|| {
-            fs::rename(&song, &staged_song)?;
+            rename_when_released(&song, &staged_song)?;
             if has_source {
-                fs::rename(&source, &staged_source)?;
+                rename_when_released(&source, &staged_source)?;
             }
             self.put_document("library", library)
         })();
@@ -257,6 +296,18 @@ impl Store {
 
     pub fn jobs(&self) -> Result<Vec<Job>> {
         self.order.iter().map(|id| self.get(id)).collect()
+    }
+
+    /// The songs that wait for the models, in the order of the library. The scheduler looks for
+    /// them many times a second, so the rest of the library is not copied for it.
+    pub fn waiting(&self) -> Vec<Job> {
+        self.order
+            .iter()
+            .filter_map(|id| self.jobs.get(id))
+            .map(|saved| &saved.job)
+            .filter(|job| job.enqueued && job.status == "queued")
+            .cloned()
+            .collect()
     }
 
     /// Append the event to events.jsonl, then save the service snapshot.
@@ -315,6 +366,9 @@ impl Store {
             self.next_order += 1;
             self.order.push(job.id.clone());
         }
+        if !matches!(job.status.as_str(), "running" | "pausing" | "paused") {
+            self.progress.remove(&job.id);
+        }
         self.jobs.insert(job.id.clone(), saved);
         Ok(())
     }
@@ -357,9 +411,17 @@ impl Store {
         self.save(job, events)
     }
 
+    pub fn progress(&self, id: &str) -> Option<&Value> {
+        self.progress.get(id)
+    }
+
     pub fn events(&self, id: &str, since: u64) -> Result<Vec<Value>> {
         self.get(id)?;
-        let file = File::open(self.root.join(id).join("events.jsonl"))?;
+        let file = match File::open(self.root.join(id).join("events.jsonl")) {
+            // The song was just asked for and its first event is not written yet.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            file => file?,
+        };
         let mut events = Vec::new();
         for line in BufReader::new(file).lines() {
             let mut event: Value = serde_json::from_str(&line?)?;
@@ -434,13 +496,24 @@ impl Store {
             }
             "progress" => {
                 let event = fact["data"].clone();
+                if event["event"] == "generation_progress" {
+                    // Advance the validated engine sequence, but skip the event log
+                    // and its fsync. Replaying old percentages would mislead listeners.
+                    self.jobs.get_mut(id).context("Missing session")?.job = job;
+                    self.progress.insert(id.to_owned(), event);
+                    return Ok(true);
+                }
                 if event["event"] == "audio" {
                     let start = event["start"].as_u64().unwrap_or(u64::MAX);
                     let end = event["end"].as_u64().unwrap_or(0);
-                    if start != job.samples || end < start {
+                    // A finished recording can take the place of what was played while it was
+                    // made; it is never shorter.
+                    let replaced = event["replaced"] == true && start == 0 && end >= job.samples;
+                    if !replaced && (start != job.samples || end < start) {
                         bail!("Invalid committed audio range");
                     }
                     job.samples = end;
+                    self.progress.remove(id);
                 }
                 events.push(event);
             }
@@ -501,6 +574,15 @@ impl Store {
                 job.status.as_str(),
                 "running" | "pausing" | "dispatching" | "preparing"
             ) {
+                // The song goes on at the ACE Music API and is paid for: resuming fetches it.
+                if job.saved_status == "paused"
+                    && job.options["model"] == acemusic::addons::API_MODEL
+                {
+                    job.samples = job.saved_samples;
+                    job.intent = None;
+                    self.transition(&mut job, "paused")?;
+                    continue;
+                }
                 self.transition(&mut job, "failed")?;
                 self.save(
                     &job,
@@ -559,6 +641,70 @@ mod tests {
     }
 
     #[test]
+    fn only_the_songs_that_wait_are_handed_to_the_scheduler() {
+        let directory = TestDirectory::new();
+        let mut store = Store::open(&directory.0).unwrap();
+        let mut waiting = Vec::new();
+        for (n, status, enqueued) in [
+            (1, "complete", false),
+            (2, "queued", true),
+            (3, "queued", false),
+            (4, "running", true),
+            (5, "queued", true),
+        ] {
+            let mut one = job();
+            one.id = format!("{n:032}");
+            one.status = status.into();
+            one.enqueued = enqueued;
+            if status == "queued" && enqueued {
+                waiting.push(one.id.clone());
+            }
+            store.save(&one, Vec::new()).unwrap();
+        }
+        let found: Vec<_> = store.waiting().into_iter().map(|one| one.id).collect();
+        assert_eq!(found, waiting);
+    }
+
+    #[test]
+    fn progress_is_live_and_does_not_advance_the_event_cursor() -> Result<()> {
+        let directory = TestDirectory::new();
+        let mut store = Store::open(&directory.0)?;
+        let job = job();
+        store.save(&job, vec![])?;
+        let mut fact = json!({"job":job.id,"attempt":job.attempt,"sequence":1,"kind":"started"});
+        assert!(store.fact(&fact)?);
+        fact["kind"] = json!("progress");
+        for seq in 2..=3 {
+            fact["sequence"] = json!(seq);
+            fact["data"] =
+                json!({"event":"generation_progress","stage":"dit","current":seq-1,"total":8});
+            assert!(store.fact(&fact)?);
+            assert!(!store.fact(&fact)?);
+        }
+        assert_eq!(store.progress(&job.id), Some(&fact["data"]));
+        assert!(store.events(&job.id, 1)?.is_empty());
+        assert!(Store::open(&directory.0)?.progress(&job.id).is_none());
+        fact["sequence"] = json!(4);
+        fact["data"] = json!({"event":"audio","start":0,"end":48000});
+        assert!(store.fact(&fact)?);
+        assert!(store.progress(&job.id).is_none());
+        assert_eq!(store.events(&job.id, 1)?[0]["seq"], 2);
+        Ok(())
+    }
+
+    #[test]
+    fn a_song_just_asked_for_has_no_events_yet() -> Result<()> {
+        let directory = TestDirectory::new();
+        let mut store = Store::open(&directory.0)?;
+        let job = job();
+        store.save(&job, vec![])?;
+        let _ = fs::remove_file(directory.0.join(&job.id).join("events.jsonl"));
+        assert!(store.events(&job.id, 0)?.is_empty());
+        assert!(store.events(&"c".repeat(32), 0).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn failed_library_write_restores_song_and_transcription_source() -> Result<()> {
         let directory = TestDirectory::new();
         let root = directory.0.join("versions");
@@ -574,6 +720,55 @@ mod tests {
         assert_eq!(fs::read(source.join("song.flac"))?, b"audio");
         assert!(store.get(&job.id).is_ok());
         assert!(Store::open(&root)?.get(&job.id).is_ok());
+        Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn deleting_waits_for_a_file_in_the_song_to_be_released() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let directory = TestDirectory::new();
+        let root = directory.0.join("versions");
+        let mut store = Store::open(&root)?;
+        let job = job();
+        store.save(&job, vec![])?;
+        let audio = root.join(&job.id).join("audio.f32");
+        fs::write(&audio, [0u8; 16])?;
+        // As while the executor reads a playback range: the file is open and may not be
+        // moved, which keeps Windows from moving its folder.
+        let open = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1) // FILE_SHARE_READ
+            .open(&audio)?;
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            drop(open);
+        });
+        store.delete_song(&job.id, &json!({}))?;
+        release.join().unwrap();
+        assert!(!root.join(&job.id).exists());
+        assert!(store.get(&job.id).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn a_comment_is_public_only_when_the_song_has_one() -> Result<()> {
+        let directory = TestDirectory::new();
+        let mut store = Store::open(&directory.0)?;
+        let mut song = job();
+        song.song = json!({"title": "Song"});
+        assert!(song.public()["song"].get("comment").is_none());
+        song.song["comment"] = json!("");
+        assert!(song.public()["song"].get("comment").is_none());
+        song.song["comment"] = json!("Keep the second chorus");
+        assert_eq!(song.public()["song"]["comment"], "Keep the second chorus");
+        store.save(&song, vec![])?;
+        drop(store);
+        let reopened = Store::open(&directory.0)?;
+        assert_eq!(
+            reopened.get(&song.id)?.public()["song"]["comment"],
+            "Keep the second chorus"
+        );
         Ok(())
     }
 
@@ -662,5 +857,39 @@ mod tests {
             first.song
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_finished_recording_replaces_what_was_played_and_a_crash_keeps_a_paid_song() {
+        let directory = TestDirectory::new();
+        let mut store = Store::open(&directory.0).unwrap();
+        let mut song = job();
+        song.options = json!({"model": "acemusic-api"});
+        let (id, attempt) = (song.id.clone(), song.attempt.clone());
+        store.save(&song, vec![]).unwrap();
+        let mut sequence = 0;
+        let mut send = |store: &mut Store, mut fact: Value| {
+            sequence += 1;
+            fact["job"] = json!(id);
+            fact["attempt"] = json!(attempt);
+            fact["sequence"] = json!(sequence);
+            store.fact(&fact)
+        };
+        let audio = |start: u64, end: u64, replaced: bool| {
+            json!({"kind": "progress", "data":
+                {"event": "audio", "start": start, "end": end, "replaced": replaced}})
+        };
+        assert!(send(&mut store, json!({"kind": "started"})).unwrap());
+        assert!(send(&mut store, audio(0, 96000, false)).unwrap());
+        let checkpoint = json!({"kind": "checkpoint", "file": format!("compute-{attempt}.npz"),
+            "samples": 96000, "status": "paused"});
+        assert!(send(&mut store, checkpoint).unwrap());
+        assert!(send(&mut store, audio(0, 100000, true)).unwrap());
+        assert_eq!(store.get(&id).unwrap().samples, 100000);
+        // A recording is never replaced by a shorter one.
+        assert!(send(&mut store, audio(0, 1000, true)).is_err());
+        store.recover().unwrap();
+        let kept = store.get(&id).unwrap();
+        assert_eq!((kept.status.as_str(), kept.samples), ("paused", 96000));
     }
 }

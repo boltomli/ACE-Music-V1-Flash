@@ -1,6 +1,25 @@
-"""Variable-step AB3 flow solver: one midpoint step, then AB2, then AB3."""
+"""Flow integration shared by audio backends."""
 
 import math
+
+
+DEFAULT_SAMPLER = "midpoint"
+
+
+def evaluations(sampler, steps):
+    """A midpoint interval uses two model calls. AB3 only doubles the first."""
+    return 2 * steps if sampler == "midpoint" else steps + int(sampler == "ab3")
+
+
+def midpoint(initial, grid, velocity, update):
+    """Explicit second-order midpoint on a descending, possibly shifted grid."""
+    state = initial
+    for index, (start, end) in enumerate(zip(grid, grid[1:])):
+        h = start - end
+        first = velocity(state, start, index, False)
+        middle = update(state, first, h / 2)
+        state = update(state, velocity(middle, start - h / 2, index, True), h)
+    return state
 
 
 def default_steps(sampler):

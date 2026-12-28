@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from acemusic.host.encoding import UTF8_ENVIRONMENT, child_environment, utf8_streams
+from acemusic.host.tools import tool_path
 from acemusic.process import Worker
 
 
@@ -30,10 +31,20 @@ class Streams(unittest.TestCase):
         self.assertEqual(output.getvalue(), "B♭ major")
 
     def test_the_child_environment_adds_utf8_without_losing_anything(self):
-        environment = child_environment({"PATH": "/bin", "PYTHONIOENCODING": "gbk"})
+        with patch("sys.platform", "linux"):
+            environment = child_environment({"PATH": "/bin", "PYTHONIOENCODING": "gbk"})
         self.assertEqual(environment["PATH"], "/bin")
         for name, value in UTF8_ENVIRONMENT.items():
             self.assertEqual(environment[name], value)
+
+    def test_the_child_environment_drops_tls_key_logging(self):
+        # A relative key-log path left by a launcher would be opened in the worker's
+        # working directory when vLLM's aiohttp builds an SSL context.
+        environment = child_environment({"PATH": "/bin", "SSLKEYLOGFILE": "virtual_file.log"})
+        self.assertNotIn("SSLKEYLOGFILE", environment)
+        self.assertEqual(environment["PATH"], tool_path("/bin"))
+        with patch.dict(os.environ, {"SSLKEYLOGFILE": "virtual_file.log"}):
+            self.assertNotIn("SSLKEYLOGFILE", child_environment())
 
 
 class WorkerEncoding(unittest.TestCase):

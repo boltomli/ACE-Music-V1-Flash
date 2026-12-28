@@ -3,10 +3,12 @@
 <h3 align="center">Loop Is All You Need for SOTA Music Generation</h3>
 <p align="center">
     <a href="https://acemusic.ai"><img src="https://img.shields.io/badge/ACE%20Music-acemusic.ai-111111" alt="ACE Music"></a>
+    <a href="https://arxiv.org/abs/2612.40640"><img src="https://img.shields.io/badge/arXiv-2612.40640-B31B1B?logo=arxiv&logoColor=white" alt="論文"></a>
     <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face"></a>
     <a href="https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face Space"></a>
     <a href="https://modelscope.cn/models/acemusic/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/ModelScope-model-624AFF?logo=modelscope&logoColor=white" alt="ModelScope"></a>
     <a href="https://acemusic.ai/acemusic-v1-flash/"><img src="https://img.shields.io/badge/Project-page-2EA44F" alt="プロジェクトページ"></a>
+    <a href="https://ace-music.github.io/ACE-Music-V1-Flash/ja/"><img src="https://img.shields.io/badge/Docs-guide-EA580C" alt="ドキュメント"></a>
     <a href="https://discord.gg/PeWDxrkdj7"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Discord"></a>
 </p>
 
@@ -15,6 +17,7 @@
 **ACE Music v1 Flash** は、ACE Music v1 をローカル推論専用に学習したモデルです。ACE Music v1 は [AA](https://artificialanalysis.ai/music/leaderboard/vocals) で 1 位にランクされています。Flash は高速な推論に加え、[WSB](https://huggingface.co/datasets/m-a-p/WildSongBench) と [ASB](docs/RESULTS.md#ace-song-bench-asb) で比較した重み公開モデルの中で、曲の品質とプロンプトへの忠実度の両方で最高点を記録しています。[Qwen3.5 2B](https://huggingface.co/Qwen/Qwen3.5-2B-Base) を [**ループ型 Transformer**](https://arxiv.org/abs/2610.23036) に改変したモデルを基盤とし、手元のコンピューターで、再生にかかる時間より短い時間で曲全体をストリーミング生成します。オープンソースで無料、ローカル実行を第一に考えています。インストールせずに試すには、オンラインの [acemusic.ai](https://acemusic.ai/acemusic-v1-flash/) をご利用ください。
 
 <p align="center">
+  <a href="docs/MODELS.md"><b>モデル</b></a> ·
   <a href="#install"><b>インストール</b></a> ·
   <a href="#evaluation"><b>評価</b></a> ·
   <a href="#architecture"><b>アーキテクチャ</b></a> ·
@@ -27,13 +30,35 @@
 </p>
 
 <p align="center">
-  <img src="../../images/app-page.gif" alt="ローカルで動作する acemusic のページ。左に「作曲」、中央に曲のライブラリ、右に現在の曲があり、下部のプレイヤーで曲を再生しています" width="100%">
+  <img src="../../images/app-page.webp" alt="説明と歌詞を書いて「生成」を押すと、曲ができあがる前に聴き始められ、楽譜も見られる" width="100%">
 </p>
+
+<p align="center">
+  <a href="docs/APP.md#the-studio"><img src="../../images/editor-stems.jpg" alt="編集画面で分離した曲。上に映像、各ステムがそれぞれのトラックに並び、下にボーカルの音符と歌詞がある" width="32%"></a>
+  <a href="docs/APP.md#spin-new-songs-one-after-another"><img src="../../images/spin.webp" alt="Spin：ディスクを選んで始め、City Pop とサックスを加えると、次の曲に反映される" width="32%"></a>
+  <a href="docs/APP.md#music-videos"><img src="../../images/music-video.webp" alt="1 本のミュージックビデオに含まれる場面。どれも曲そのものをもとに描かれている" width="32%"></a>
+</p>
+
+<p align="center">📖 その他の機能と使い方：<a href="https://ace-music.github.io/ACE-Music-V1-Flash/ja/"><b>ドキュメントサイト</b></a></p>
+
+<a id="models"></a>
+
+デスクトップアプリでは、同じ画面で[楽曲・音声・効果音のモデル](docs/MODELS.md)を使えます。
+
+<a id="what-flash-can-do"></a>
+
+### Flash の主な機能
 
 - 🎤 **1 つのプロンプトから曲全体を生成できます。** 曲の説明と任意の歌詞から、最大 10 分の 48 kHz ステレオで、30 言語の歌唱曲やインストゥルメンタルを生成します。
 - ⚡ **生成しながら聴けます。** RTX 5090 では 4.4 秒、M5 Max では 10.7 秒で最初のオーディオが出力されます。3 分 40 秒の曲が 55 秒で完成します。
-- 💻 **手元のハードウェアで動かせます。** Apple silicon、NVIDIA、AMD、Vulkan、CPU に対応し、メモリ 8 GB のノート PC 用 GPU でも動作します。
-- 🎼 **楽譜を自由に編集できます。** Flash は最初にメロディーとコードを ABC 記譜法で書き出し、編集した内容に沿って曲を生成できます。用意した曲のカバーも作れます。
+- 💻 **手元のハードウェアで動かせます。** Apple silicon、NVIDIA、AMD、Vulkan、CPU に対応し、メモリ 8 GB のノート PC 用 GPU でも動作します。GPU がなくても、[API キーでオンライン生成](docs/APP.md#songs-made-online)できます。
+- 🎼 **楽譜を自由に編集できます。** Flash は最初にメロディーとコードを ABC 記譜法で書き出し、編集した内容に沿って曲を生成できます。用意した曲のカバーも作れます。歌声だけをオクターブ単位で移動したり、楽譜全体を移調したりできます。
+- 🎚️ **ステム、MIDI、新しい声。** audio.cpp のモデルで、生成した曲でもアップロードした曲でも、ボーカル、ドラム、ベースなどに分けられます。[スタジオの使い方](docs/APP.md#the-studio)を参照してください。
+- 📻 **Spin。** 新しい曲が次々に流れます。聴きながらジャンル、楽器、雰囲気、声、歌詞を変えられます。[Spin の使い方](docs/APP.md#spin-new-songs-one-after-another)を参照してください。
+- 🖼️ **アートワーク。** 39 種類の画像モデルから選び、曲のジャケットを自分のコンピューターで描けます。[アートワーク](docs/APP.md#artwork)を参照してください。
+- 🎬 **ミュージックビデオ。** 曲そのものをもとに描く 41 種類のテーマがあり、このコンピューターやオンラインサービスの動画モデルでクリップを生成することもできます。16:9、9:16、1:1 の MP4 で保存できます。[ミュージックビデオ](docs/APP.md#music-videos)を参照してください。
+- 🎞️ **すべてを 1 つの編集画面で。** 曲、ステム、音声、効果音、動画、画像、テキストを好きなだけのトラックに並べられます。素材はタイムライン上でモデルに生成させることができ、AI エージェントも一緒に編集できます。[編集](docs/APP.md#the-editor)を参照してください。
+- 🎛️ **Plan · JSON** 音声を生成する前にプランを確認し、説明、言語、テンポ、調、拍子、長さを編集できます。生成設定は JSON で保存し、再利用できます。
 - 🧰 **1 つのプログラムであらゆる用途に対応します。** `acemusic` は、デスクトップアプリ、Web ページ、コマンドライン、HTTP API 付きのバックグラウンドサービス、エージェントスキルを兼ねています。
 
 <a id="install"></a>
@@ -42,11 +67,12 @@
 
 **アプリをダウンロードします。** [最新リリース](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest) にインストーラーがあります。macOS 用は `.dmg`、Windows 用はセットアップ用の `.exe` または `.msi`、Linux 用は `.deb`、`.rpm`、`.AppImage` です。初回起動時に、GPU に合った構成を自動で選択し、モデルをダウンロードします。最新版を直接ダウンロード：[macOS（Apple シリコン）](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/ACE-Music-macOS-arm64.dmg) · [Windows](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/ACE-Music-Windows-x64-setup.exe) · [Linux AppImage](https://github.com/ACE-Music/ACE-Music-V1-Flash/releases/latest/download/ACE-Music-Linux-x86_64.AppImage)。以降はアプリが自動でアップデートします。
 
-**macOS で「ACE Music」は壊れているため開けません、と表示される場合：** アプリはまだ Apple の署名を受けていません。アプリケーションフォルダに移動し、ターミナルで次のコマンドを実行してから、もう一度開いてください。
+**macOS で初めて開くとき**
 
-```sh
-xattr -cr "/Applications/ACE Music.app"
-```
+1. `.dmg` を開き、**ACE Music** を「アプリケーション」フォルダにドラッグして、そこから開きます。
+2. macOS がアプリを検証できないと表示されたら、入手元が信頼できることを確認してください。「システム設定」→「プライバシーとセキュリティ」で下にスクロールし、「このまま開く」をクリックします。macOS 14 では、Finder で **ACE Music** を右クリックして「開く」を選ぶこともできます。
+
+アプリが「壊れている」と表示された場合は、そのアプリを削除し、上記の公式リリースページから再度ダウンロードしてください。[Apple の説明](https://support.apple.com/ja-jp/102445)
 
 **ターミナルからもインストールできます。** 1 行のコマンドで、プログラム、Python 環境、GPU に合ったモデルをインストールします。
 
@@ -69,6 +95,8 @@ acemusic run "your description of the song" --lyrics-file lyrics.txt -o song.fla
 
 📖 **[インストールガイド](docs/INSTALL.md)**：マシンごとの要件（ディスク容量は約 13 GB、GPU メモリは 8 GB 以上）、すべてのバックエンドと精度、ソースからのインストールを説明しています。
 
+「**プロンプト**」では、サンプルを出典、言語、スタイルで絞り込めます。サンプルを選んで変わるのは、説明と歌詞だけです。再生バーの音量調整は再生にだけ効き、書き出すオーディオは変わりません。
+
 <a id="evaluation"></a>
 
 ## 評価
@@ -89,6 +117,7 @@ acemusic run "your description of the song" --lyrics-file lyrics.txt -o song.fla
   <img src="../../images/speed-light.svg" alt="11 台のマシンでの最初のオーディオが出るまでの時間と RTF（実時間係数）。すべてのマシンで再生時間より短い時間で生成できます" width="100%">
 </picture>
 
+- **総合。** WildSongBench で、Flash は重み公開モデルの中で最初のオーディオが最も速く、総合指数も最も高い 83.28 です。総合指数は、YuE2 論文と同じ方法で計算した品質指数とテキスト一致指数の平均です。これを上回るのは Mureka 9（83.94）だけで、最初のオーディオまでに 16 秒かかります。計算に使った値は[評価結果](docs/RESULTS.md#quality-and-speed-overview)にあります。
 - **品質。** YuE2 論文で使われているベンチマーク WildSongBench で、Flash は重み公開モデルの中で最高の SongBench スコア 6.582 を記録し、YuE2 の 6.494 を上回っています。
 - **制御。** Flash はプロンプトへの忠実度も最も高く、Q3O で 4.791 を記録しています。Q3O は、曲が説明にどれほど合っているかを Qwen3-Omni で評価する指標です。YuE2 論文の表に掲載されたシステムでは、ホスト型も公開型も、このスコアを上回っていません。
 - **速度。** 測定したすべてのマシンで、再生時間より短い時間で曲を生成できます。生成速度は、RTX 5090 では再生速度の 8 倍、16 GB の Radeon では 1.2 倍です。
@@ -99,7 +128,7 @@ acemusic run "your description of the song" --lyrics-file lyrics.txt -o song.fla
 
 ## アーキテクチャ
 
-**ループ型 Transformer。** 言語モデルは Qwen3.5 2B をベースに、24 層を 32 層として使います。中央の 8 層をコアとし、デフォルトではトークンごとに 2 回通過します。同じ重みで、通過回数を 1 回、2 回、3 回から選べます。各通過の前に、小さな再帰処理によって、コアがこれから読み込む情報に前回の通過から保持している状態を混ぜ合わせます。これにより、2 回目のパスで 1 回目の結果を洗練させます。Flash は小さなモデルの重みとメモリ使用量で、大きなモデルに相当する深さの処理を行えるため、ノート PC でも動作します。
+**ループ型 Transformer。** 言語モデルは Qwen3.5 2B の 24 層を 32 層として使います。構成は [Towards Looped Models Done Right](https://arxiv.org/abs/2610.23036) の「入口・コア・出口」（prelude–recurrent block–coda）です。中央の 8 層がコア（recurrent block）で、デフォルトではトークンごとに 2 回通過します。同じ重みで、通過回数を 1 回、2 回、3 回から選べます。各通過の前に、前回の通過から保持している状態へ入口の層の出力を混ぜ合わせます。これにより、2 回目の通過で 1 回目の結果を洗練させます。Flash は小さなモデルの重みとメモリ使用量で、大きなモデルに相当する深さの処理を行えるため、ノート PC でも動作します。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../images/loop-dark.svg">
@@ -142,9 +171,12 @@ acemusic run "your description of the song" --lyrics-file lyrics.txt -o song.fla
 | `acemusic examples` | 30 言語、200 件のプロンプト例を表示します。`run --example ID` で使用できます |
 | `acemusic list` / `show SONG` | ライブラリの一覧と、1 曲の計画、歌詞、楽譜を表示します |
 | `acemusic retake SONG --at 30` | 最初の 30 秒を残して、残りを生成し直します |
-| `acemusic export SONG -o song.mp3` | 曲を FLAC、MP3、WAV 形式で保存します |
+| `acemusic export SONG -o song.mp3` | 曲を FLAC、MP3、WAV、AAC（`.m4a`）、Opus、Ogg Vorbis（`.ogg`）形式で保存します |
+| `acemusic separate SONG -o stems/` | インストール済みの audio.cpp モデルで曲をステムに分けます |
+| `acemusic picture SONG` | インストール済みの画像モデルで曲のアートワークを描きます |
 | `acemusic service start` / `stop` | バックグラウンドでモデルを読み込むか、解放します |
 | `acemusic profile` | このコンピューターのベンチマークを実行します |
+| `acemusic update` | 新しいリリースが公開されているかを確認します |
 
 コーディングエージェントは、同梱のスキル [skills/acemusic](skills/acemusic/guide.md) を通じて `acemusic` をインストールして操作できます。
 
@@ -154,22 +186,29 @@ npx skills add ACE-Music/ACE-Music-V1-Flash
 
 Claude Code では、`/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`、続いて `/plugin install acemusic@acemusic` を実行します。Gemini では、`gemini skills install https://github.com/ACE-Music/ACE-Music-V1-Flash.git --path skills/acemusic` を実行します。
 
+アプリでは、**設定** › **AI アシスタント**からワンクリックで ChatGPT、Claude、Cursor、Gemini CLI に追加できます。ページでは、お使いのコンピューターの言語モデルで[歌詞と説明を書く](docs/APP.md#write-lyrics-and-descriptions)こともでき、エディターのアシスタントも同じモデルを使います。
+
 <a id="docs"></a>
 
 ## ドキュメント
 
+同じガイドは[ドキュメントサイト](https://ace-music.github.io/ACE-Music-V1-Flash/ja/)でも読めます。一覧や検索にはこちらが便利です。
+
 | ドキュメント | 内容 |
 | --- | --- |
 | [インストールとモデル](docs/INSTALL.md) | 各種マシンと精度、8 GB モード、ソースからのインストール、モデルの保存先 |
+| [オプションの audio.cpp バックエンド](docs/AUDIOCPP.md) | 音楽、読み上げ、効果音用のローカル GGUF モデル、ビルドの選択と復元 |
+| [sd.cpp で画像モデルを使う](docs/SDCPP.md) | アートワークのモデル、自分の重み、エンジンの更新と巻き戻し |
 | [Moore Threads GPU](docs/MUSA.md) | MUSA 環境を手動で準備する方法：PyTorch、vLLM、MATE、およびこのカードで使える精度 |
 | [コマンドライン](docs/CLI.md) と [コマンドリファレンス](skills/acemusic/references/cli.md) | タスク別の全コマンドと、すべてのオプション |
-| [アプリガイド](docs/APP.md) と [デスクトップクライアント](docs/desktop.md) | Web ページとデスクトップアプリでの曲の作成、編集、カバー、ライブラリ、設定 |
+| [アプリガイド](docs/APP.md) と [デスクトップクライアント](docs/desktop.md) | Web ページとデスクトップアプリでの曲の作成、編集、カバー、Spin、スタジオ、アートワーク、ミュージックビデオ、ライブラリ、設定 |
 | [HTTP API](docs/API.md) | サービスが受け付けるすべてのリクエストと使用例 |
-| [カバー](docs/COVER.md) | 採譜した楽譜に基づく曲のカバー |
-| [プロンプトの書き方（英語）](../../PROMPTING.md) | 説明文と歌詞の書き方、およびそれより優先される設定 |
+| [カバー](docs/COVER.md) | 原曲の音声または ABC 楽譜を使ったカバー |
+| [プロンプトの書き方](docs/PROMPTING.md) | 説明文と歌詞の書き方、およびそれより優先される設定 |
 | [仕組み](docs/HOW_IT_WORKS.md) | 3 つのモデル、ループ型 Transformer、ストリーミング |
 | [評価結果](docs/RESULTS.md) と [再現方法](docs/REPRODUCE.md) | 品質と速度に関するすべての表、YuE2 論文の各行、プロンプト、シード、評価器 |
 | [マシンのベンチマーク](docs/PROFILE.md) | `acemusic profile` と結果の読み方 |
+| [Hygon DCU](docs/HYGON_DCU.md) | DTK 環境を手動で準備する方法：PyTorch、Triton、vLLM、およびこのカードで使える精度 |
 | [開発](docs/DEVELOPMENT.md) | ソースからのビルド、フォルダー構成、テスト、内部インターフェース |
 | [謝辞とサードパーティコード](docs/ACKNOWLEDGEMENTS.md) | このモデルの基盤となった研究や技術と、同梱コードのライセンス |
 
@@ -177,7 +216,7 @@ Claude Code では、`/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`、�
 
 ## ライセンス
 
-このリポジトリのソースコードは [Apache License 2.0](../../../LICENSE) でライセンスされています。モデルの重みは [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) に基づいて公開されています。サードパーティのコンポーネントにはそれぞれのライセンスが適用され、[謝辞とサードパーティコード](docs/ACKNOWLEDGEMENTS.md) に一覧を掲載しています。
+このリポジトリのソースコードは [Apache License 2.0](../../../LICENSE) でライセンスされています。Flash の重みは [ACE Music v1 Flash Community License Agreement](https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE) に基づいて公開されています。サードパーティのコンポーネントにはそれぞれのライセンスが適用され、[謝辞とサードパーティコード](docs/ACKNOWLEDGEMENTS.md) に一覧を掲載しています。 [モデルパッケージとライセンス](../../catalog/models.md)
 
 <a id="citation"></a>
 
@@ -186,13 +225,27 @@ Claude Code では、`/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`、�
 研究や開発などで Flash が役立った場合は、以下を引用してください。
 
 ```BibTeX
-@misc{acemusic2026flash,
+@misc{gong2026acemusicv1flash,
 	title={ACE Music v1 Flash: Loop Is All You Need for SOTA Music Generation},
-	author={Junmin Gong, Yulin Song, Wenxiao Zhao, Sen Wang, Shengyuan Xu, Jing Guo, Ruibin Yuan, Junyan Jiang},
-	howpublished={\url{https://github.com/ACE-Music/ACE-Music-V1-Flash}},
+	author={Junmin Gong and Junyan Jiang and Shengyuan Xu and Sen Wang and Yulin Song and Wenxiao Zhao and Jing Guo and Ruibin Yuan},
 	year={2026},
-	note={GitHub repository}
+	eprint={2612.40640},
+	archivePrefix={arXiv},
+	primaryClass={cs.SD},
+	url={https://arxiv.org/abs/2612.40640}
 }
 ```
 
 Flash は、ループ型 Transformer、Qwen3.5、DSpark、YuE2、εar-VAE2、SheetSage2、ACE-Step 1.5 などを基盤としています。[謝辞とサードパーティコード](docs/ACKNOWLEDGEMENTS.md) をご覧ください。
+
+<a id="star-history"></a>
+
+## スター数の推移
+
+<a href="https://www.star-history.com/?repos=ace-music%2Face-music-v1-flash&type=date&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=ace-music/ace-music-v1-flash&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=ace-music/ace-music-v1-flash&type=date&legend=top-left" />
+   <img alt="スター数の推移" src="https://api.star-history.com/chart?repos=ace-music/ace-music-v1-flash&type=date&legend=top-left" />
+ </picture>
+</a>

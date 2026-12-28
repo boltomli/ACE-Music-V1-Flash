@@ -11,6 +11,7 @@ import numpy as np
 
 from ...host.loading import model_load, report_model_loads
 from ...host.encoding import utf8_streams
+from ...solver import evaluations
 from ...lm.conditions import Condition, format_condition
 from ...host.logging_setup import configure, get_logger
 from ..audio import audio_handler, serve_requests
@@ -45,6 +46,8 @@ class Audio:
         }
 
     def generate(self, music_tokens, condition, reference, *, seed, redo, steps, scale, sampler, full_context):
+        if sampler == "midpoint" and "midpoint" not in self.program.ready:
+            raise RuntimeError("Rebuild acemusic-audio for midpoint support")
         prompt, lyric = self._texts(condition)
         np.save(self.folder / "music_tokens.npy", np.asarray(music_tokens, np.int32))
         np.save(self.folder / "reference.npy", np.asarray(reference, np.float32))
@@ -56,7 +59,7 @@ class Audio:
             "frames": int(frames),
             "model_frames": int(model_frames),
             "steps": steps,
-            "nfe": steps + int(sampler == "ab3"),
+            "nfe": evaluations(sampler, steps),
             "sampler": sampler,
             "condition_cache_hit": hit == "1",
             "condition_seconds": float(condition_seconds),

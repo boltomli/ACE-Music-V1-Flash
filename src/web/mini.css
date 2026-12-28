@@ -1,0 +1,64 @@
+/* The desktop client's small window (mini.html). The window is transparent: only what is drawn
+   here is on the desktop, over any wallpaper, light or dark. */
+:root { --text:#f6f6f6; --dim:#a4a4a8; --ink:#1b1820; color-scheme:dark;
+  font:13px/1.35 "Avenir Next","Segoe UI Variable Text","Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif }
+* { box-sizing:border-box }
+[hidden] { display:none !important }
+html,body { margin:0; height:100%; background:transparent; overflow:hidden; -webkit-user-select:none; user-select:none; cursor:default }
+body { color:var(--text) }
+button { display:grid; place-items:center; width:28px; height:28px; padding:0; border:0; border-radius:50%; background:transparent; color:var(--text); cursor:pointer }
+button:hover { background:rgb(255 255 255 / .14) }
+button:disabled { opacity:.35; cursor:default; background:transparent }
+button:focus-visible { outline:2px solid rgb(255 255 255 / .6) }
+button svg { width:16px; height:16px; fill:currentColor; pointer-events:none }
+button.line svg { fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round }
+body[data-playing=true] .i-play,body:not([data-playing=true]) .i-pause { display:none }
+body:not([data-look=pet]) #pet,body:not([data-look=player]) #player,body:not([data-look=card]) #card { display:none }
+
+/* The pet itself is drawn by pets.js and moved by pets.css. */
+#pet { position:relative; width:176px; height:196px }
+#figure { position:absolute; inset:0 }
+#figure svg { display:block; width:176px; height:196px; overflow:visible }
+#notes,#hearts,#zz { position:absolute; inset:0; pointer-events:none }
+:is(#notes,#hearts,#zz) i { position:absolute; opacity:0; font:700 20px/1 system-ui,sans-serif; color:#fff; text-shadow:0 0 3px rgb(0 0 0 / .6),0 1px 2px rgb(0 0 0 / .5) }
+#hearts i { color:#ff6f91 }
+[data-mood=play] #notes i,.loved #hearts i { animation:float 3.6s ease-out infinite }
+.loved #hearts i { animation-duration:1.8s } .loved #notes i { animation:none }
+:is(#notes,#hearts) i:nth-child(1) { left:14px } :is(#notes,#hearts) i:nth-child(2) { left:142px; animation-delay:1.2s !important } :is(#notes,#hearts) i:nth-child(3) { left:34px; animation-delay:2.4s !important }
+#hearts i:nth-child(2) { animation-delay:.6s !important } #hearts i:nth-child(3) { left:112px; animation-delay:1.2s !important }
+[data-mood=sleep] #zz i { animation:float 5.4s ease-out infinite }
+#zz i { left:128px } #zz i:nth-child(2) { animation-delay:1.8s !important; font-size:16px } #zz i:nth-child(3) { animation-delay:3.6s !important; font-size:13px }
+
+#bubble { position:absolute; z-index:2; top:4px; left:50%; transform:translateX(-50%); width:max-content; max-width:172px; margin:0; padding:5px 12px; border-radius:14px; background:#fff; color:var(--ink); font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; text-align:center; text-wrap:balance; box-shadow:0 2px 6px rgb(0 0 0 / .3); pointer-events:none }
+#pet nav { position:absolute; left:50%; bottom:4px; transform:translate(-50%,6px); display:flex; gap:2px; padding:3px 5px; border-radius:999px; background:rgb(19 19 19 / .92); box-shadow:0 0 0 1px rgb(255 255 255 / .14),0 1px 3px rgb(0 0 0 / .35); opacity:0; pointer-events:none; transition:opacity .16s,transform .16s }
+.over #pet nav,#pet nav:focus-within { opacity:1; transform:translate(-50%,0); pointer-events:auto }
+
+/* The pet's card. */
+#card { display:grid; justify-items:center; align-content:start; gap:10px; padding:10px 12px }
+#card > button { width:auto; height:32px; padding:0 18px; border-radius:99px; background:rgb(19 19 19 / .92); box-shadow:0 0 0 1px rgb(255 255 255 / .14),0 1px 3px rgb(0 0 0 / .35); font:600 12.5px/1 inherit; font-family:inherit }
+#card > button:hover { background:rgb(48 48 50 / .96) }
+.hatching #card > button { animation:card-told .5s ease-out 3.3s backwards }
+
+/* The mini player: the play bar as a card. */
+#player { position:absolute; inset:10px 12px 14px; display:grid; grid-template-columns:84px minmax(0,1fr) auto; grid-template-rows:auto 34px 18px; column-gap:14px; align-content:center; padding:12px 14px 12px 12px; border-radius:20px; background:rgb(19 19 19 / .96); box-shadow:0 0 0 1px rgb(255 255 255 / .12),0 4px 10px rgb(0 0 0 / .4) }
+#cover { grid-row:1 / 4; width:84px; height:84px; border-radius:14px; overflow:hidden; align-self:center;
+  background:repeating-radial-gradient(circle,transparent 0 4px,rgb(0 0 0 / .12) 4px 5px),conic-gradient(#ff8f3f,#f0477c 20%,#6b5bff 45%,#2fb7d8 62%,#f0477c 82%,#ff8f3f) }
+#cover img { width:100%; height:100%; object-fit:cover; pointer-events:none }
+.words { display:grid; min-width:0; align-self:start }
+.words > * { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+#title { font-size:14px; font-weight:700 }
+#state { font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums }
+.ways { display:flex; gap:2px; margin:-4px -6px 0 0 }
+.ways button { color:var(--dim) } .ways button:hover { color:var(--text) }
+.keys { grid-column:2 / 4; display:flex; align-items:center; justify-content:center; gap:14px }
+.keys svg { width:19px; height:19px } .keys .big { width:34px; height:34px } .keys .big svg { width:25px; height:25px }
+.time { grid-column:2 / 4; display:grid; grid-template-columns:34px minmax(0,1fr) 34px; align-items:center; gap:6px; font-size:11px; color:var(--dim); font-variant-numeric:tabular-nums }
+.time span:last-child { text-align:end }
+#seek { appearance:none; -webkit-appearance:none; width:100%; height:16px; margin:0; background:transparent; cursor:pointer }
+#seek:disabled { cursor:default }
+#seek::-webkit-slider-runnable-track { height:4px; border-radius:2px; background:linear-gradient(90deg,#fff var(--played,0%),rgb(255 255 255 / .2) 0) }
+#seek::-webkit-slider-thumb { -webkit-appearance:none; width:10px; height:10px; margin-top:-3px; border-radius:50%; background:#fff }
+#seek:disabled::-webkit-slider-thumb { opacity:0 }
+
+@keyframes float { 0% { opacity:0; transform:translateY(52px) scale(.7) } 20% { opacity:1 } 75% { opacity:.9 } 100% { opacity:0; transform:translateY(8px) rotate(14deg) } }
+.still * { animation:none !important; transition:none !important }

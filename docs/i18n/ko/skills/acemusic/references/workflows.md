@@ -70,7 +70,7 @@ acemusic score SONG_ID -o song.mid --json
 acemusic score SONG_ID -o song.musicxml --json
 ```
 
-`run`, `resume`, `retake`, `export`는 기존 악보를 오디오와 같은 위치에 저장합니다. 기본 형식은 ABC이며, `--score-output`은 `.abc`, `.mid`/`.midi`, `.xml`/`.musicxml` 확장자로 형식을 판단합니다. `--score-format abc|midi|musicxml`을 지정하면 확장자로 판단한 형식보다 우선합니다. 이 옵션들은 내보내기에만 영향을 줍니다. 악보 생성 과정은 기존과 동일하게 `run --abc`, `--score FILE` 또는 커버로 활성화합니다. 오디오를 내보낼 때는 채보를 시작하지 않습니다. `acemusic score`는 저장된 악보가 없으면 채보하는 기존 동작을 유지하며, 이때는 SheetSage2가 필요합니다.
+`run`, `resume`, `retake`, `export`는 기존 악보를 오디오와 같은 위치에 저장합니다. 기본 형식은 ABC이며, `--score-output`은 `.abc`, `.mid`/`.midi`, `.xml`/`.musicxml` 확장자로 형식을 판단합니다. `--score-format abc|midi|musicxml`을 지정하면 확장자로 판단한 형식보다 우선합니다. 이 옵션들은 내보내기에만 영향을 줍니다. Flash에서는 `run --abc`, `--score FILE` 또는 커버가 악보 생성 경로를 활성화합니다. 오디오를 내보낼 때는 채보를 시작하지 않습니다. `acemusic score`는 저장된 악보가 없으면 채보하는 기존 동작을 유지하며, 이때는 SheetSage2가 필요합니다.
 
 결과에는 오디오의 `file`과 `format`이 그대로 유지되고, 악보를 저장하면 `score_file`과 `score_format`이 추가됩니다. 일반 텍스트 출력에서는 두 경로를 각각 `Audio`와 `Score`로 표시합니다. 악보가 없으면 함께 저장되는 악보 파일도 자동으로 생성되지 않습니다. 악보가 없는 곡에서 악보 내보내기를 명시적으로 요청하면 오류를 반환합니다. 악보 변환에 실패해도 이미 다운로드한 오디오는 그대로 사용할 수 있습니다.
 
@@ -106,6 +106,10 @@ acemusic retake SONG_ID --at 30 --seed 43 -o variation.flac --json
 <a id="cover-an-upload-or-follow-an-abc-score"></a>
 
 ## 업로드한 곡의 커버 만들기 또는 ABC 악보 따라 생성하기
+
+ACE-Step 1.5에서는 `--cover SONG_OR_FILE`을 바로 사용합니다. 녹음에서 5 Hz 코드를 추출하며 LM을 거치지 않으므로 채보를 건너뛰세요. ACE-Step 1.0은 커버를 지원하지 않습니다.
+
+Flash와 YuE2는 ABC를 사용합니다. 원곡에 악보가 없으면 먼저 SheetSage2를 설정하세요. 예를 들어 Flash에서는 다음 명령을 사용합니다.
 
 ```sh
 acemusic sheetsage2 --json

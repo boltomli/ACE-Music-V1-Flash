@@ -1,10 +1,18 @@
+<a id="prompting-ace-music-v1-flash"></a>
+
 # ACE Music V1 Flash のプロンプトの書き方
 
-曲の**説明**（キャプション）で目指す音を伝え、必要に応じてセクションタグ付きの**歌詞**を添えます。まずは `acemusic examples` で近い曲を探して書き換えてみましょう。内蔵の 200 例（`acemusic/data/examples.json`）は 30 言語をカバーし、インスト曲が 40 曲含まれます。[評価結果](RESULTS.md)の ACE Music SongBench でも同じ例を使っています。
+[English](../../../PROMPTING.md) · [简体中文](../../zh/docs/PROMPTING.md) · 日本語 · [한국어](../../ko/docs/PROMPTING.md)
+
+曲は 2 つのテキストから作られます。どのような音にしたいかを書く**説明**（キャプション）と、必要に応じて添える、セクションタグ付きの**歌詞**です。このページでは、モデルが何を読み取るか、それぞれをどう書くか、言葉だけでは足りないときにどの設定が優先されるかを説明します。
+
+いちばん参考になるのは、内蔵の 200 件のサンプル（`acemusic examples`、`acemusic/data/examples.json`）です。30 言語の曲と 40 曲のインストゥルメンタルがあり、[評価結果](RESULTS.md)の ACE Music SongBench で使ったプロンプトでもあります。作りたい曲に近いものを選び、書き換えるところから始めてください。
+
+<a id="what-the-model-reads"></a>
 
 ## モデルが読み取る内容
 
-言語モデルには次の形式で渡されます（`acemusic/lm/contract.py`）。歌詞は各行の前後の空白を取り除きます。
+言語モデルが受け取るのは、次のテキストそのものです（`acemusic/lm/contract.py`）。
 
 ```text
 # Caption
@@ -14,15 +22,20 @@
 {your lyrics, each line stripped of leading and trailing spaces}
 ```
 
-最初にテンポ、調、拍子、長さ、言語、説明の要約を含む**プラン**を作ります。このプランに沿って、必要なら ABC 記譜法で楽譜を書いてから、音楽を生成します。`acemusic run` はプランができ次第表示します。後で `acemusic show ID --json` からも確認できます。
+続いてモデルは**プラン**を書きます。テンポ、調、拍子、長さ、言語と、モデル自身が書き直した説明です。その後、必要なら ABC 記譜法の楽譜を書き、最後に音楽を書きます。プランより後はすべてプランに従うので、曲の行き先はプランで決まります。ターミナルでは、`acemusic run` がプランを書き終わり次第表示します。後から確認するには `acemusic show ID --json` を使います。
 
-説明は必須で、歌詞と合わせて **4,096 文字**までです。歌詞が空か、`[Intro]` や `[Guitar Solo]` などのタグだけなら `[Instrumental]` として歌のない曲を生成します。
+制限は 2 つあります。
+
+- 説明は必須です。説明と歌詞は合わせて **4,096 文字**までです。
+- 歌詞が空の場合や、`[Intro]`、`[Guitar Solo]` などのタグだけの場合は `[Instrumental]` として扱われ、歌のない曲になります。
+
+<a id="the-description"></a>
 
 ## 曲の説明
 
-聴き手が耳にする音を文章やタグで具体的に書きます。学習に使われた説明もこの形式です。
+聴き手の耳に届くものを書きます。学習に使ったキャプションも、ジャンル、楽器、歌声、雰囲気、構成、ミックスの響きをそのように書いたものです。サンプルにあるよい説明は次の 2 つの形式のどちらかで、どちらもうまく機能します。
 
-**文章の例**
+**文章**：
 
 ```text
 Classic barroom country: bright lead, shuffling drums and upright-style bass walking on the 2 and 4.
@@ -30,27 +43,35 @@ Fiddle answers the vocal lines, steel guitar swells in the turnarounds. Male voc
 harmonies on the hook. Energy builds from toe-tap to full line-dance by the final chorus.
 ```
 
-**タグの例**
+**タグの一覧**：
 
 ```text
 Retrowave, punch drums, crunch guitars, female expressive vocal, background voices,
 brass orchestra, saxophone solo, electric guitar solo, staccato strings
 ```
 
-効果の大きい順に次の要素を試してください。
+含める内容を、おおむね効果の大きい順に挙げます。
 
-1. **ジャンルとスタイル**は「honky tonk」「synthwave」「metalcore」「bossa nova」など具体的に指定します。「ambient with chiptune undertones」のように組み合わせることもできます。
-2. **歌声**の声域や歌い方を「soft female vocal」「male tenor, belted chorus」などで伝えます。インスト曲は「instrumental」と書き、歌詞を空にします。
-3. **楽器**は「fingerpicked acoustic guitar, upright bass, brushed drums」のように中心となるものを挙げます。ウードや古筝も指定できます。
-4. **雰囲気と勢い**は「warm」「melancholic」や「builds to a powerful final chorus」のように展開も書けます。
-5. **音作り**には「lo-fi」「wide, spacious mix」「vinyl crackle」などが使えます。
-6. **テンポ**は「96 BPM」などが目安になります。固定する場合は[設定](#settings-that-override-the-text)を使います。
+1. **ジャンルとスタイル。** 具体的に書きます。「rock」や「electronic」よりも、「honky tonk」「synthwave」「metalcore」「bossa nova」のほうが多くを伝えます。「ambient with chiptune undertones」のような組み合わせも使えます。
+2. **歌声。** 性別、声域、歌い方を書きます。「soft female vocal」「male tenor, belted chorus」「breathy whispered vocal」「gospel choir backing」などです。インストゥルメンタルにするには「instrumental」と書き、歌詞を空にします。
+3. **楽器。** 曲の中心になるものを挙げます（「fingerpicked acoustic guitar, upright bass, brushed drums」）。珍しい楽器も、名前をそのまま書けば使えます（「oud, guzheng, pan flute」）。
+4. **雰囲気と勢い。** 「warm」「melancholic」「confident and forward-moving」などのほか、その変化も書けます（「builds to a powerful final chorus」）。
+5. **音作り。** 「lo-fi」「clean modern drums」「wide, spacious mix」「vinyl crackle」など。
+6. **テンポ。** 「96 BPM」や「slow ballad tempo」など。説明に書いた言葉は目安です。テンポを固定するには、[説明より優先される設定](#settings-that-override-the-text)を使ってください。
 
-内蔵例は約 30〜600 文字で、中央値は約 350 文字です。具体的な 1〜2 文で十分な場合が多く、短く書くと歌詞に使える文字数が増えます。アーティスト名だけで済ませず、音の特徴を伝えましょう。矛盾する指示を含めるとプランが意図とずれることがあります。説明はどの言語でも書けますが、学習例の多い英語で説明を書き、歌詞には歌う言語を使うのがおすすめです。
+サンプルの説明は約 30〜600 文字で、中央値は約 350 文字です。たいていは、具体的な内容を 1〜2 文書けば十分です。説明が長いと、4,096 文字の上限のうち歌詞に使える分が減ります。
+
+ヒント：
+
+- 参考にするアーティストの名前を挙げるより、音そのものを説明してください。学習に使ったキャプションは聞こえるものを説明しているので、モデルが学んだのは音についての具体的な言葉に従うことです。
+- 「slow, high-energy dance track」のような矛盾は避けてください。プランはどちらか一方に決めますが、それが意図どおりとは限りません。
+- 説明はどの言語でも書けますが、サンプルと学習用キャプションの大半は英語です。英語の説明と、曲の言語で書いた歌詞の組み合わせが最も確実です。
+
+<a id="lyrics"></a>
 
 ## 歌詞
 
-セクションごとに角括弧のタグを置き、歌うフレーズを 1 行ずつ書きます。
+歌詞は行ごとに書き、セクションにまとめます。各セクションは角括弧のタグで始めます。
 
 ```text
 [Intro - Driving Piano Rhythm, Clean Drums]
@@ -71,14 +92,16 @@ Hey hey hey hey
 [Outro - Piano Fades Out]
 ```
 
+<a id="section-tags"></a>
+
 ### セクションタグ
 
-よく使われるタグには `[Intro]`、`[Verse 1]`、`[Pre-Chorus]`、`[Chorus]`、`[Post-Chorus]`、`[Bridge]`、`[Breakdown]`、`[Instrumental Break]`、`[Guitar Solo]`、`[Interlude]`、`[Final Chorus]`、`[Outro]` があります。
+サンプルでよく使われるタグは、`[Intro]`、`[Verse 1]`、`[Verse 2]`、`[Pre-Chorus]`、`[Chorus]`、`[Post-Chorus]`、`[Bridge]`、`[Breakdown]`、`[Instrumental Break]`、`[Guitar Solo]`、`[Interlude]`、`[Final Chorus]`、`[Outro]` です。
 
-- `[Chorus - Full Band, Stacked Harmonies]` のようにハイフンの後に短い編曲メモを入れ、歌い手やドラムの入りを指定できます。
-- 歌詞のない区間は楽器だけで演奏します。ソロを入れる場所には `[Guitar Solo - Twangy Telecaster Lick]` とだけ書きます。
-- ヴァースには `[Verse 1]`、`[Verse 2]` と番号を振り、サビの歌詞は繰り返すたびに全文を書きます。
-- インスト曲もタグを並べて構成を指定できます。
+- **ハイフンの後に短い編曲メモを加えます**。`[Chorus - Full Band, Stacked Harmonies]`、`[Verse 1 - Whispered Female Vocal, Piano Only]` のように書きます。学習に使った歌詞のタグもこの形式で、ドラムがどこで入るか、誰が歌うか、ソロをどこに置くかなど、曲の各部分を形づくる最も直接的な方法です。
+- **歌詞の行がないセクションは、楽器だけの部分になります**。`[Guitar Solo - Twangy Telecaster Lick]` だけを 1 行に書くと、そこにソロが入ります。
+- **繰り返すヴァースには番号を付け**（`[Verse 1]`、`[Verse 2]`）、サビが戻るところではサビの歌詞をもう一度書きます。モデルは書かれたものを歌います。1 回しか書いていないサビを自動で繰り返すことはありません。
+- **インストゥルメンタル**にも構成を付けられます。次の例のように、歌詞の行を入れずにタグだけを並べると、セクションの順序が決まります。
 
 ```text
 [Intro - Talkbox Synth Lead over Filtered Beat]
@@ -92,43 +115,61 @@ Hey hey hey hey
 [Outro - Beat Drops Out, Synth Tail]
 ```
 
-### 歌詞の行と長さ
+<a id="lines"></a>
 
-モデルが約 30 言語から歌詞の言語を判別し、プランに反映します。コーラスや合いの手は `(oh yeah)` のように括弧で囲み、発声は `Na na na` のように書きます。セクション内で各行の長さをそろえると早口になりにくくなります。歌わない番号や絵文字、タグ以外の演出指示は省きます。
+### 歌詞の行
 
-長さを指定しない場合は歌詞と構成から 30 秒以上の長さが選ばれます。`--duration` を使う場合は歌詞の量を合わせます。3 分のポップスならヴァースを 2 回、プレコーラス、サビを 2〜3 回、ブリッジが目安です。長すぎると歌い急いだり一部を省いたりし、短すぎると間奏が長くなります。
+- 歌う行は、歌ってほしいとおりに書きます。曲の言語で、1 行に 1 フレーズずつ書いてください。モデルは歌詞から言語を判別してプランに書き込みます。約 30 言語に対応しています。
+- コーラスやアドリブは、`(Aaaah-ah-ah)`、`(oh yeah)` のように丸括弧で囲みます。
+- 掛け声やハミングは、`Whoo-ee!`、`Aaaaah`、`Na na na` のように文字で書きます。
+- 歌いやすい行にします。セクション内では行の長さをそろえ、極端に長い行は避けてください。長すぎる行は早口になります。
+- タグ以外の演出指示や、番号、絵文字など、歌わない文字は入れないでください。
+
+<a id="length"></a>
+
+### 長さ
+
+長さを指定しない場合、曲の長さは歌詞の量とセクションの数で決まります。プランは、書かれた内容に合う長さを 30 秒以上で選びます。`--duration` を使うときは、その長さにおおよそ収まる量の歌詞を書いてください。3 分のポップスなら、ヴァースが 2 つ、プレコーラス、サビが 2〜3 回、ブリッジが 1 つというのが一般的です。長さに収まらない歌詞は、早口になったり、一部が歌われなかったりすることがあります。短すぎる歌詞では、楽器だけの部分が長くなります。
 
 <a id="settings-that-override-the-text"></a>
 
 ## 説明より優先される設定
 
-次の値はプランに直接反映されます。Web 画面のオプションからも指定できます。全項目は [API](API.md) を参照してください。
+説明に書いた言葉は、プランへの提案です。次の設定は値をプランに直接書き込むため、その後はすべてその値に従います。
 
-| 項目 | コマンドライン | HTTP API / Web 画面 |
+| 項目 | コマンドライン | HTTP API / Web ページ |
 | --- | --- | --- |
-| 長さ | `--duration 180` (秒、最大 600) | `duration`, `max_duration` |
+| 長さ | `--duration 180`（秒、最大 600） | `duration`、`max_duration` |
 | テンポ | | `bpm` |
-| 調 | | `keyscale`, 例 `"B♭ major"` / `"F# minor"` |
-| 拍子 | | `timesignature`, 1 小節の拍数 (`3`, `4`, `6`) |
+| 調 | | `keyscale`。`"B♭ major"` や `"F# minor"` のように書きます |
+| 拍子 | | `timesignature`。`3/4`、`6/8`、または 1 小節の拍数だけ（`3`、`4`、`6`） |
 | 楽譜を先に生成 | `--abc` | `abc: true` |
-| 楽譜を指定 | `--score song.abc` | `score` |
+| 楽譜に従う | `--score song.abc` | `score` |
 | シード | `--seed 42` | `seed` |
 
-- テンポや調、拍子を固定したいときは設定で指定します。曲が少し早く終わることもあり、実際の長さは結果に表示されます。
-- `--abc` はメロディーとコードを先に楽譜にします。`.abc`、MIDI、MusicXML で保存でき、編集した楽譜を `--score` で渡すと同じメロディーで別のスタイルを試せます。
-- 同じプロンプトでもシードを変えると曲が変わります。同じシードで再現するには重み、バックエンド、精度、同時実行数もそろえます。
-- `sampling` はプラン、楽譜、音楽の段階ごとに設定できます。評価時の既定値から音楽の温度を下げると反復が増え、上げると変化とミスが増えます。
+Web ページでは、これらすべてをオプションの入力欄で指定できます。全フィールドは [API](API.md) にあります。
+
+- テンポ、調、拍子が重要なときは、言葉で説明するのではなく、設定で固定してください。
+- 曲は指定した長さより少し早く終わることがあります。結果には実際の長さが表示されます。
+- **`--abc`** は、音楽の前に楽譜（ABC 記譜法のメロディーとコード）を書きます。楽譜は `.abc`、MIDI、MusicXML で保存できます。編集して `--score` で渡せば、メロディーを保ったままスタイルを変えられます。
+- **シード。** 同じプロンプトでも、シードごとに違う曲になります。ほぼ狙いどおりのプロンプトなら、書き直す前にいくつかのシードを試してください。同じシードで同じ曲を再現できるのは、重み、バックエンド、精度、同時実行数が同じ場合だけです。
+- **サンプリング**（HTTP API と Web ページの `sampling`）は、プラン、楽譜、音楽の段階ごとに設定します。既定値は評価に使った設定なので、実験するときだけ変更してください。音楽の温度を下げると無難で繰り返しの多い曲になり、上げると変化も失敗も増えます。
+
+<a id="covers-and-retakes"></a>
 
 ## カバーと録り直し
 
-[カバー](COVER.md)（`--cover song.mp3`）は原曲の楽譜からメロディーとコードを引き継ぎます。新しい曲調、歌声、楽器を指定します。長さは原曲に従い、歌詞を省くと原曲の歌詞を使います。
+- **カバー**（`--cover song.mp3`）：元の曲のメロディーとコードを楽譜を通じて残し、それ以外はすべて説明から作ります。新しいスタイル、歌声、楽器だけを説明してください。長さは元の曲と同じになり、歌詞を指定しなければ元の歌詞を使います。[カバー](COVER.md)を参照してください。
+- **録り直し**（`acemusic retake ID --at 30`）：指定した位置までを残し、それ以降を新しいシードで書き直します。出だしはよいのに途中から崩れた曲に使います。
 
-`acemusic retake ID --at 30` は最初の 30 秒を残し、続きだけを新しいシードで作り直します。
+<a id="checklist"></a>
 
 ## 確認リスト
 
-- [ ] 曲調、歌声、楽器、雰囲気が明確で、指示が矛盾していない。
-- [ ] タグに編曲メモを付け、サビを毎回書いた。
-- [ ] 歌詞の量と長さが合い、必要なテンポ、調、拍子を設定した。
-- [ ] 説明と歌詞が合計 4,096 文字以内に収まっている。
-- [ ] 狙いに近い曲なら、書き直す前に複数のシードを試した。
+- [ ] 説明にジャンル、歌声、主な楽器、雰囲気があり、矛盾がない。
+- [ ] 歌詞がタグ付きのセクションに分かれ、主なセクションに短い編曲メモがある。
+- [ ] 繰り返すサビを毎回書いている。
+- [ ] 希望する長さに足りる量の歌詞があるか、`--duration` を指定している。
+- [ ] 正確に決めたいテンポ、調、拍子を、言葉ではなく値で設定している。
+- [ ] 説明と歌詞が合わせて 4,096 文字以内に収まっている。
+- [ ] ほぼ狙いどおりのプロンプトは、書き直す前に複数のシードを試している。

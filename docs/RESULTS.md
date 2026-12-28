@@ -159,7 +159,7 @@ Ten prompts per machine (rows marked 4 songs ran four), one song at a time, stre
 
 <p align="center"><sub>Filled bar: mean without a score, whisker ± one standard deviation. Outlined bar: with a score written first. The table has every run.</sub></p>
 
-The H20, the A800, the M5 Max, the RX 9070 XT and the S5000 were run with a score. Their filled bars are the same runs with the time of the score stage taken out (1.44 s, 2.71 s, 4.57 s, 14.95 s and 5.68 s): 4.4 s to first audio and a factor of 0.116 on the H20, 5.3 s and 0.159 on the A800, 6.1 s and 0.232 on the M5 Max, 14.1 s and 0.464 on the RX 9070 XT, 8.5 s and 0.270 on the S5000.
+The S5000 (with FP8 DiT MLP + FP16 decoder), the H20, the A800, the M5 Max and the RX 9070 XT were run with a score. Their filled bars are the same runs with the time of the score stage taken out (2.98 s, 1.44 s, 2.71 s, 4.57 s and 14.95 s): 2.9 s to first audio and a factor of 0.095 on the S5000, 4.4 s and 0.116 on the H20, 5.3 s and 0.159 on the A800, 6.1 s and 0.232 on the M5 Max, 14.1 s and 0.464 on the RX 9070 XT.
 
 | Machine | Backend and precision | Score | First audio, s | Whole song, s | Song length, s | Real-time factor ↓ | Music tokens/s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -183,5 +183,8 @@ The H20, the A800, the M5 Max, the RX 9070 XT and the S5000 were run with a scor
 | NVIDIA A800, 80 GB | vLLM, INT4 (4 songs) | with | 8.0 ± 1.2 | 33.2 ± 5.8 | 192 | 0.172 ± 0.012 | 167 |
 | AMD Radeon RX 9070 XT, 16 GB, Linux | vLLM, INT4, PyTorch on ROCm (4 songs) | with | 29.1 ± 3.7 | 109.3 ± 25.8 | 204 | 0.532 ± 0.056 | 62 |
 | MTT S5000, 80 GB, Linux | vLLM, BF16, PyTorch on MUSA (4 songs) | with | 14.2 ± 1.6 | 56.1 ± 11.1 | 186 | 0.301 ± 0.015 | 99 |
+| MTT S5000, 80 GB, Linux | vLLM, INT4, MUSA (FP8 DiT MLP + FP16 decoder, 4 songs) | with | 5.8 ± 0.9 | 21.4 ± 2.5 | 207 | 0.104 ± 0.004 | 293 |
+| MTT S5000, 80 GB, Linux | vLLM, FP8, MUSA (FP8 DiT MLP + FP16 decoder, 4 songs) | with | 5.9 ± 0.7 | 21.5 ± 1.8 | 194 | 0.111 ± 0.004 | 276 |
+| MTT S5000, 80 GB, Linux | vLLM, BF16, MUSA (FP8 DiT MLP + FP16 decoder, 4 songs) | with | 6.0 ± 0.4 | 22.1 ± 3.7 | 187 | 0.118 ± 0.006 | 255 |
 
 For reference: ACE-Step 1.5 XL through acestep.cpp on the same M5 Max takes 40.7 ± 11.0 s for a whole song (no streaming); YuE2's model card reports 71.0 s for a 215 s song on an RTX 4090, which we have not run.

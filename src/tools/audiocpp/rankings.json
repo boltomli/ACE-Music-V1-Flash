@@ -1,0 +1,1289 @@
+{
+ "families": {
+  "ace_music": {
+   "added": "2026-12-11",
+   "commercial": "conditional",
+   "likes": 1287,
+   "released": "2026-12-11",
+   "source": "huggingface"
+  },
+  "ace_step": {
+   "added": "2026-07-22",
+   "commercial": "yes",
+   "likes": 1031,
+   "released": "2026-01-23",
+   "source": "huggingface"
+  },
+  "apollo": {
+   "added": "2026-09-16",
+   "commercial": "yes",
+   "likes": 45,
+   "released": "2024-09-06",
+   "source": "huggingface"
+  },
+  "ast_audioset": {
+   "added": "2026-10-09",
+   "commercial": "yes",
+   "likes": 385,
+   "released": "2022-11-14",
+   "source": "huggingface"
+  },
+  "audio8_asr": {
+   "added": "2026-08-30",
+   "commercial": "no",
+   "likes": 99,
+   "released": "2026-07-10",
+   "source": "huggingface"
+  },
+  "audio8_tts": {
+   "added": "2026-08-31",
+   "commercial": "yes",
+   "likes": 402,
+   "released": "2026-07-28",
+   "source": "huggingface"
+  },
+  "audio_flamingo": {
+   "added": "2026-10-02",
+   "commercial": "no",
+   "likes": 406,
+   "released": "2026-04-05",
+   "source": "huggingface"
+  },
+  "audiosr": {
+   "added": "2026-08-25",
+   "commercial": "yes",
+   "likes": 3,
+   "released": "2024-02-03",
+   "source": "huggingface"
+  },
+  "auk": {
+   "added": "2026-09-19",
+   "commercial": "yes",
+   "likes": 470,
+   "released": "2026-08-21",
+   "source": "huggingface"
+  },
+  "beat_this": {
+   "added": "2026-12-18",
+   "commercial": "yes",
+   "likes": 533,
+   "released": "2024-04-18",
+   "source": "github"
+  },
+  "breeze_tts": {
+   "added": "2026-09-04",
+   "commercial": "no",
+   "likes": 1034,
+   "released": "2026-08-25",
+   "source": "huggingface"
+  },
+  "bs_roformer": {
+   "added": "2026-07-27",
+   "commercial": "unknown",
+   "likes": 11,
+   "released": "2026-04-23",
+   "source": "huggingface"
+  },
+  "builtin_audio_utils": {
+   "added": "2026-09-12",
+   "commercial": "yes",
+   "likes": 11270,
+   "released": "2021-10-10",
+   "source": "github"
+  },
+  "canary_asr": {
+   "added": "2026-09-16",
+   "commercial": "yes",
+   "likes": 121,
+   "released": "2025-03-11",
+   "source": "huggingface"
+  },
+  "ced": {
+   "added": "2026-10-09",
+   "commercial": "yes",
+   "likes": 37,
+   "released": "2023-11-24",
+   "source": "huggingface"
+  },
+  "chatterbox": {
+   "added": "2026-07-22",
+   "commercial": "yes",
+   "likes": 1981,
+   "released": "2025-04-24",
+   "source": "huggingface"
+  },
+  "chatterbox_turbo": {
+   "added": "2026-09-03",
+   "commercial": "yes",
+   "likes": 726,
+   "released": "2025-12-02",
+   "source": "huggingface"
+  },
+  "chotu_tts": {
+   "added": "2026-12-18",
+   "commercial": "yes",
+   "likes": 228,
+   "released": "2026-11-26",
+   "source": "huggingface"
+  },
+  "citrinet_asr": {
+   "added": "2026-07-14",
+   "commercial": "yes",
+   "likes": 5,
+   "released": "2022-07-15",
+   "source": "huggingface"
+  },
+  "cohere_asr": {
+   "added": "2026-09-16",
+   "commercial": "yes",
+   "likes": 1282,
+   "released": "2026-03-24",
+   "source": "huggingface"
+  },
+  "cohere_asr2": {
+   "added": "2026-12-08",
+   "commercial": "yes",
+   "likes": 1874,
+   "released": "2026-12-04",
+   "source": "huggingface"
+  },
+  "confucius4_r2t2": {
+   "added": "2026-09-19",
+   "commercial": "conditional",
+   "likes": 494,
+   "released": "2026-09-10",
+   "source": "huggingface"
+  },
+  "confucius4_tts": {
+   "added": "2026-07-27",
+   "commercial": "yes",
+   "likes": 49,
+   "released": "2026-06-02",
+   "source": "huggingface"
+  },
+  "controlfoley": {
+   "added": "2026-08-25",
+   "commercial": "no",
+   "likes": 20,
+   "released": "2026-04-13",
+   "source": "huggingface"
+  },
+  "cosyvoice3": {
+   "added": "2026-09-04",
+   "commercial": "yes",
+   "likes": 708,
+   "released": "2025-12-11",
+   "source": "huggingface"
+  },
+  "crisperwhisper": {
+   "added": "2026-10-01",
+   "commercial": "no",
+   "likes": 134,
+   "released": "2026-07-15",
+   "source": "huggingface"
+  },
+  "dbs": {
+   "added": "2026-12-08",
+   "commercial": "yes",
+   "likes": 4,
+   "released": "2026-10-10",
+   "source": "huggingface"
+  },
+  "deformer": {
+   "added": "2026-12-20",
+   "commercial": "no",
+   "likes": 193,
+   "released": "2026-12-01",
+   "source": "huggingface"
+  },
+  "dettato": {
+   "added": "2026-11-23",
+   "commercial": "yes",
+   "likes": 39,
+   "released": "2026-11-16",
+   "source": "huggingface"
+  },
+  "dialogue_sidon2": {
+   "added": "2026-12-16",
+   "commercial": "no",
+   "likes": 12,
+   "released": "2026-11-14",
+   "source": "huggingface"
+  },
+  "ditto": {
+   "added": "2026-11-29",
+   "commercial": "no",
+   "likes": 43,
+   "released": "2025-01-10",
+   "source": "huggingface"
+  },
+  "dots_tts": {
+   "added": "2026-08-10",
+   "commercial": "yes",
+   "likes": 147,
+   "released": "2026-07-28",
+   "source": "huggingface"
+  },
+  "dramabox": {
+   "added": "2026-07-27",
+   "commercial": "conditional",
+   "likes": 328,
+   "released": "2026-04-17",
+   "source": "huggingface"
+  },
+  "earshot2_vad": {
+   "added": null,
+   "commercial": "yes",
+   "likes": 273,
+   "released": "2024-09-28",
+   "source": "github"
+  },
+  "earshot_vad": {
+   "added": null,
+   "commercial": "yes",
+   "likes": 273,
+   "released": "2024-09-28",
+   "source": "github"
+  },
+  "echo_tts": {
+   "added": "2026-08-27",
+   "commercial": "no",
+   "likes": 68,
+   "released": "2025-12-04",
+   "source": "huggingface"
+  },
+  "edda_asr": {
+   "added": "2026-11-06",
+   "commercial": "yes",
+   "likes": 5,
+   "released": "2026-10-30",
+   "source": "huggingface"
+  },
+  "f5_tts": {
+   "added": "2026-08-22",
+   "commercial": "no",
+   "likes": 1278,
+   "released": "2026-01-21",
+   "source": "huggingface"
+  },
+  "firered_audio": {
+   "added": "2026-08-25",
+   "commercial": "yes",
+   "likes": 53,
+   "released": "2026-08-22",
+   "source": "huggingface"
+  },
+  "firered_vad": {
+   "added": "2026-10-08",
+   "commercial": "yes",
+   "likes": 82,
+   "released": "2026-02-11",
+   "source": "huggingface"
+  },
+  "fireredtts3": {
+   "added": "2026-08-25",
+   "commercial": "yes",
+   "likes": 90,
+   "released": "2026-08-13",
+   "source": "huggingface"
+  },
+  "fish_atd": {
+   "added": "2026-12-14",
+   "commercial": "conditional",
+   "likes": 784,
+   "released": "2026-12-14",
+   "source": "huggingface"
+  },
+  "fish_audio": {
+   "added": "2026-07-21",
+   "commercial": "no",
+   "likes": 1579,
+   "released": "2026-03-09",
+   "source": "huggingface"
+  },
+  "fish_drama3": {
+   "added": "2026-10-15",
+   "commercial": "conditional",
+   "likes": 1438,
+   "released": "2026-10-01",
+   "source": "huggingface"
+  },
+  "fluid_speech": {
+   "added": "2026-11-29",
+   "commercial": "yes",
+   "likes": 145,
+   "released": "2026-10-30",
+   "source": "huggingface"
+  },
+  "foundation_1": {
+   "added": "2026-11-27",
+   "commercial": "conditional",
+   "likes": 381,
+   "released": "2026-03-16",
+   "source": "huggingface"
+  },
+  "fun_asr_nano": {
+   "added": "2026-07-29",
+   "commercial": "yes",
+   "likes": 244,
+   "released": "2025-12-15",
+   "source": "huggingface"
+  },
+  "gigaam_asr": {
+   "added": "2026-09-26",
+   "commercial": "yes",
+   "likes": 661,
+   "released": "2026-11-26",
+   "source": "huggingface"
+  },
+  "gigaam_vad": {
+   "added": "2026-12-16",
+   "commercial": "yes",
+   "likes": 325,
+   "released": "2026-11-26",
+   "source": "huggingface"
+  },
+  "gigaedge_tts": {
+   "added": "2026-12-01",
+   "commercial": "yes",
+   "likes": 18,
+   "released": "2026-11-25",
+   "source": "huggingface"
+  },
+  "glm_tts": {
+   "added": "2026-07-24",
+   "commercial": "yes",
+   "likes": 355,
+   "released": "2025-12-10",
+   "source": "huggingface"
+  },
+  "gradium_phonon": {
+   "added": "2026-10-23",
+   "commercial": "yes",
+   "likes": 603,
+   "released": "2026-12-09",
+   "source": "huggingface"
+  },
+  "granite5asr": {
+   "added": "2026-08-26",
+   "commercial": "yes",
+   "likes": 132,
+   "released": "2026-08-04",
+   "source": "huggingface"
+  },
+  "granite_speech5": {
+   "added": "2026-11-19",
+   "commercial": "yes",
+   "likes": 92,
+   "released": "2026-10-07",
+   "source": "huggingface"
+  },
+  "haas_asr": {
+   "added": "2026-11-03",
+   "commercial": "yes",
+   "likes": 89,
+   "released": "2026-10-08",
+   "source": "huggingface"
+  },
+  "haru": {
+   "added": "2026-12-12",
+   "commercial": "yes",
+   "likes": 1531,
+   "released": "2026-12-02",
+   "source": "huggingface"
+  },
+  "heartmula": {
+   "added": "2026-07-22",
+   "commercial": "yes",
+   "likes": 279,
+   "released": "2026-01-23",
+   "source": "huggingface"
+  },
+  "higgs_audio_stt": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 43,
+   "released": "2026-03-25",
+   "source": "huggingface"
+  },
+  "higgs_audio_tts": {
+   "added": "2026-07-21",
+   "commercial": "no",
+   "likes": 911,
+   "released": "2026-06-04",
+   "source": "huggingface"
+  },
+  "htdemucs": {
+   "added": "2026-07-16",
+   "commercial": "yes",
+   "likes": 10456,
+   "released": "2019-10-25",
+   "source": "github"
+  },
+  "htdemucs_6stems": {
+   "added": "2026-09-26",
+   "commercial": "yes"
+  },
+  "hviske_asr": {
+   "added": "2026-07-14",
+   "commercial": "no",
+   "likes": 16,
+   "released": "2026-04-28",
+   "source": "huggingface"
+  },
+  "hviske_asr_v6": {
+   "added": "2026-10-07",
+   "commercial": "no",
+   "likes": 2,
+   "released": "2026-09-22",
+   "source": "huggingface"
+  },
+  "index_echo": {
+   "added": "2026-10-01",
+   "commercial": "yes",
+   "likes": 20,
+   "released": "2026-09-28",
+   "source": "huggingface"
+  },
+  "index_tts2": {
+   "added": "2026-07-13",
+   "commercial": "conditional",
+   "likes": 1087,
+   "released": "2026-08-10",
+   "source": "huggingface"
+  },
+  "inflect_v2": {
+   "added": "2026-07-28",
+   "commercial": "yes",
+   "likes": 565,
+   "released": "2026-06-25",
+   "source": "huggingface"
+  },
+  "irodori_tts": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 267,
+   "released": "2026-08-11",
+   "source": "huggingface"
+  },
+  "irodori_tts_v5": {
+   "added": "2026-12-14",
+   "commercial": "yes",
+   "likes": 369,
+   "released": "2026-12-10",
+   "source": "huggingface"
+  },
+  "kale_tts": {
+   "added": "2026-11-25",
+   "commercial": "yes",
+   "likes": 25,
+   "released": "2026-11-16",
+   "source": "huggingface"
+  },
+  "kitten_tts": {
+   "added": "2026-09-20",
+   "commercial": "yes",
+   "likes": 238,
+   "released": "2026-11-13",
+   "source": "huggingface"
+  },
+  "kitten_tts2": {
+   "added": "2026-10-04",
+   "commercial": "conditional",
+   "likes": 236,
+   "released": "2026-09-30",
+   "source": "huggingface"
+  },
+  "kokoro_tts": {
+   "added": "2026-09-11",
+   "commercial": "yes",
+   "likes": 7563,
+   "released": "2024-12-26",
+   "source": "huggingface"
+  },
+  "kroko_asr": {
+   "added": "2026-07-28",
+   "commercial": "yes",
+   "likes": 98,
+   "released": "2025-01-29",
+   "source": "huggingface"
+  },
+  "kugelaudio": {
+   "added": "2026-10-01",
+   "commercial": "yes",
+   "likes": 219,
+   "released": "2026-01-11",
+   "source": "huggingface"
+  },
+  "latentsync": {
+   "added": "2026-10-21",
+   "commercial": "no",
+   "likes": 95,
+   "released": "2025-06-11",
+   "source": "huggingface"
+  },
+  "lfm2_audio": {
+   "added": "2026-10-01",
+   "commercial": "conditional",
+   "likes": 555,
+   "released": "2026-05-26",
+   "source": "huggingface"
+  },
+  "lfm3_audio": {
+   "added": "2026-10-28",
+   "commercial": "conditional",
+   "likes": 340,
+   "released": "2026-10-27",
+   "source": "huggingface"
+  },
+  "lfm_d1_omni": {
+   "added": "2026-11-04",
+   "commercial": "conditional",
+   "likes": 213,
+   "released": "2026-10-27",
+   "source": "huggingface"
+  },
+  "libra_tts": {
+   "added": "2026-12-03",
+   "commercial": "yes",
+   "likes": 426,
+   "released": "2026-11-19",
+   "source": "huggingface"
+  },
+  "liveavatar": {
+   "added": "2026-09-18",
+   "commercial": "yes",
+   "likes": 791,
+   "released": "2025-12-04",
+   "source": "huggingface"
+  },
+  "longcat_audiodit2": {
+   "added": "2026-12-10",
+   "commercial": "yes",
+   "likes": 20,
+   "released": "2026-12-09",
+   "source": "huggingface"
+  },
+  "m5_tts": {
+   "added": "2026-11-15",
+   "commercial": "yes",
+   "likes": 3,
+   "released": "2026-11-10",
+   "source": "huggingface"
+  },
+  "magenta_realtime_2": {
+   "added": "2026-10-28",
+   "commercial": "yes",
+   "likes": 286,
+   "released": "2026-05-28",
+   "source": "huggingface"
+  },
+  "magenta_realtime_3": {
+   "added": "2026-12-09",
+   "commercial": "yes",
+   "likes": 722,
+   "released": "2026-12-07",
+   "source": "huggingface"
+  },
+  "magpie_tts": {
+   "added": "2026-08-19",
+   "commercial": "yes",
+   "likes": 252,
+   "released": "2025-12-11",
+   "source": "huggingface"
+  },
+  "marblenet_vad": {
+   "added": null,
+   "commercial": "unknown"
+  },
+  "maya1": {
+   "added": "2026-09-26",
+   "commercial": "yes",
+   "likes": 1011,
+   "released": "2025-10-18",
+   "source": "huggingface"
+  },
+  "meanvc2": {
+   "added": "2026-08-19",
+   "commercial": "yes",
+   "likes": 50,
+   "released": "2026-07-30",
+   "source": "huggingface"
+  },
+  "mel_band_roformer": {
+   "added": "2026-07-16",
+   "commercial": "yes",
+   "likes": 1,
+   "released": "2026-06-25",
+   "source": "huggingface"
+  },
+  "micro_wake_word": {
+   "added": "2026-10-09",
+   "commercial": "yes",
+   "likes": 140,
+   "released": "2024-01-17",
+   "source": "github"
+  },
+  "midashenglm_gen": {
+   "added": "2026-08-25",
+   "commercial": "yes",
+   "likes": 48,
+   "released": "2026-08-12",
+   "source": "huggingface"
+  },
+  "ming3_audio": {
+   "added": "2026-10-21",
+   "commercial": "yes",
+   "likes": 68,
+   "released": "2026-09-03",
+   "source": "huggingface"
+  },
+  "ming3_tts": {
+   "added": "2026-10-21",
+   "commercial": "yes",
+   "likes": 266,
+   "released": "2026-09-22",
+   "source": "huggingface"
+  },
+  "minimax_h3": {
+   "added": "2026-08-10",
+   "commercial": "conditional",
+   "likes": 7550,
+   "released": "2026-07-28",
+   "source": "huggingface"
+  },
+  "minimax_music3": {
+   "added": "2026-08-17",
+   "commercial": "conditional",
+   "likes": 1575,
+   "released": "2026-08-07",
+   "source": "huggingface"
+  },
+  "miocodec": {
+   "added": "2026-07-16",
+   "commercial": "yes",
+   "likes": 16,
+   "released": "2026-02-14",
+   "source": "huggingface"
+  },
+  "miotts": {
+   "added": "2026-07-16",
+   "commercial": "yes",
+   "likes": 15,
+   "released": "2026-02-06",
+   "source": "huggingface"
+  },
+  "mira_tts": {
+   "added": "2026-09-05",
+   "commercial": "no",
+   "likes": 192,
+   "released": "2025-12-17",
+   "source": "huggingface"
+  },
+  "mms_forced_aligner": {
+   "added": "2026-08-19",
+   "commercial": "no",
+   "likes": 110,
+   "released": "2024-05-02",
+   "source": "huggingface"
+  },
+  "moonshine_asr": {
+   "added": "2026-09-11",
+   "commercial": "yes",
+   "likes": 88,
+   "released": "2026-01-06",
+   "source": "huggingface"
+  },
+  "moss_soundeffect": {
+   "added": "2026-11-07",
+   "commercial": "yes",
+   "likes": 176,
+   "released": "2026-05-25",
+   "source": "huggingface"
+  },
+  "moss_transcribe_diarize": {
+   "added": "2026-09-16",
+   "commercial": "yes",
+   "likes": 553,
+   "released": "2026-05-19",
+   "source": "huggingface"
+  },
+  "moss_tts_local": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 82,
+   "released": "2026-06-04",
+   "source": "huggingface"
+  },
+  "moss_tts_nano": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 258,
+   "released": "2026-04-02",
+   "source": "huggingface"
+  },
+  "moss_tts_v15": {
+   "added": "2026-09-21",
+   "commercial": "yes",
+   "likes": 222,
+   "released": "2026-05-25",
+   "source": "huggingface"
+  },
+  "moss_ttsd": {
+   "added": "2026-09-24",
+   "commercial": "yes",
+   "likes": 67,
+   "released": "2026-02-08",
+   "source": "huggingface"
+  },
+  "moss_voicegen": {
+   "added": "2026-08-17",
+   "commercial": "yes",
+   "likes": 58,
+   "released": "2026-02-08",
+   "source": "huggingface"
+  },
+  "mossformer2": {
+   "added": "2026-10-08",
+   "commercial": "yes",
+   "likes": 62,
+   "released": "2025-01-10",
+   "source": "huggingface"
+  },
+  "mulacover": {
+   "added": "2026-11-06",
+   "commercial": "no",
+   "likes": 53,
+   "released": "2026-09-14",
+   "source": "huggingface"
+  },
+  "muscriptor": {
+   "added": "2026-08-10",
+   "commercial": "no",
+   "likes": 263,
+   "released": "2026-06-30",
+   "source": "huggingface"
+  },
+  "nemo_conformer_ctc": {
+   "added": "2026-11-30",
+   "commercial": "yes",
+   "likes": 9,
+   "released": "2023-06-12",
+   "source": "huggingface"
+  },
+  "nemotron_3_diar": {
+   "added": "2026-09-23",
+   "commercial": "yes",
+   "likes": 837,
+   "released": "2026-09-01",
+   "source": "huggingface"
+  },
+  "nemotron_asr": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 1304,
+   "released": "2026-05-15",
+   "source": "huggingface"
+  },
+  "nemotron_transcribe": {
+   "added": "2026-10-31",
+   "commercial": "yes",
+   "likes": 1052,
+   "released": "2026-10-07",
+   "source": "huggingface"
+  },
+  "neutts": {
+   "added": "2026-08-10",
+   "commercial": "conditional",
+   "likes": 51,
+   "released": "2026-07-21",
+   "source": "huggingface"
+  },
+  "niagara_asr": {
+   "added": "2026-09-13",
+   "commercial": "conditional",
+   "likes": 17,
+   "released": "2026-02-19",
+   "source": "huggingface"
+  },
+  "omnivoice": {
+   "added": "2026-07-13",
+   "commercial": "no",
+   "likes": 1889,
+   "released": "2026-06-18",
+   "source": "huggingface"
+  },
+  "open_wake_word": {
+   "added": "2026-10-17",
+   "commercial": "no",
+   "likes": 3028,
+   "released": "2022-05-28",
+   "source": "github"
+  },
+  "outetts": {
+   "added": "2026-07-18",
+   "commercial": "no",
+   "likes": 250,
+   "released": "2025-04-06",
+   "source": "huggingface"
+  },
+  "overtone": {
+   "added": "2026-12-15",
+   "commercial": "yes",
+   "likes": 177,
+   "released": "2026-12-12",
+   "source": "huggingface"
+  },
+  "owsm": {
+   "added": "2026-10-03",
+   "commercial": "yes",
+   "likes": 16,
+   "released": "2025-02-06",
+   "source": "huggingface"
+  },
+  "owsm_ctc": {
+   "added": "2026-10-03",
+   "commercial": "yes",
+   "likes": 16,
+   "released": "2025-01-16",
+   "source": "huggingface"
+  },
+  "parakeet_tdt": {
+   "added": "2026-07-27",
+   "commercial": "yes",
+   "likes": 1476,
+   "released": "2026-09-09",
+   "source": "huggingface"
+  },
+  "personaplex": {
+   "added": "2026-08-19",
+   "commercial": "yes",
+   "likes": 3091,
+   "released": "2025-12-31",
+   "source": "huggingface"
+  },
+  "phonon2_asr": {
+   "added": "2026-11-03",
+   "commercial": "yes",
+   "likes": 385,
+   "released": "2026-09-28",
+   "source": "huggingface"
+  },
+  "piper_tts": {
+   "added": "2026-09-20",
+   "commercial": "unknown",
+   "likes": 984,
+   "released": "2023-06-22",
+   "source": "huggingface"
+  },
+  "plapre": {
+   "added": "2026-10-17",
+   "commercial": "yes",
+   "likes": 0,
+   "released": "2026-10-12",
+   "source": "huggingface"
+  },
+  "pocket_tts": {
+   "added": "2026-07-22",
+   "commercial": "yes",
+   "likes": 2714,
+   "released": "2026-09-28",
+   "source": "huggingface"
+  },
+  "pocket_tts_small": {
+   "added": "2026-11-03",
+   "commercial": "yes",
+   "likes": 2702,
+   "released": "2025-12-29",
+   "source": "huggingface"
+  },
+  "pulsevad": {
+   "added": "2026-09-16",
+   "commercial": "yes",
+   "likes": 65,
+   "released": "2026-09-01",
+   "source": "github"
+  },
+  "qwen3_asr": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 651,
+   "released": "2026-11-20",
+   "source": "huggingface"
+  },
+  "qwen3_forced_aligner": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 180,
+   "released": "2026-01-28",
+   "source": "huggingface"
+  },
+  "qwen3_tts": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 4116,
+   "released": "2026-01-21",
+   "source": "huggingface"
+  },
+  "qwen_audio_jev": {
+   "added": "2026-12-03",
+   "commercial": "no",
+   "likes": 41,
+   "released": "2026-11-30",
+   "source": "huggingface"
+  },
+  "realtime_reuse": {
+   "added": "2026-11-03",
+   "commercial": "no",
+   "likes": 80,
+   "released": "2026-04-14",
+   "source": "huggingface"
+  },
+  "redimnet": {
+   "added": "2026-12-17",
+   "commercial": "yes",
+   "likes": 7,
+   "released": "2026-10-22",
+   "source": "huggingface"
+  },
+  "reuse": {
+   "added": "2026-09-30",
+   "commercial": "no",
+   "likes": 162,
+   "released": "2026-03-17",
+   "source": "huggingface"
+  },
+  "reverb": {
+   "added": "2026-11-30",
+   "commercial": "no",
+   "likes": 158,
+   "released": "2026-10-01",
+   "source": "huggingface"
+  },
+  "rosvot": {
+   "added": "2026-11-16",
+   "commercial": "yes",
+   "likes": 10,
+   "released": "2026-02-07",
+   "source": "huggingface"
+  },
+  "rvc": {
+   "added": "2026-07-27",
+   "commercial": "unknown",
+   "likes": 1248,
+   "released": "2023-01-12",
+   "source": "huggingface"
+  },
+  "sam_audio": {
+   "added": "2026-09-27",
+   "commercial": "yes",
+   "likes": 213,
+   "released": "2025-12-12",
+   "source": "huggingface"
+  },
+  "samsone": {
+   "added": "2026-09-26",
+   "commercial": "unknown",
+   "likes": 47,
+   "released": "2026-02-06",
+   "source": "github"
+  },
+  "sanotts": {
+   "added": "2026-09-04",
+   "commercial": "yes",
+   "likes": 130,
+   "released": "2026-07-13",
+   "source": "huggingface"
+  },
+  "seed_vc": {
+   "added": "2026-07-16",
+   "commercial": "yes",
+   "likes": 117,
+   "released": "2026-06-25",
+   "source": "huggingface"
+  },
+  "sense_asr": {
+   "added": "2026-08-12",
+   "commercial": "yes",
+   "likes": 522,
+   "released": "2024-07-03",
+   "source": "huggingface"
+  },
+  "sheetsage2": {
+   "added": "2026-09-14",
+   "commercial": "no",
+   "likes": 282,
+   "released": "2026-09-09",
+   "source": "huggingface"
+  },
+  "sherpa_kws": {
+   "added": "2026-10-09",
+   "commercial": "yes"
+  },
+  "sidon": {
+   "added": "2026-09-30",
+   "commercial": "yes",
+   "likes": 37,
+   "released": "2025-07-25",
+   "source": "huggingface"
+  },
+  "silero_vad": {
+   "added": null,
+   "commercial": "yes",
+   "likes": 10941,
+   "released": "2020-11-23",
+   "source": "github"
+  },
+  "smart_turn": {
+   "added": "2026-09-30",
+   "commercial": "yes",
+   "likes": 1727,
+   "released": "2025-03-05",
+   "source": "github"
+  },
+  "soprano_tts": {
+   "added": "2026-08-29",
+   "commercial": "yes",
+   "likes": 225,
+   "released": "2026-01-14",
+   "source": "huggingface"
+  },
+  "sopro_tts": {
+   "added": "2026-09-05",
+   "commercial": "yes",
+   "likes": 58,
+   "released": "2026-08-25",
+   "source": "huggingface"
+  },
+  "sortformer_diar": {
+   "added": "2026-07-22",
+   "commercial": "no",
+   "likes": 160,
+   "released": "2024-12-09",
+   "source": "huggingface"
+  },
+  "sortformer_diar_v2": {
+   "added": "2026-09-10",
+   "commercial": "yes",
+   "likes": 121,
+   "released": "2025-10-22",
+   "source": "huggingface"
+  },
+  "soulx_flashhead": {
+   "added": "2026-11-01",
+   "commercial": "no",
+   "likes": 83,
+   "released": "2026-02-11",
+   "source": "huggingface"
+  },
+  "soulx_singer": {
+   "added": "2026-11-16",
+   "commercial": "yes",
+   "likes": 210,
+   "released": "2026-02-07",
+   "source": "huggingface"
+  },
+  "stable_audio": {
+   "added": "2026-07-16",
+   "commercial": "conditional",
+   "likes": 1788,
+   "released": "2026-05-17",
+   "source": "huggingface"
+  },
+  "supertonic": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 1067,
+   "released": "2026-05-06",
+   "source": "huggingface"
+  },
+  "talkinghead": {
+   "added": "2026-11-29",
+   "commercial": "yes",
+   "likes": 19,
+   "released": "2026-11-26",
+   "source": "huggingface"
+  },
+  "tf_gridnet": {
+   "added": "2026-10-08",
+   "commercial": "unknown"
+  },
+  "tiny_voca": {
+   "added": "2026-11-16",
+   "commercial": "yes",
+   "likes": 326,
+   "released": "2026-11-14",
+   "source": "huggingface"
+  },
+  "tone_color_vc": {
+   "added": "2026-09-27",
+   "commercial": "yes",
+   "likes": 522,
+   "released": "2024-04-23",
+   "source": "huggingface"
+  },
+  "underdog_bark3": {
+   "added": "2026-11-03",
+   "commercial": "yes",
+   "likes": 162,
+   "released": "2026-10-15",
+   "source": "huggingface"
+  },
+  "universr": {
+   "added": "2026-09-16",
+   "commercial": "yes",
+   "likes": 27,
+   "released": "2026-02-25",
+   "source": "huggingface"
+  },
+  "vevo2": {
+   "added": "2026-07-16",
+   "commercial": "no",
+   "likes": 25,
+   "released": "2025-09-08",
+   "source": "huggingface"
+  },
+  "vibeasr": {
+   "added": "2026-09-05",
+   "commercial": "yes",
+   "likes": 214,
+   "released": "2026-07-24",
+   "source": "huggingface"
+  },
+  "vibevoice": {
+   "added": "2026-07-22",
+   "commercial": "yes",
+   "likes": 2744,
+   "released": "2025-09-04",
+   "source": "huggingface"
+  },
+  "vibevoice_asr": {
+   "added": "2026-07-13",
+   "commercial": "yes",
+   "likes": 1332,
+   "released": "2026-01-21",
+   "source": "huggingface"
+  },
+  "vibevoice_asr_streaming": {
+   "added": "2026-09-09",
+   "commercial": "yes",
+   "likes": 298,
+   "released": "2026-09-02",
+   "source": "huggingface"
+  },
+  "vieneu_v3_turbo": {
+   "added": "2026-09-22",
+   "commercial": "yes",
+   "likes": 129,
+   "released": "2026-06-05",
+   "source": "huggingface"
+  },
+  "vietneu_tts": {
+   "added": "2026-07-20",
+   "commercial": "yes",
+   "likes": 129,
+   "released": "2026-06-05",
+   "source": "huggingface"
+  },
+  "voice_isolator": {
+   "added": "2026-11-20",
+   "commercial": "yes",
+   "likes": 923,
+   "released": "2026-11-14",
+   "source": "huggingface"
+  },
+  "voxcpm1": {
+   "added": "2026-08-28",
+   "commercial": "yes",
+   "likes": 656,
+   "released": "2025-09-16",
+   "source": "huggingface"
+  },
+  "voxcpm2": {
+   "added": "2026-07-16",
+   "commercial": "yes",
+   "likes": 1393,
+   "released": "2026-04-03",
+   "source": "huggingface"
+  },
+  "voxmel_tts": {
+   "added": "2026-11-20",
+   "commercial": "yes",
+   "likes": 17,
+   "released": "2026-11-10",
+   "source": "huggingface"
+  },
+  "voxtral_realtime": {
+   "added": "2026-07-18",
+   "commercial": "yes",
+   "likes": 1051,
+   "released": "2026-01-21",
+   "source": "huggingface"
+  },
+  "voxtral_tts": {
+   "added": "2026-10-11",
+   "commercial": "no",
+   "likes": 959,
+   "released": "2025-11-17",
+   "source": "huggingface"
+  },
+  "wespeaker": {
+   "added": "2026-12-17",
+   "commercial": "yes",
+   "likes": 221,
+   "released": "2023-11-13",
+   "source": "huggingface"
+  },
+  "whistle_asr": {
+   "added": "2026-10-07",
+   "commercial": "yes",
+   "likes": 574,
+   "released": "2026-09-30",
+   "source": "huggingface"
+  },
+  "xtts_v2": {
+   "added": "2026-10-20",
+   "commercial": "no",
+   "likes": 3927,
+   "released": "2023-10-31",
+   "source": "huggingface"
+  },
+  "yingmusic_singer_plus": {
+   "added": "2026-12-04",
+   "commercial": "conditional",
+   "likes": 9,
+   "released": "2026-03-10",
+   "source": "huggingface"
+  },
+  "yue2": {
+   "added": "2026-09-14",
+   "commercial": "no",
+   "likes": 1682,
+   "released": "2026-11-26",
+   "source": "huggingface"
+  },
+  "zipvoice": {
+   "added": "2026-09-19",
+   "commercial": "unknown",
+   "likes": 70,
+   "released": "2025-06-15",
+   "source": "huggingface"
+  },
+  "zonos2": {
+   "added": "2026-11-13",
+   "commercial": "yes",
+   "likes": 162,
+   "released": "2026-06-11",
+   "source": "huggingface"
+  },
+  "zonos3": {
+   "added": "2026-11-13",
+   "commercial": "yes",
+   "likes": 508,
+   "released": "2026-11-09",
+   "source": "huggingface"
+  }
+ },
+ "fetched": "2026-12-21",
+ "revision": "b677fc9b75177cc4cafb23a0912c0668f74039ee"
+}

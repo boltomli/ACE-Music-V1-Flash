@@ -1,0 +1,74 @@
+Checked against audio.cpp b677fc9b75177cc4cafb23a0912c0668f74039ee
+(install.py --check-patches; a test fails when PIN moves until this line does)
+
+diff --git a/model_specs/ace_music.json b/model_specs/ace_music.json
+index 2b3e73d2..16e02bca 100644
+--- a/model_specs/ace_music.json
++++ b/model_specs/ace_music.json
+@@ -23,6 +23,13 @@
+         "description": "Lyrics with optional section labels; empty selects instrumental music.",
+         "required": false
+       },
++      {
++        "name": "natural_duration",
++        "type": "bool",
++        "description": "Keep the model's plan duration and generate until the music end token.",
++        "default": false,
++        "required": false
++      },
+       {
+         "name": "stop_after",
+         "type": "enum",
+diff --git a/src/models/ace_music/session.cpp b/src/models/ace_music/session.cpp
+index c3a7c90b..362d06de 100644
+--- a/src/models/ace_music/session.cpp
++++ b/src/models/ace_music/session.cpp
+@@ -421,6 +421,11 @@ private:
+             throw runtime::InvalidRequestError("ACE Music stop_after=semantic requires offline mode");
+         song.export_semantic = song.semantic_only || runtime::parse_bool_option(
+             runtime::find_option(request.options, {"export_semantic"}).value_or("false"), "export_semantic");
++        // Leave the plan and music end token in control unless a duration was requested.
++        const bool natural = runtime::parse_bool_option(
++            runtime::find_option(request.options, {"natural_duration"}).value_or("false"), "natural_duration");
++        if (natural && runtime::find_option(request.options, {"duration_sec"}))
++            throw runtime::InvalidRequestError("Choose natural_duration or duration_sec, not both");
+         const auto duration = runtime::parse_positive_finite_float_option(request.options, {"duration_sec"}).value_or(30);
+         const auto depth = runtime::parse_int_option(request.options, {"loop_depth"}).value_or(assets_->default_loop_depth);
+         const auto steps = runtime::parse_int_option(request.options, {"num_inference_steps"}).value_or(15);
+@@ -450,8 +455,8 @@ private:
+             plan.resize(end + 8);
+             const std::regex duration_line(R"((^|\n)duration:[^\n]*)");
+             std::smatch match;
+-            if (!std::regex_search(plan, match, duration_line) ||
+-                std::regex_replace(match.str(), std::regex(R"(^\s*duration:\s*)"), "") != duration_text) {
++            if (!natural && (!std::regex_search(plan, match, duration_line) ||
++                std::regex_replace(match.str(), std::regex(R"(^\s*duration:\s*)"), "") != duration_text)) {
+                 size_t cut = match.empty() ? plan.find("</think>") : static_cast<size_t>(match.position());
+                 if (!match.empty() && plan[cut] == '\n')
+                     ++cut;
+@@ -478,7 +483,7 @@ private:
+         const auto prompt = "# Instruction\nGenerate audio semantic tokens based on the given conditions:\n\n# Caption\n" +
+             caption + "\n\n# Metas\n- bpm: " + field("bpm") + "\n- timesignature: " + field("timesignature") +
+             "\n- keyscale: " + field("keyscale") + "\n- duration: " +
+-            std::to_string(static_cast<int64_t>(std::ceil(duration))) + " seconds\n<|endoftext|>\n";
++            (natural ? field("duration") : std::to_string(static_cast<int64_t>(std::ceil(duration)))) + " seconds\n<|endoftext|>\n";
+         const auto lyric = "# Languages\n" + language + "\n\n# Lyric\n" + lyrics + "<|endoftext|>\n";
+         auto prefix = chat + plan;
+         if (score) {
+@@ -490,7 +495,15 @@ private:
+             prefix += "\n<abc>\n" + abc.substr(0, end + 6);
+         }
+         prefix += "\n\n";
+-        const auto maximum = static_cast<int64_t>(std::floor(duration * 25));
++        // Reuse the Flash context and model safety ceilings, independently of the predicted duration.
++        auto maximum = static_cast<int64_t>(std::floor(duration * 25));
++        if (natural) {
++            const int64_t used = static_cast<int64_t>(assets_->lm_tokenizer->encode(prefix, true).size());
++            const int64_t available = (24576 / kv_cache_alignment_) * kv_cache_alignment_ - used;
++            maximum = std::min<int64_t>(600 * 25, available);
++            if (maximum < 2)
++                throw runtime::InvalidRequestError("ACE Music prompt fills the context");
++        }
+         song.prefix = std::move(prefix);
+         song.solver = solver;
+         song.seed = seed;

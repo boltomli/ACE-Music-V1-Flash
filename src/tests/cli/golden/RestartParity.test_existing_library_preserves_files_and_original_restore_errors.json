@@ -536,8 +536,8 @@
     "timesignature": null,
     "seed": 0,
     "redo": 16,
-    "sampler": "ab3",
-    "steps": 15,
+    "sampler": "midpoint",
+    "steps": 16,
     "streaming": true,
     "cfg_scale": 1.0,
     "sampling": {
@@ -606,8 +606,8 @@
     "timesignature": null,
     "seed": 3,
     "redo": 16,
-    "sampler": "ab3",
-    "steps": 15,
+    "sampler": "midpoint",
+    "steps": 16,
     "streaming": true,
     "cfg_scale": 1.0,
     "sampling": {

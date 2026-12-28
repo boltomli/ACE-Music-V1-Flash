@@ -2,215 +2,163 @@
 
 English · [简体中文](i18n/zh/docs/MUSA.md) · [日本語](i18n/ja/docs/MUSA.md) · [한국어](i18n/ko/docs/MUSA.md)
 
-MUSA is Moore Threads' compute platform. This page prepares a MUSA environment for ACE Music V1 Flash on Linux x86-64: PyTorch's MUSA build, vLLM's MUSA build, the MATE operator library and this package. It was checked on an MTT S5000 (80 GB) with MUSA SDK 5.2.0, CPython 3.12, PyTorch 2.13 and vLLM 0.32.
+MUSA is Moore Threads' compute platform. This guide sets up and benchmarks ACE Music V1 Flash on a single **MTT S5000 (80 GB)** under Linux x86-64 using the prebuilt MUSA container image (`registry.mthreads.com/presale/devtech/vllm_mt_s5000:v0.32.1217`) and Moore Threads' optimized vLLM build ([MooreThreads/vLLM-MT](https://gitee.com/MooreThreads/vLLM-MT), branch `v0.32.0_opt`).
 
-Nothing here uses uv, and there is no lock file to follow: the MUSA wheels come from Moore Threads' own package index and are pinned to one Python version, so they are installed with pip into a virtual environment you own.
+All MUSA audio optimizations (`acemusic/backend/pytorch/musa/`) and vLLM MUSA hooks are built directly into this repository, so no external patches or weight conversions are needed—the official Hugging Face checkpoints (`lm-fp8`, `lm-int4`, `lm`, `drafter`, `dit`, `decoder`) run out of the box.
 
-The service does not prepare this environment for you. `acemusic setup` installs the locked NVIDIA CUDA environment and stops on a Moore Threads card, naming this page; `acemusic hardware` shows the card and says the same. Prepare the environment below, then point `ACEMUSIC_PYTHON` at its interpreter.
+The service does not prepare a MUSA environment for you: `acemusic setup` installs the locked NVIDIA CUDA environment and stops on a Moore Threads card, naming this page; `acemusic hardware` shows the card and says the same. Prepare the container or Python environment below, then point `ACEMUSIC_PYTHON` at its interpreter if you launch the Rust CLI/service.
 
-Two things decide how the card is used:
+## Measured performance on MTT S5000 (single GPU)
 
-- **Precision.** bfloat16 has the best support on this platform and is what this page was checked with. FP8 also runs and is smaller, through the block-scaled path. INT4 is not supported on an MTT S5000: it decodes at about half the FP8 rate.
-- **Backend.** The language model runs in vLLM's MUSA build and the DiT and audio decoder in PyTorch, both on the same card. The released DSpark drafter in `drafter/` is used by default. Nothing is converted to GGUF and no C++ program is needed.
+Four-song streaming benchmark (`suite-v3`, `ab3` 15 steps, single card, official unmodified weights + released `drafter/`). See [Results](RESULTS.md#speed) and the [backend README](../acemusic/backend/README.md#run-the-pytorch-worker) for cross-machine comparisons and details.
 
-## What you need
+| Official checkpoint | Weights | First audio (no score) | First audio (with score) | Whole song (avg length) | RTF (no score) ↓ | RTF (with score) ↓ | Music tokens/s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lm-fp8` *(speed chart)* | 2.49 GiB | **2.9 s** | **5.9 ± 0.7 s** | 21.5 ± 1.8 s (194 s) | **0.095** | **0.111 ± 0.004** | 276 |
+| `lm-int4` | 1.96 GiB | **3.0 s** | **5.8 ± 0.9 s** | 21.4 ± 2.5 s (207 s) | **0.090** | **0.104 ± 0.004** | 293 |
+| `lm` (BF16) | 3.95 GiB | 3.2 s | 6.0 ± 0.4 s | 22.1 ± 3.7 s (187 s) | 0.103 | 0.118 ± 0.006 | 255 |
 
-The versions this page was checked with. Keep the PyTorch pair, `torchvision`/`torchaudio` and the MATE pair from the same release family.
+With the `midpoint` 16-step default sampler, official `lm-int4` measures **3.0 s** (no score) / **5.9 ± 0.6 s** (with score), **RTF 0.105 / 0.119**, and **256 music tokens/s**.
 
-| Component | Version used here |
-| --- | --- |
-| GPU and driver | MTT S5000, 80 GB; `mthreads-gmi` 2.4.2, driver 5.2.0 |
-| OS | Ubuntu 22.04, x86-64 |
-| Python | CPython 3.12 |
-| MUSA SDK | 5.2.0 |
-| PyTorch | `torch` and `torch_musa` 2.13.0.post1+musa5.2.0 |
-| Vision and audio | `torchvision` 0.28.0.post1, `torchaudio` 2.11.0.post2, both `+musa5.2.0` |
-| torchada | 0.1.117 |
-| Triton | 3.6.0 |
-| vLLM | 0.32.0, from `vllm-musa` 0.32.0-dev |
-| MATE | `mate` and `mate-mubin` 0.2.8.post2 |
-| DiT gated delta rule | `flash-linear-attention` 0.6.1 |
-| DiT convolution (optional) | `causal_conv1d` 1.7.0 |
+Audio fidelity checked with `src/tools/dev/check_pytorch_audio.py` against stock PyTorch (`ACEMUSIC_MUSA_AUDIO_OPT=0`) on MTT S5000 (256-frame fixture):
 
-About 13 GB of disk for the models, plus the environment.
+- **`MusaFlashDiT`**: **41.20 dB** (`ab3`) / **42.49 dB** (`midpoint`) in pure BF16 (`ACEMUSIC_DIT_FP8=none`); **31.11 dB** (`ab3`) / **32.06 dB** (`midpoint`) with default FP8 MLP (`ACEMUSIC_DIT_FP8=mlp_only`).
+- **`MusaFlashAudioDecoder`**: **42.95 dB** vs stock FP16 (**36.71 dB** vs FP32).
 
-## 1. MUSA SDK 5.2.0
+## Prerequisites
 
-Install the driver, the toolkit and muDNN as Moore Threads' [installation guide](https://docs.mthreads.com/musa-sdk/version-5.2.0/install_guide) describes. With the APT source configured, the packages are:
+- MTT S5000 (80 GB) on Linux x86-64 with Moore Threads driver (`mthreads-gmi`) and MUSA container runtime (`--runtime=mthreads`) installed per Moore Threads' [installation guide](https://docs.mthreads.com/musa-sdk/version-5.2.0/install_guide).
+- About 15 GB of free disk space for the official model checkpoints, plus space for the container image and kernel cache.
+
+## 1. Start the S5000 container and install `vLLM-MT`
+
+Pull the prebuilt S5000 container (ships MUSA SDK 5.2.0, `torch`/`torch_musa`, Triton, and MATE) and start a shell with shared memory and a persistent cache mount:
 
 ```sh
-sudo apt install mthreads-driver musa-toolkit mudnn
-sudo usermod -aG render,video "$USER"
-sudo reboot
+docker pull registry.mthreads.com/presale/devtech/vllm_mt_s5000:v0.32.1217
+
+docker run -it --rm \
+  --runtime=mthreads \
+  --shm-size=16g \
+  -e MTHREADS_VISIBLE_DEVICES=0 \
+  -v /path/to/work:/workspace/work \
+  -v /path/to/models:/models \
+  -v /path/to/cache:/root/.cache \
+  registry.mthreads.com/presale/devtech/vllm_mt_s5000:v0.32.1217 \
+  bash
 ```
 
-After the reboot, check that the driver and the toolkit answer, and that `MUSA_HOME` and the library path are set:
+Inside the container, install the `v0.32.0_opt` branch of [MooreThreads/vLLM-MT](https://gitee.com/MooreThreads/vLLM-MT), which compiles the native MP31 W4A16, FP8, fused elementwise, and sliced DSpark kernels (about 35 s):
 
 ```sh
-mthreads-gmi
-musa_version_query
-echo "$MUSA_HOME" "$LD_LIBRARY_PATH"
+git clone --branch v0.32.0_opt --single-branch https://gitee.com/MooreThreads/vLLM-MT.git /opt/vllm-mt
+cd /opt/vllm-mt
+pip install --no-deps --no-build-isolation -e .
+rm -rf /usr/local/lib/python3.10/dist-packages/vllm
 ```
 
-`mthreads-gmi` prints the card, the driver version and the total card memory. `acemusic hardware` finds the card through the driver's own entries under `/sys/class/drm`, and the benchmark reads its memory samples and driver version from `mthreads-gmi`.
+## 2. Install ACE Music V1 Flash and download official weights
 
-To use only some of several cards, set `MUSA_VISIBLE_DEVICES` before starting the service, as in the [installation guide](https://docs.mthreads.com/musa-sdk/version-5.2.0/install_guide#5-%E9%85%8D%E7%BD%AE%E5%85%B6%E4%BB%96%E9%80%89%E9%A1%B9). The model processes inherit it from the service's shell.
-
-## 2. A CPython 3.12 environment
-
-The MUSA PyTorch wheels are published for CPython 3.12 only. Create the environment with 3.12 and activate it, so that every command below, and later the service, use the same interpreter:
+Inside the container, install this repository without overwriting the container's MUSA PyTorch stack, ensure `py3langid` is present, and download the official weights:
 
 ```sh
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
+cd /workspace/work
+git clone https://github.com/ACE-Music/ACE-Music-V1-Flash.git
+cd ACE-Music-V1-Flash
+pip install --no-deps --no-build-isolation -e .
+python3 -c "import py3langid" 2>/dev/null || pip install --no-deps py3langid
+
+hf download ACE-Music/ACE-Music-V1-Flash --local-dir /models/ACE-Music-V1-Flash
 ```
 
-Activating matters for more than `pip`: torchada builds a small extension on first import and needs `ninja` and a compiler on `PATH`, which an activated environment has.
-
-## 3. PyTorch, Triton and torchada
-
-Install the MUSA wheels from Moore Threads' index. Use that index alone for this step, and install without dependencies: the same package names exist on public PyPI as unrelated CUDA projects, and an unpinned `torch` would resolve to one of them.
+Verify that PyTorch sees the MUSA GPU and `vLLM-MT` has loaded its native MP31 extension:
 
 ```sh
-export MUSA_PIP_INDEX_URL=https://dl.mthreads.com/repo/api/pypi/pypi/simple
-
-python -m pip install --no-deps --index-url "${MUSA_PIP_INDEX_URL}" \
-  torch==2.13.0.post1+musa5.2.0 torch_musa==2.13.0.post1+musa5.2.0 \
-  torchvision==0.28.0.post1+musa5.2.0 torchaudio==2.11.0.post2+musa5.2.0
-
-python -m pip uninstall -y triton
-python -m pip install --index-url "${MUSA_PIP_INDEX_URL}" triton==3.6.0
+python3 -c "import torch, torch_musa; print(torch.__version__, torch.musa.is_available(), torch.musa.get_device_name(0))"
+python3 -c "import vllm; from vllm import _musa_ops as m; print(vllm.__file__, m.is_available(), m.is_mp31_available())"
 ```
 
-The MUSA Triton is published under the name `triton`, so a CUDA Triton has to be removed first. `vllm-musa`'s `requirements/musa_private.txt` pins the Triton build its release was assembled with; follow that file when it names a different version. `torchada` is an ordinary public package; it is what lets this code base's CUDA calls reach a MUSA device:
+Both `torch.musa.is_available()` and `m.is_mp31_available()` should print `True`.
+
+## 3. Generate songs or reproduce the benchmark
+
+Run streaming generation directly from Python using the official `lm-fp8` checkpoint (swap `--target` to `${MODELS}/lm-int4` or `${MODELS}/lm` for INT4 or BF16):
 
 ```sh
-python -m pip install --index-url https://pypi.org/simple \
-  torchada==0.1.117 ninja "setuptools>=80.10.2,<81"
+export MUSA_VISIBLE_DEVICES=0
+export MODELS=/models/ACE-Music-V1-Flash
+
+python3 -m acemusic.generate \
+  --backend pytorch --lm-backend vllm \
+  --models "${MODELS}" \
+  --target "${MODELS}/lm-fp8" \
+  --drafter "${MODELS}/drafter" \
+  --gpu-memory-utilization 0.5 --kv-cache-memory-bytes 4294967296 \
+  --caption "Warm acoustic indie folk song with guitar and soft vocals" \
+  --abc --out /workspace/work/runs
 ```
 
-## 4. vLLM for MUSA
-
-Clone the matching branch of [vllm-musa](https://github.com/MooreThreads/vllm-musa) and install its MUSA dependencies first, then the ordinary build dependencies, then the engine itself. The order matters: `setup.py` resolves the MUSA stack while it builds.
-
-```sh
-git clone --branch v0.32.0-dev --single-branch https://github.com/MooreThreads/vllm-musa.git
-cd vllm-musa
-
-export MUSA_PIP_INDEX_URL=https://dl.mthreads.com/repo/api/pypi/pypi/simple
-export PYPI_INDEX_URL=https://pypi.org/simple
-
-python -m pip install --no-deps --index-url "${MUSA_PIP_INDEX_URL}" -r requirements/musa_private.txt
-python -m pip install --index-url "${PYPI_INDEX_URL}" -r requirements/build.txt -r requirements/common.txt
-python -m pip install --index-url "${MUSA_PIP_INDEX_URL}" --extra-index-url "${PYPI_INDEX_URL}" -r requirements/musa_private.txt
-python -m pip install . --no-build-isolation -v
-```
-
-The build fetches its pinned upstream commits from GitHub, through `https://gh-proxy.org/` by default; `VLLM_MUSA_GIT_PROXY=0` fetches from GitHub directly. `requirements/musa_private.txt` is the authority on which MUSA wheels a release expects.
-
-## 5. MATE
-
-The DiT and the language model dispatch some attention and GEMM work to [MATE](https://mate-docs.mthreads.com/latest/install.html), which ships prebuilt kernels through `mate-mubin`. Install both from the MUSA index:
-
-```sh
-python -m pip install --index-url "${MUSA_PIP_INDEX_URL}" mate mate-mubin
-mate check
-```
-
-`mate download-mubin` fetches the whole kernel payload for an offline host; `mate install-mubin-wheel` installs the wheel matching the running MATE version. Without either, MATE downloads the kernel objects it needs on first use.
-
-## 6. This package
-
-Install this project from its source directory, without dependencies, and then add the pure-Python ones. `--no-deps` keeps pip from replacing the MUSA stack: this package declares `numpy>=2.3`, `scipy>=1.18` and `py3langid>=0.3`, while the MUSA environment carries older numeric builds that the wheels were made for.
-
-```sh
-python -m pip install --no-deps --no-build-isolation -e .
-
-python -m pip install --index-url https://pypi.org/simple \
-  pyyaml soundfile tinytag loguru "transformers>=5.20" "safetensors>=0.8" "py3langid>=0.3,<0.4"
-
-python -m pip install --index-url https://pypi.org/simple \
-  "flash-linear-attention>=0.6,<0.7" "compressed-tensors>=0.17"
-```
-
-`flash-linear-attention` carries the Triton kernel for the DiT's gated delta rule; `compressed-tensors` is needed to load a quantized language model, and vLLM installs it too.
-
-`causal_conv1d` is optional and speeds up the DiT's convolution and the language model's short convolution; without it both run the slower PyTorch path. Its MUSA build is published in its own repository: [xushengyuan/causal-conv1d-musa](https://github.com/xushengyuan/causal-conv1d-musa).
-
-Nothing else from the `pytorch` extra is needed: PyTorch is already installed, and the `vllm` extra must not be used, since it would install a CUDA build over the MUSA one.
-
-## 7. Check the stack
-
-Run these four checks in the activated environment. The first prints the MUSA runtime, the second proves that `torch.cuda` now points at the MUSA device, the third loads the compatibility layer this package installs, and the fourth reports the vLLM platform.
-
-```sh
-python -c "import torch, torch_musa; print(torch.__version__, torch_musa.__version__, torch.musa.is_available())"
-
-python -c "from acemusic.host.accelerator import enable_gpu_compatibility; print(enable_gpu_compatibility()); import torch; print(torch.cuda.get_device_name(0), torch.device('cuda').type)"
-
-python -c "from vllm.platforms import current_platform; print(current_platform.is_musa(), current_platform.get_device_capability())"
-
-python -c "from vllm_musa import musa_platform_plugin; print('MUSA plugin loaded')"
-```
-
-`enable_gpu_compatibility()` returning `True` and `torch.device('cuda').type` printing `musa` are the expected answers; the code base asks `is_gpu_type()` rather than comparing with `"cuda"`, so both spellings take the same path.
-
-## 8. Build and run
-
-Build the program with Rust, as on any other machine, and start the service with the interpreter from step 2. The service starts vLLM and PyTorch on this card by itself, and uses the released DSpark drafter in `drafter/` when it is installed — the configuration the speed measurements used. The KV cache and the memory share are not chosen for this card, so pass them:
+To run the full Rust CLI, web workbench, or `acemusic profile` 4-song benchmark (see [PROFILE.md](PROFILE.md)), build `acemusic` with Rust and point `ACEMUSIC_PYTHON` at the container's Python interpreter:
 
 ```sh
 cargo build --release --locked
 
-export ACEMUSIC_PYTHON="$PWD/.venv/bin/python"
+export ACEMUSIC_PYTHON="$(which python3)"
 export MUSA_VISIBLE_DEVICES=0
 
-./target/release/acemusic service start --models /path/to/models --out /path/to/songs \
+./target/release/acemusic service start \
+  --models /models/ACE-Music-V1-Flash \
+  --target /models/ACE-Music-V1-Flash/lm-fp8 \
+  --out /workspace/work/songs \
   --gpu-memory-utilization 0.5 --kv-cache-memory-bytes 4294967296
+
+./target/release/acemusic profile --yes -o /workspace/work/report.json
 ```
 
-`--gpu-memory-utilization` and `--kv-cache-memory-bytes` size vLLM against the DiT and decoder that share the card; the values above suit an 80 GB card holding one song at a time. The DiT and the decoder run through the same CUDA code paths as on an NVIDIA GPU, without a separate setting.
+`--gpu-memory-utilization 0.5` and `--kv-cache-memory-bytes 4294967296` reserve headroom on the 80 GB card for the resident DiT and audio decoder. The service automatically attaches `drafter/` on MUSA (`ACEMUSIC_AUTO_CONFIG=0` disables automatic configuration). You can also run the turnkey 4-song benchmark and audio audit scripts bundled in `/opt/vllm-mt/examples/ace_music_v1_flash/`.
 
-`--drafter DIR` selects another draft model; `ACEMUSIC_AUTO_CONFIG=0` leaves every choice to you, including whether the drafter is used. The service's log line names the drafter it applied.
+## 4. Precision and runtime switches
 
-`acemusic hardware` lists the card and names the steps below; `acemusic setup` refuses on purpose and points here.
+All three official checkpoints run without conversion on `vLLM-MT` (`v0.32.0_opt`):
 
-To run the language model alone from Python, `python -m acemusic.generate` uses vLLM when it imports; add `--drafter /path/to/models/drafter` there, since only the service adds it by default. `acemusic service start` and `acemusic serve` need the same `--backend pytorch --lm-backend vllm` only when automatic configuration is off.
-
-## 9. Precision
-
-bfloat16 is the best-supported precision here: `lm/` holds the released weights, no conversion is needed, and it is the configuration this page was checked with. Use it unless the footprint forces something smaller.
-
-FP8 also runs and is smaller and faster, through the block-scaled path. Convert a checkpoint with the same tool as on other platforms: `--fp8-block` writes float8 weights with one scale per 128×128 tile and dynamic per-token scales, the layout the MUSA GEMM path reads; projections smaller than one tile row stay bfloat16.
+- **FP8 (`lm-fp8`, shown in the speed chart).** High logit fidelity with 2.49 GiB of weights (`2.9 s` no-score / `5.9 s` with score, `RTF 0.095 / 0.111`, `276 tok/s`). You can also quantize `lm/` into block-scaled FP8 locally if needed:
 
 ```sh
-python src/tools/quantize_lm.py --source /path/to/lm --out /path/to/models/lm-fp8 --fp8-block
+python3 src/tools/quantize_lm.py --source /models/ACE-Music-V1-Flash/lm --out /models/ACE-Music-V1-Flash/lm-fp8 --fp8-block
 ```
 
-Then start the service with `--precision fp8`, or with `--target /path/to/models/lm-fp8`. A quantized checkpoint is loaded as quantized: the language-model plugin lowers vLLM's capability gate to the number this card reports, so the compressed checkpoint reaches the FP8 kernels instead of being dequantized to bfloat16 in memory. FP8 support is newer than the bfloat16 path on this platform, so measure it on your songs instead of assuming the saving.
+- **INT4 (`lm-int4`).** Uses the native MP31 W4A16 kernel (`MusaMP31W4A16LinearKernel`) with 1.96 GiB of weights (`3.0 s` no-score / `5.8 s` with score, `RTF 0.090 / 0.104`, `293 tok/s`). On vLLM builds without `MusaMP31W4A16LinearKernel`, `lm-int4` falls back to `TritonW4A16LinearKernel` (~56 tok/s).
+- **bfloat16 (`lm`).** Requires no quantized kernel support (`3.95 GiB` weights; `3.2 s` no-score / `6.0 s` with score, `RTF 0.103 / 0.118`, `255 tok/s`).
 
-INT4 (`lm-int4`) is not supported on an MTT S5000: it loads through the Triton W4A16 kernel, but the 4-bit path unpacks every nibble in Triton and multiplies in BF16, so it decodes at about half the FP8 rate.
+Optional environment variables for MUSA tuning or A/B verification:
 
-## 10. What the code does on this card
+| Environment variable | Default on MUSA | Purpose |
+| --- | --- | --- |
+| `ACEMUSIC_MUSA_AUDIO_OPT` | `1` | Set `0` to fall back to the stock PyTorch DiT and audio decoder |
+| `ACEMUSIC_DIT_FP8` | `mlp_only` | Set `none` to keep the `MusaFlashDiT` MLP in pure BF16 (~41–42 dB SNR) |
+| `ACEMUSIC_MUSA_VOCAB_SLICE` | `1` | Stage-sliced logits processors and `VLLM_DSPARK_VOCAB_SLICES` (requires `vLLM-MT`) |
+| `ACEMUSIC_MUSA_FAST_ABC` | `1` | Incremental ABC score decoding; set `0` for full-history re-decode |
+| `ACEMUSIC_COMPILE` | `0` | TorchInductor stays off on MUSA unless set to `1` |
+| `MUSA_VISIBLE_DEVICES` | *(inherited)* | Select which card(s) the LM and audio workers use |
 
-These are the places where the code base treats MUSA separately; nothing else is device-specific.
+## 5. What the code does on this card
 
-- `acemusic/host/accelerator.py` imports `torch_musa` and `torchada` before the first `import torch` in every plain-PyTorch worker, and sets `TORCHADA_FORCE_CUDA_AVAILABLE=1` so that `torch.cuda.is_available()` answers as it does on CUDA. The vLLM worker does not: vLLM's MUSA build activates the device through its own platform plugin.
-- `is_gpu_type()` accepts both `cuda` and `musa`, so the float16 audio decoder, low-VRAM mode, compilation, the DiT kernels and the graph capture all keep their CUDA behaviour.
-- The DiT's gated delta rule is capped to 16-token chunks, the size flash-linear-attention computes correctly here.
-- TorchInductor stays off for the audio decoder unless `ACEMUSIC_COMPILE=1`.
-- The vLLM worker sets the environment Moore Threads' build expects, including a spawned worker process, and leaves `VLLM_PLUGINS` alone so that this project's plugin is not dropped.
-- `daemon/launch.rs` starts vLLM and PyTorch explicitly on this card and adds `--drafter MODELS/drafter` when that folder holds the released drafter, so no plan row is needed for the default configuration. `acemusic hardware` reports that no plan is measured for the card.
-- `acemusic/profile` recognises the platform, reads the driver through `mthreads-gmi`, and understands `MUSA_VISIBLE_DEVICES`.
+These are the places where this code base handles MUSA separately; everything else is device-agnostic:
 
-Measured throughput and memory for the three precisions, and the 4-song speed row with the drafter, are in the [backend README](../acemusic/backend/README.md#run-the-pytorch-and-vllm-backends) and [Results](RESULTS.md#speed).
+- `acemusic/host/accelerator.py` imports `torch_musa` (and `torchada` when installed) before the first `import torch` in plain-PyTorch workers. In containers without `torchada`, `select_device()` and `gpu_api("musa")` use `torch.musa` directly.
+- `acemusic/backend/pytorch/worker.py` selects `MusaFlashDiT` (MATE `gdn_prefill`/`norm`, muDNN FP8 MLP, fused Triton ops) and `MusaFlashAudioDecoder` (NHWC stereo convolutions, polyphase upsampling, GEMM iRFFT + Triton OLA) from `acemusic/backend/pytorch/musa/` when `device.type == "musa"`.
+- `acemusic/backend/pytorch/dit_tower.py` uses PyTorch SDPA on MUSA so stock fallback paths do not try to fetch CUDA `flash_attn` Hub kernels.
+- `acemusic/backend/pytorch/lm_plugin.py` lowers vLLM's compressed-tensors capability gate to the reported MUSA arch (31 on MTT S5000) and checks `MusaMP31W4A16LinearKernel` before `TritonW4A16LinearKernel`.
+- `acemusic/backend/pytorch/lm.py` applies MUSA vLLM engine options, stage-sliced logits processors, `VLLM_DSPARK_VOCAB_SLICES`, and incremental ABC decoding when running on MUSA, and leaves `VLLM_PLUGINS` unset so this project's plugin is preserved.
+- `daemon/launch.rs` and `acemusic/profile` recognise MUSA devices, attach `MODELS/drafter` by default, read driver/memory stats via `mthreads-gmi`, and respect `MUSA_VISIBLE_DEVICES`.
 
-## 11. Troubleshooting
+*Bare-metal (non-container) installs:* install MUSA SDK 5.2.0, matching `torch`/`torch_musa`, Triton, `mate`/`mate-mubin` from Moore Threads' PyPI index (`https://dl.mthreads.com/repo/api/pypi/pypi/simple`), and build [MooreThreads/vLLM-MT](https://gitee.com/MooreThreads/vLLM-MT) (`v0.32.0_opt`) or [MooreThreads/vllm-musa](https://github.com/MooreThreads/vllm-musa), then run steps 2–3 above.
 
-- **`Failed to load torchada C++ ops: Ninja is required`.** The environment is not activated, so `ninja` is not on `PATH`. Activate it, or `python -m pip install ninja`. Without the extension torchada still redirects the device, so this is a warning rather than a fault.
-- **`torch.device('cuda').type` prints `musa`.** This is correct: torchada maps the CUDA spelling onto the MUSA device, which is why the code asks `is_gpu_type()`.
-- **`acemusic hardware` recommends no plan, `acemusic setup` refuses.** Both are intended on this card: the environment is prepared here, and the service still starts vLLM and PyTorch and uses `drafter/` by default. Follow this page and pass the memory flags from step 8.
-- **The service starts on the wrong device.** Export `MUSA_VISIBLE_DEVICES` in the shell that starts the service; the model processes inherit it.
-- **vLLM cannot find this project's plugin.** `VLLM_PLUGINS` must stay unset: this project appends its own plugin to the allowlist, and a value written by hand can drop either it or the platform's plugins.
-- **The first song is slow.** The first run compiles Triton and MATE kernels for this card; later runs read their caches.
+## 6. Troubleshooting
+
+- **The first song is slow (~3–5 min).** The first run compiles Triton and MATE kernels for MP31 and caches them under `/root/.cache`. Mount `-v /path/to/cache:/root/.cache` in `docker run` so subsequent runs start in steady state.
+- **`Bus error` or shared-memory errors.** Ensure `docker run` includes `--shm-size=16g`.
+- **Offline / air-gapped hosts.** Export `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, and `USE_HUB_KERNELS=0`, and pre-populate `/models/ACE-Music-V1-Flash` and `py3langid`.
+- **Wrong GPU selected.** Export `MUSA_VISIBLE_DEVICES` in the shell starting `acemusic` or `python3 -m acemusic.generate`; child workers inherit it.
+- **vLLM cannot find this project's plugin.** Keep `VLLM_PLUGINS` unset so the worker appends its own plugin alongside the MUSA platform plugin.
+- **`acemusic hardware` recommends no plan / `acemusic setup` refuses.** Intended on MUSA: prepare the environment with this guide and pass `--gpu-memory-utilization` and `--kv-cache-memory-bytes` from step 3.

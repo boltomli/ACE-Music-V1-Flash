@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../../..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
-const locales = ['ar', 'en', 'es', 'fr', 'hi', 'ja', 'ko', 'pt-BR', 'ru', 'zh'];
+const locales = ['ar', 'de', 'en', 'es', 'fr', 'hi', 'ja', 'ko', 'pt-BR', 'ru', 'zh'];
 const helper = read('src/desktop/launcher/locale.js');
 
 function context(saved, languages) {
@@ -40,7 +40,7 @@ function web(saved, preferences) {
 }
 
 test('the system preferences, saved language and text direction agree', () => {
-  const ctx = web('unrecognized', ['de-DE', 'ar-EG']);
+  const ctx = web('unrecognized', ['sv-SE', 'ar-EG']);
   vm.runInContext('applyStatic()', ctx);
   assert.equal(ctx.document.documentElement.lang, 'ar');
   assert.equal(ctx.document.documentElement.dir, 'rtl');
@@ -49,12 +49,15 @@ test('the system preferences, saved language and text direction agree', () => {
   assert.equal(ctx.document.documentElement.dir, 'ltr');
   assert.equal(ctx.localStorage.getItem('language'), 'ko');
   assert.equal(vm.runInContext('language', web('pt', ['es-MX'])), 'pt-BR');
-  assert.equal(vm.runInContext('language', web(null, ['de-AT'])), 'en');
+  assert.equal(vm.runInContext('language', web(null, ['sv-SE'])), 'en');
+  for (const code of ['de-DE', 'de-AT', 'de-CH']) {
+    assert.equal(vm.runInContext('language', web(null, [code])), 'de');
+  }
 });
 
-test('each surface includes every label and substitution field in all ten languages', () => {
+test('each surface includes every label and substitution field in all supported languages', () => {
   const ctx = web(null, ['en']);
-  const page = read('docs/site/index.html');
+  const page = read('docs/site/speed/index.html');
   vm.runInContext(read('src/desktop/launcher/strings.js') + '\n' +
     read('src/desktop/launcher/translations.js') + '\nObject.assign(STRINGS, launcherTranslations)', ctx);
   const pageContext = context(null, []);
@@ -103,7 +106,9 @@ test('translated service and native messages are still the ones the programs pro
   const ctx = web(null, ['en']);
   // The precision messages are listed once per precision, which the service fills in.
   for (const message of Object.keys(vm.runInContext('SERVER_TEXT.zh', ctx))) {
-    assertProduced(message.replace(/ at (BF16|8-bit|4-bit) /, ' at {precision} '), service, 'service');
+    // So are those of the engines that are downloaded.
+    const template = message.replace(/ at (BF16|8-bit|4-bit) /, ' at {precision} ').replace(/^The (picture|writing) engine /, '{engine} ');
+    assertProduced(template, service, 'service');
   }
   for (const message of Object.keys(vm.runInContext('CLIENT_MESSAGES', ctx))) {
     assertProduced(message, sources(['src/web'], ['.js']), 'page');

@@ -59,9 +59,10 @@ mod tests {
     #[test]
     fn regional_languages_and_fallback() {
         assert_eq!(
-            for_languages(["de-DE".into(), "ko-KR".into()])["quit"],
+            for_languages(["sv-SE".into(), "ko-KR".into()])["quit"],
             "종료"
         );
+        assert_eq!(for_languages(["de-CH".into()])["quit"], "Beenden");
         assert_eq!(for_languages(["pt_PT".into()])["quit"], "Sair");
         assert_eq!(for_languages(["sv-SE".into()])["quit"], "Quit");
         // A saved choice is the exact catalog code and comes before the system's languages.

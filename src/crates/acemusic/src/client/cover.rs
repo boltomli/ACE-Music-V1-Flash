@@ -22,6 +22,23 @@ impl Client<'_> {
         )
     }
 
+    /// Latents and music tokens for an upload, which arrives as audio only.
+    pub(super) fn encode(&self) -> Result<()> {
+        self.ensure()?;
+        let key = self.song_id(self.required("song"))?;
+        self.say("Encoding the song (a running generation finishes first)…");
+        let result = self.post(&format!("/api/sessions/{key}/encode"), json!({}))?;
+        self.emit(
+            &json!({"id": key, "frames": result["frames"], "seconds": result["seconds"]}),
+            format!(
+                "Song {} is encoded: {:.1} s of audio in {:.1} s.",
+                short(&key),
+                result["frames"].as_f64().unwrap_or(0.0) / 25.0,
+                result["seconds"].as_f64().unwrap_or(0.0)
+            ),
+        )
+    }
+
     pub(super) fn sheetsage2(&self) -> Result<()> {
         // A check never starts the service: that could install the Python environment.
         if self.service.reachable()?.is_none() {

@@ -15,6 +15,15 @@ EXAMPLES = ROOT / "acemusic/data/examples.json"  # built into the program and se
 
 
 class ShippedFilesTest(unittest.TestCase):
+    def test_composer_collections_keep_distinct_sources_and_valid_inputs(self):
+        rows = json.loads((ROOT / "src/web/step-examples.json").read_text(encoding="utf-8"))
+        self.assertEqual(sum(row["collection"] == "ACE-Step 1.0" for row in rows), 37)
+        self.assertEqual(sum(row["collection"] == "ACE-Step 1.5" for row in rows), 400)
+        self.assertEqual(len({row["id"] for row in rows}), 437)
+        for row in rows:
+            self.assertTrue(row["language"])
+            validate_options({"caption": row["caption"], "lyrics": row["lyrics"]})
+
     def test_examples(self):
         """The example prompts the page and `run --example` use: 200, each complete and accepted."""
         rows = json.loads(EXAMPLES.read_text(encoding="utf-8"))

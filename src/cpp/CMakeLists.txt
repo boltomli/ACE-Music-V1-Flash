@@ -94,6 +94,16 @@ endif()
 # at configure time; -DLLAMA_DIR=path uses a source tree that already has the patch instead.
 # The device is chosen with the usual options: -DGGML_CUDA=ON, -DGGML_HIP=ON, -DGGML_VULKAN=ON;
 # Metal is enabled by default on macOS.
+option(ACEMUSIC_CUDA_BLACKWELL "Configure CUDA build for NVIDIA Blackwell (sm_120)" OFF)
+if(ACEMUSIC_CUDA_BLACKWELL)
+    set(GGML_CUDA ON CACHE BOOL "Enable ggml CUDA backend" FORCE)
+    if(NOT CMAKE_CUDA_ARCHITECTURES)
+        set(CMAKE_CUDA_ARCHITECTURES "120" CACHE STRING "NVIDIA Blackwell sm_120" FORCE)
+    endif()
+    set(GGML_CUDA_FA_ALL_QUANTS ON CACHE BOOL "Enable FlashAttention across quant formats" FORCE)
+    message(STATUS "Blackwell CUDA preset enabled: CMAKE_CUDA_ARCHITECTURES=${CMAKE_CUDA_ARCHITECTURES}")
+endif()
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)
@@ -102,6 +112,7 @@ endif()
 find_package(Threads REQUIRED)
 if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
 endif()
 
 set(LLAMA_DIR "" CACHE PATH "llama.cpp source tree with llama.patch applied (default: download the pinned revision)")

@@ -1,0 +1,64 @@
+{
+  "turbo": {
+    "model": "ace-step-1.5",
+    "dit_size": "2B",
+    "variant": "turbo",
+    "original": {
+      "repository": "ACE-Music/Ace-Step1.5",
+      "revision": "19671f406d603126926c1b7e2adc169acbcade22",
+      "sha256": {
+        "model.safetensors": "3f6e0797fad420a39bd33979eb6e840e30989e34a3794e843d23b60ec6e422d7"
+      }
+    }
+  },
+  "sft": {
+    "model": "ace-step-1.5",
+    "dit_size": "2B",
+    "variant": "sft",
+    "original": {
+      "repository": "ACE-Music/acestep-v15-sft",
+      "revision": "c410d249e71ea9385a7b586865e65b1473e1098d",
+      "sha256": {
+        "model.safetensors": "d4dd3a93870f06720027965b90771f529ab02094b3d29e2518f1d5e097e1af7e"
+      }
+    }
+  },
+  "xl-turbo": {
+    "model": "ace-step-1.5",
+    "dit_size": "4B",
+    "variant": "turbo",
+    "original": {
+      "repository": "ACE-Music/acestep-v15-xl-turbo",
+      "revision": "d4a0b288b83ebb7e25a8c0b32c573c22e134e8ee",
+      "sha256": {
+        "model-00001-of-00004.safetensors": "e54a8413c981797312f53d512dec9944023d03f42f0740cbe86f62582cc27bdc",
+        "model-00002-of-00004.safetensors": "b45f788b6dc9f15957cfa3d9b403f25f3f64c5211ecaf18dda45b67ea6470664",
+        "model-00003-of-00004.safetensors": "a4f6bd572eab79cf5f3e4678796f904c6d6c33680a3e6ed09034d6de7cabea4d",
+        "model-00004-of-00004.safetensors": "a868b05493c73808408f58b33a903371bb2846b53c8b19bd7476991bc8837259"
+      }
+    }
+  },
+  "xl-sft": {
+    "model": "ace-step-1.5",
+    "dit_size": "4B",
+    "variant": "sft",
+    "original": {
+      "repository": "ACE-Music/acestep-v15-xl-sft",
+      "revision": "d06de46b4622f781cf07f4a013a67d591ca52819",
+      "sha256": {
+        "model-00001-of-00004.safetensors": "1d304b8a34859cd92c349c71ae6c27d50564844c7f7611d2d32913f67508e5a4",
+        "model-00002-of-00004.safetensors": "94e33648f514fdd00f473f2d2680af959204b58b15f7ab37246ac16d066aac87",
+        "model-00003-of-00004.safetensors": "befe558365f53bc6c44f3f7e521cb2dd026927a817c36aa05ad94fcd80a533a9",
+        "model-00004-of-00004.safetensors": "dfbc77aa26e54d0127892d6e7f3c0868bfc4623aa067867f6595c3b2fb7d31a4"
+      }
+    },
+    "diffusers": {
+      "repository": "ACE-Music/acestep-v15-xl-sft-diffusers",
+      "revision": "4bf7b60a63b27144f539f980927eeb89f5f912b0",
+      "sha256": {
+        "transformer/diffusion_pytorch_model-00001-of-00002.safetensors": "ff703cdc1db9d1db0883347ba906f4eb28f23f6bd8d9bc63c9471072dfb39f24",
+        "transformer/diffusion_pytorch_model-00002-of-00002.safetensors": "2b9c9d3bc5f63cd24b862fe76ed93f21b6848df0c8969615e5c86c0115669465"
+      }
+    }
+  }
+}

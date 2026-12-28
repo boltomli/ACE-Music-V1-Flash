@@ -276,17 +276,17 @@ def processes(theme):
 # One row per machine from the README speed table: (machine, setup, first audio s, its deviation,
 # real-time factor, its deviation, and the same four numbers with a score when both were measured).
 # Streaming, one song at a time.
-# The H20, the A800, the M5 Max, the RX 9070 XT and the S5000 were run with a score; their plain
-# numbers are that run with the time of the score stage taken out (1.44 s, 2.71 s, 4.57 s,
-# 14.95 s and 5.68 s), so they have no deviation.
+# The S5000 (FP8 DiT MLP + FP16 decoder), the H20, the A800, the M5 Max and the RX 9070 XT were
+# run with a score; their plain numbers are that run with the time of the score stage taken out
+# (2.98 s, 1.44 s, 2.71 s, 4.57 s and 14.95 s), so they have no deviation.
 SPEED = (
+    ("MTT S5000, 80 GB", "vLLM FP8, FP8 DiT MLP + FP16 decoder", 2.9, None, 0.095, None, (5.9, 0.111)),
     ("NVIDIA H20", "vLLM, INT4", 4.4, None, 0.116, None, (5.9, 0.123)),
     ("RTX 5090, 32 GB", "vLLM, INT4", 4.4, 0.3, 0.127, 0.010, (7.0, 0.150)),
     ("NVIDIA A800, 80 GB", "vLLM, INT4", 5.3, None, 0.159, None, (8.0, 0.172)),
     ("RTX 4090, 24 GB", "vLLM, INT4", 5.9, 0.5, 0.177, 0.012, (9.2, 0.201)),
     ("NVIDIA A100, 40 GB", "vLLM, INT4", 6.9, 0.5, 0.198, 0.009, (17.3, 0.251)),
     ("Apple M5 Max, 48 GB", "MLX, 4-bit", 6.1, None, 0.232, None, (10.7, 0.252)),
-    ("MTT S5000, 80 GB", "vLLM, BF16, MUSA", 8.5, None, 0.270, None, (14.2, 0.301)),
     ("RTX 3080 Ti, 12 GB", "vLLM, INT4", 6.9, 0.7, 0.280, 0.020, (18.6, 0.335)),
     ("RTX 2080 Ti, 11 GB", "C++ with CUDA, INT4", 9.4, 1.0, 0.469, 0.038, (22.7, 0.535)),
     ("RTX 5060 Laptop, 8 GB", "vLLM, INT4, low memory", 12.0, 1.5, 0.564, 0.060, (31.5, 0.668)),

@@ -5,6 +5,7 @@
 //! user set, the saved manual choice, the recommendation. A setting nobody chose and no
 //! plan covers stays at the executor's own default.
 use acemusic::hardware::Hardware;
+use acemusic::models::mlx_precision;
 use acemusic::plan::{self, Plan, Precision, Runtime};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -13,12 +14,19 @@ use std::path::Path;
 #[derive(Default)]
 pub struct Flags {
     pub precision: Option<Precision>,
+    /// `--bits` was given for this launch.
+    pub bits: bool,
+    /// The MLX width last applied with the page's precision switch (4, 8 or 16), from the
+    /// settings file's `mlx_bits`.
+    pub mlx_bits: Option<u8>,
     pub target: Option<std::path::PathBuf>,
     pub explicit_drafter: bool,
     pub music_drafter_target: Option<std::path::PathBuf>,
     pub staged: bool,
     pub kv_cache: bool,
     pub gpu_memory_utilization: bool,
+    /// An explicit audio or language model device uses the caller's CUDA numbering.
+    pub explicit_device: bool,
     /// A backend, worker commands or a proxy that the plan does not describe.
     pub other_runtime: bool,
 }
@@ -31,6 +39,34 @@ pub struct Launch {
     pub staged: bool,
     /// For `GET /api/launch` and the log: what was found, recommended and applied.
     pub report: Value,
+}
+
+/// The staged 4B LM is unloaded before DiT, so its peak is independent of XL.
+/// YuE2 shares the AR prefix with NAR and benefits from the same 8-bit floor.
+pub fn music_mlx_bits(step_lm: Option<&str>, staged: bool, ram: Option<u64>) -> &'static str {
+    let minimum = if step_lm.is_none() || staged { 16 } else { 24 };
+    if step_lm == Some("0.6B") || ram.is_some_and(|bytes| bytes >= (minimum << 30)) {
+        "8"
+    } else {
+        "4"
+    }
+}
+
+/// ACE-Step 1.5 stages the LM and DiT whenever vLLM is not active and either the caller,
+/// the saved or recommended plan, or the unified-memory floor asks to keep peak memory down.
+pub fn step15_staged(
+    vllm: bool,
+    cli_staged: bool,
+    planned_staged: bool,
+    low_vram: bool,
+    auto_mlx: bool,
+    ram: Option<u64>,
+) -> bool {
+    !vllm
+        && (cli_staged
+            || low_vram
+            || planned_staged
+            || (auto_mlx && ram.is_some_and(|bytes| bytes < 24 << 30)))
 }
 
 /// Each depth uses its own cache layout. Resolve the choice before starting workers.
@@ -128,9 +164,8 @@ pub fn decide(
                 .extend(["--drafter".into(), drafter.to_string_lossy().into_owned()]);
             applied.insert("drafter".into(), json!(drafter));
         } else {
-            notes.push(
-                "No draft model in MODELS/drafter; the language model decodes alone.".into(),
-            );
+            notes
+                .push("No draft model in MODELS/drafter; the language model decodes alone.".into());
         }
         launch.staged = flags.staged;
         applied.insert("staged".into(), json!(launch.staged));
@@ -143,7 +178,25 @@ pub fn decide(
         || flags.other_runtime
         || environment("ACEMUSIC_AUTO_CONFIG").as_deref() == Some("0")
         || (recommended.is_none() && mode != "manual");
+    // The page's precision switch remains a user choice when hardware tuning is off.
+    // Keep explicit CLI settings and unrelated backends out of this selection.
+    let mlx = recommended
+        .as_ref()
+        .is_some_and(|plan| plan.runtime == Runtime::Mlx);
+    let saved_bits = flags.mlx_bits.filter(|bits| mlx_precision(*bits).is_some());
+    let width = if mlx && !flags.other_runtime && !flags.bits {
+        acemusic::models::flash_mlx_width(models, saved_bits, flags.target.is_some())
+            .filter(|bits| saved_bits.is_some() || *bits != 4)
+    } else {
+        None
+    };
+    if let Some(bits) = width {
+        launch.arguments.extend(["--bits".into(), bits.to_string()]);
+    }
     if off {
+        if let Some(precision) = width.and_then(mlx_precision) {
+            report["applied"]["precision"] = json!(precision.name());
+        }
         launch.report = report;
         return launch;
     }
@@ -174,12 +227,19 @@ pub fn decide(
     let with_drafter = chosen["with_drafter"].as_bool();
     let mut applied = serde_json::Map::new();
 
-    if recommended
-        .as_ref()
-        .is_some_and(|plan| plan.runtime == Runtime::Mlx)
-    {
-        // MLX takes its precision from --bits and the page; only the order of the stages
-        // is chosen here.
+    if mlx {
+        if let Some(bits) = width
+            && let Some(precision) = mlx_precision(bits)
+        {
+            if let Some(wanted) = saved_bits
+                && wanted != bits
+            {
+                notes.push(format!(
+                    "No {wanted}-bit MLX weights in this folder. Loading {bits}-bit."
+                ));
+            }
+            applied.insert("precision".into(), json!(precision.name()));
+        }
         launch.staged = flags.staged || chosen["staged"].as_bool().unwrap_or(false);
         applied.insert("staged".into(), json!(launch.staged));
         report["applied"] = Value::Object(applied);
@@ -247,6 +307,33 @@ pub fn decide(
                     .extend(["--gpu-memory-utilization".into(), share.to_string()]);
                 applied.insert("gpu_memory_utilization".into(), json!(share));
             }
+        } else if language_model == "nanovllm" && !flags.bits && flags.target.is_none() {
+            // Nano-vLLM packs MODELS/lm at load time. Only pass an explicit choice:
+            // otherwise a pre-packed checkpoint determines its own width.
+            let wanted = flags.precision.or_else(|| {
+                if mode == "manual" && environment("ACEMUSIC_NANOVLLM_BITS").is_none() {
+                    saved["precision"].as_str().and_then(Precision::parse)
+                } else {
+                    None
+                }
+            });
+            if let Some(precision) = wanted {
+                let bits = match precision {
+                    Precision::Int4 => Some("4"),
+                    Precision::Int8 => Some("8"),
+                    Precision::Bf16 => Some("16"),
+                    Precision::Fp8 | Precision::Mxfp8 => None,
+                };
+                if let Some(bits) = bits {
+                    launch.arguments.extend(["--bits".into(), bits.into()]);
+                    applied.insert("precision".into(), json!(precision));
+                } else {
+                    notes.push(format!(
+                        "Nano-vLLM cannot pack {}. Keeping the checkpoint default.",
+                        precision.name()
+                    ));
+                }
+            }
         }
         let set = |name: &str, value: String, launch: &mut Launch| {
             if environment(name).is_none() {
@@ -285,6 +372,24 @@ pub fn decide(
         report["notes"] = json!(notes);
         launch.report = report;
         return launch;
+    }
+    // Both workers default to CUDA device zero. Present the planned card as device
+    // zero to the executor and its children without changing the service environment.
+    if !flags.explicit_device
+        && environment("CUDA_VISIBLE_DEVICES").is_none()
+        && hardware
+            .gpus
+            .iter()
+            .filter(|gpu| gpu.vendor == "nvidia")
+            .count()
+            > 1
+        && let Some(gpu) = hardware.gpu()
+        && let Some(uuid) = &gpu.cuda_uuid
+    {
+        launch
+            .environment
+            .push(("CUDA_VISIBLE_DEVICES".into(), uuid.clone()));
+        applied.insert("gpu_index".into(), json!(gpu.index));
     }
     let mut target = flags.target.clone().unwrap_or_else(|| models.join("lm"));
     if flags.target.is_none() {
@@ -380,8 +485,9 @@ pub fn decide(
         let effective = match environment(variable) {
             Some(value) => value == "1",
             None => {
-                if wanted {
-                    set(variable, "1".into(), &mut launch);
+                // CUDA decodes in FP16 by default. An explicit opt-out needs a zero.
+                if wanted || (field == "decoder_half" && chosen[field] == false) {
+                    set(variable, if wanted { "1" } else { "0" }.into(), &mut launch);
                 }
                 wanted
             }
@@ -509,6 +615,7 @@ mod tests {
                 family,
                 total_bytes: gib << 30,
                 free_bytes: None,
+                cuda_uuid: None,
                 driver: None,
             }],
             simulated: false,
@@ -550,6 +657,7 @@ mod tests {
                 family: Family::Unknown,
                 total_bytes: 80 << 30,
                 free_bytes: None,
+                cuda_uuid: None,
                 driver: None,
             }],
             simulated: false,
@@ -573,7 +681,10 @@ mod tests {
             argument(&launch, "--drafter"),
             Some(root.join("drafter").to_str().unwrap())
         );
-        assert_eq!(launch.report["applied"]["drafter"], json!(root.join("drafter")));
+        assert_eq!(
+            launch.report["applied"]["drafter"],
+            json!(root.join("drafter"))
+        );
 
         // Without the drafter's weights the language model runs alone, and the note says so.
         let bare = models(&["lm", "drafter"]);
@@ -606,9 +717,13 @@ mod tests {
             &|_| None,
         );
         assert_eq!(argument(&explicit, "--drafter"), None);
-        let off = decide(&moore_threads(), &Flags::default(), &json!({}), &root, &|name| {
-            (name == "ACEMUSIC_AUTO_CONFIG").then(|| "0".to_string())
-        });
+        let off = decide(
+            &moore_threads(),
+            &Flags::default(),
+            &json!({}),
+            &root,
+            &|name| (name == "ACEMUSIC_AUTO_CONFIG").then(|| "0".to_string()),
+        );
         assert_eq!(argument(&off, "--backend"), None);
     }
 
@@ -690,6 +805,32 @@ mod tests {
     }
 
     #[test]
+    fn nvidia_decoder_precision_matches_the_launch_report() {
+        let root = models(&["lm", "lm-int8"]);
+        let key = "ACEMUSIC_DECODER_HALF";
+        for gib in [16, 24] {
+            let decide_for = |saved: Value, override_value: Option<&str>| {
+                decide(
+                    &computer(gib, Family::Ada),
+                    &Flags::default(),
+                    &saved,
+                    &root,
+                    &|name| override_value.filter(|_| name == key).map(str::to_owned),
+                )
+            };
+            let auto = decide_for(json!({}), None);
+            assert_eq!(auto.report["applied"]["decoder_half"], true);
+            let saved = json!({"mode": "manual", "decoder_half": false});
+            let manual = decide_for(saved.clone(), None);
+            assert_eq!(variable(&manual, key), Some("0"));
+            assert_eq!(manual.report["applied"]["decoder_half"], false);
+            let overridden = decide_for(saved, Some("1"));
+            assert_eq!(variable(&overridden, key), None);
+            assert_eq!(overridden.report["applied"]["decoder_half"], true);
+        }
+    }
+
+    #[test]
     fn a_large_gpu_gets_no_memory_switches() {
         let root = models(&["lm"]);
         let launch = decide(
@@ -724,6 +865,80 @@ mod tests {
         );
         assert!(launch.staged);
         assert_eq!(launch.report["applied"]["precision"], "int4");
+    }
+
+    #[test]
+    fn windows_turing_8gb_defaults_to_staged_but_respects_manual_streaming() {
+        let root = models(&["lm-int4"]);
+        let mut hardware = computer(8, Family::Turing);
+        let launch = |machine: &Hardware, saved: Value| {
+            decide(machine, &Flags::default(), &saved, &root, &|_| None)
+        };
+        let auto = launch(&hardware, json!({}));
+        assert!(auto.staged);
+        assert_eq!(auto.report["applied"]["precision"], "int4");
+        assert_eq!(variable(&auto, "ACEMUSIC_LOW_VRAM"), Some("1"));
+        assert!(!launch(&hardware, json!({"mode":"manual", "staged":false})).staged);
+        hardware.os = "linux";
+        assert!(!launch(&hardware, json!({})).staged);
+        assert!(!launch(&computer(8, Family::Ampere), json!({})).staged);
+        assert!(!launch(&computer(10, Family::Turing), json!({})).staged);
+    }
+
+    #[test]
+    fn cuda_workers_use_the_planned_card_even_when_device_orders_differ() {
+        let root = models(&["lm-int8"]);
+        let mut hardware = computer(16, Family::Blackwell);
+        // Deliberately list the planned card first, with a nonzero NVML index.
+        let uuid = "GPU-12345678-abcd-4321-abcd-000000000001";
+        hardware.gpus = acemusic::hardware::parse_nvidia_smi(&format!(
+            "1, RTX 5060 Ti, 16384, 15000, 610.47, {uuid}\n\
+             0, RTX 3060 Ti, 8192, 7000, 610.47, GPU-12345678-abcd-4321-abcd-000000000002"
+        ));
+        let mask = "CUDA_VISIBLE_DEVICES";
+        let launch = |machine: &Hardware, flags: &Flags, saved: Value, visible: Option<&str>| {
+            decide(machine, flags, &saved, &root, &|name| {
+                visible.filter(|_| name == mask).map(str::to_owned)
+            })
+        };
+        let flags = Flags::default();
+        let auto = launch(&hardware, &flags, json!({}), None);
+        assert_eq!(variable(&auto, mask), Some(uuid));
+        assert_eq!(auto.report["applied"]["gpu_index"], 1);
+        assert!(!auto.report.to_string().contains(uuid));
+        for custom in [
+            Flags {
+                explicit_device: true,
+                ..Flags::default()
+            },
+            Flags {
+                other_runtime: true,
+                ..Flags::default()
+            },
+        ] {
+            assert_eq!(
+                variable(&launch(&hardware, &custom, json!({}), None), mask),
+                None
+            );
+        }
+        for given in ["", "0", "1,0", uuid] {
+            let overridden = launch(&hardware, &flags, json!({}), Some(given));
+            assert_eq!(variable(&overridden, mask), None);
+        }
+        let off = launch(&hardware, &flags, json!({"mode":"off"}), None);
+        assert_eq!(variable(&off, mask), None);
+        // Missing identifiers must leave CUDA selection untouched.
+        let identifier = hardware.gpus[0].cuda_uuid.take();
+        assert_eq!(
+            variable(&launch(&hardware, &flags, json!({}), None), mask),
+            None
+        );
+        hardware.gpus[0].cuda_uuid = identifier;
+        hardware.gpus.pop();
+        assert_eq!(
+            variable(&launch(&hardware, &flags, json!({}), None), mask),
+            None
+        );
     }
 
     #[test]
@@ -824,6 +1039,17 @@ mod tests {
     }
 
     #[test]
+    fn step_precision_accounts_for_language_model_size_and_unified_memory() {
+        assert_eq!(music_mlx_bits(Some("4B"), false, None), "4");
+        assert_eq!(music_mlx_bits(Some("4B"), false, Some(16 << 30)), "4");
+        assert_eq!(music_mlx_bits(Some("4B"), true, Some(16 << 30)), "8");
+        assert_eq!(music_mlx_bits(Some("4B"), false, Some(24 << 30)), "8");
+        assert_eq!(music_mlx_bits(Some("0.6B"), false, Some(8 << 30)), "8");
+        assert_eq!(music_mlx_bits(None, false, Some(16 << 30)), "8");
+        assert_eq!(music_mlx_bits(None, false, Some(8 << 30)), "4");
+    }
+
+    #[test]
     fn apple_silicon_gets_only_the_order_of_the_stages() {
         let root = models(&["lm", "drafter"]);
         let mac = |chip: &str| Hardware {
@@ -838,6 +1064,7 @@ mod tests {
                 family: Family::Unknown,
                 total_bytes: 16 << 30,
                 free_bytes: None,
+                cuda_uuid: None,
                 driver: None,
             }],
             simulated: false,
@@ -870,6 +1097,90 @@ mod tests {
         });
         assert!(
             !streamed.staged && streamed.arguments.is_empty() && streamed.environment.is_empty()
+        );
+        // The width last applied with the page's switch is loaded again; --bits comes first.
+        let bf16 = Flags {
+            mlx_bits: Some(16),
+            ..Flags::default()
+        };
+        let kept = decide(&mac("Apple M2"), &bf16, &json!({}), &root, &|_| None);
+        assert_eq!(argument(&kept, "--bits"), Some("16"));
+        assert_eq!(kept.report["applied"]["precision"], "bf16");
+        assert!(summary(&kept.report).contains("language model bf16, staged"));
+        let given = Flags { bits: true, ..bf16 };
+        let flagged = decide(&mac("Apple M2"), &given, &json!({}), &root, &|_| None);
+        assert!(flagged.arguments.is_empty());
+        let unknown = Flags {
+            mlx_bits: Some(3),
+            ..Flags::default()
+        };
+        assert!(
+            decide(&mac("Apple M2"), &unknown, &json!({}), &root, &|_| None)
+                .arguments
+                .is_empty()
+        );
+
+        // The page remembers a width across folder changes. Only fall back if
+        // the new folder cannot supply it, and never change a CLI override.
+        for (names, preferred, expected) in [
+            (vec!["lm-mlx-4bit"], Some(8), "4"),
+            (vec!["lm-mlx-8bit"], Some(8), "8"),
+            (vec!["lm-mlx-8bit"], None, "8"),
+            (vec!["lm-mlx-8bit", "lm-mlx-4bit"], Some(16), "4"),
+            (vec!["lm", "lm-mlx-4bit"], Some(8), "8"),
+            (vec!["lm", "lm-mlx-8bit"], Some(16), "16"),
+        ] {
+            let directory = models(&names);
+            let mut flags = Flags {
+                mlx_bits: preferred,
+                ..Flags::default()
+            };
+            let choose =
+                |flags: &Flags| decide(&mac("Apple M2"), flags, &json!({}), &directory, &|_| None);
+            assert_eq!(argument(&choose(&flags), "--bits"), Some(expected));
+            let off = decide(
+                &mac("Apple M2"),
+                &flags,
+                &json!({"mode":"off"}),
+                &directory,
+                &|_| None,
+            );
+            assert_eq!(argument(&off, "--bits"), Some(expected));
+            let env_off = decide(&mac("Apple M2"), &flags, &json!({}), &directory, &|name| {
+                (name == "ACEMUSIC_AUTO_CONFIG").then(|| "0".into())
+            });
+            assert_eq!(argument(&env_off, "--bits"), Some(expected));
+            flags.bits = true;
+            assert_eq!(argument(&choose(&flags), "--bits"), None);
+            let explicit = decide(
+                &mac("Apple M2"),
+                &flags,
+                &json!({"mode":"off"}),
+                &directory,
+                &|_| None,
+            );
+            assert_eq!(argument(&explicit, "--bits"), None);
+            std::fs::remove_dir_all(directory).unwrap();
+        }
+        let off = json!({"mode":"off"});
+        let other = Flags {
+            other_runtime: true,
+            mlx_bits: Some(8),
+            ..Flags::default()
+        };
+        assert!(
+            decide(&mac("Apple M2"), &other, &off, &root, &|_| None)
+                .arguments
+                .is_empty()
+        );
+        let invalid = Flags {
+            mlx_bits: Some(3),
+            ..Flags::default()
+        };
+        assert!(
+            decide(&mac("Apple M2"), &invalid, &off, &root, &|_| None)
+                .arguments
+                .is_empty()
         );
     }
 
@@ -922,6 +1233,62 @@ mod tests {
         let small = decide(&small_amd, &Flags::default(), &json!({}), &root, &|_| None);
         assert_eq!(variable(&small, "ACEMUSIC_LOW_VRAM"), Some("1"));
         assert_eq!(variable(&small, "ACEMUSIC_AUDIO_VRAM_GIB"), Some("4"));
+    }
+
+    #[test]
+    fn windows_rocm_forwards_explicit_precision_to_nanovllm() {
+        let mut amd = computer(24, Family::Unknown);
+        amd.gpus[0].vendor = "amd";
+        let root = models(&["lm"]);
+        let launch = |flags: &Flags, saved: Value, env: Option<&str>| {
+            decide(&amd, flags, &saved, &root, &|key| {
+                env.filter(|_| key == "ACEMUSIC_NANOVLLM_BITS")
+                    .map(str::to_owned)
+            })
+        };
+        let defaults = Flags::default();
+        for (precision, bits) in [("int4", "4"), ("int8", "8"), ("bf16", "16")] {
+            let saved = json!({"mode":"manual", "precision":precision});
+            let manual = launch(&defaults, saved, None);
+            assert_eq!(argument(&manual, "--bits"), Some(bits));
+            assert_eq!(argument(&manual, "--target"), None);
+            assert_eq!(manual.report["applied"]["precision"], precision);
+        }
+        let saved = json!({"mode":"manual", "precision":"int8"});
+        let cli = Flags {
+            precision: Some(Precision::Bf16),
+            ..Flags::default()
+        };
+        assert_eq!(
+            argument(&launch(&cli, saved.clone(), Some("4")), "--bits"),
+            Some("16")
+        );
+        // Leave the width to the environment or the checkpoint when appropriate.
+        for untouched in [
+            launch(&defaults, saved.clone(), Some("4")),
+            launch(&defaults, json!({}), None),
+            launch(
+                &Flags {
+                    target: Some(root.join("lm")),
+                    ..Flags::default()
+                },
+                saved.clone(),
+                None,
+            ),
+            launch(
+                &Flags {
+                    bits: true,
+                    ..Flags::default()
+                },
+                saved,
+                None,
+            ),
+        ] {
+            assert_eq!(argument(&untouched, "--bits"), None);
+        }
+        let fp8 = launch(&defaults, json!({"mode":"manual","precision":"fp8"}), None);
+        assert_eq!(argument(&fp8, "--bits"), None);
+        assert!(notes(&fp8).iter().any(|line| line.contains("fp8")));
     }
 
     #[test]
@@ -1210,5 +1577,33 @@ mod tests {
             );
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn step15_staging_honors_manual_cuda_and_blocks_vllm() {
+        // Manual or planned staged mode applies on CUDA/ROCm even when low_vram is off.
+        assert!(step15_staged(false, false, true, false, false, None));
+        assert!(step15_staged(false, false, false, true, false, None));
+        assert!(step15_staged(false, true, false, false, false, None));
+        assert!(!step15_staged(false, false, false, false, false, None));
+        // Automatic MLX stages below 24 GiB unified memory and stays resident at 24 GiB+.
+        assert!(step15_staged(
+            false,
+            false,
+            false,
+            false,
+            true,
+            Some(16 << 30)
+        ));
+        assert!(!step15_staged(
+            false,
+            false,
+            false,
+            false,
+            true,
+            Some(24 << 30)
+        ));
+        // vLLM cannot be staged because StepPipeline requires Transformers for staged mode.
+        assert!(!step15_staged(true, true, true, true, true, Some(12 << 30)));
     }
 }

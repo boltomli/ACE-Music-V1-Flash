@@ -1,0 +1,791 @@
+Checked against audio.cpp b677fc9b75177cc4cafb23a0912c0668f74039ee
+(install.py --check-patches; a test fails when PIN moves until this line does)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f8d2070d..5f7f8b39 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -573,6 +573,7 @@ add_library(engine_core OBJECT
+     src/framework/runtime/moe_options.cpp
+     src/framework/core/host_memory.cpp
+     src/framework/core/load_progress.cpp
++    src/framework/core/task_progress.cpp
+     src/framework/runtime/model.cpp
+     src/framework/model_spec/metadata.cpp
+     src/framework/runtime/session.cpp
+diff --git a/app/server/api.md b/app/server/api.md
+index fa8b5380..d21af699 100644
+--- a/app/server/api.md
++++ b/app/server/api.md
+@@ -31,6 +31,7 @@ The JSON contract is maintained alongside the handlers. Regenerate this referenc
+ - [GET /v1/audio/voices](#get-v1audiovoices)
+ - [POST /v1/tasks/run](#post-v1tasksrun)
+ - [POST /v1/tasks/stream](#post-v1tasksstream)
++- [GET /v1/tasks/progress](#get-v1tasksprogress)
+ - [POST /v1/tasks/batch](#post-v1tasksbatch)
+ - [POST /v1/tasks/unload_models](#post-v1tasksunload_models)
+ - [POST /v1/tasks/unload_all_models](#post-v1tasksunload_all_models)
+@@ -1140,6 +1141,33 @@ Each frame is `data: <JSON>` followed by a blank line. See the operation descrip
+ - [TaskStreamDone](#schema-taskstreamdone)
+ - [StreamError](#schema-streamerror)
+ 
++## `GET /v1/tasks/progress`
++
++Lists the offline runs in flight and how far each has got, so a client can show
++a progress bar for a long `/v1/tasks/run` while waiting for its reply. Ask it on
++another connection: runs answer on their own threads.
++
++```text
++{"object":"list","data":[{"model":"htdemucs","stage":"separate","done":7,"total":24,"elapsed_ms":20412}]}
++```
++
++`done` and `total` count the units of the loop the model is in: chunks for a
++separator, windows for a transcriber, segments for voice conversion and singing
++synthesis. `stage` names that loop (`separate`, `transcribe`, `vad`, `convert`,
++`sing`). A model that runs another one inside its run reports the inner loop
++too, so the stage can change during a run and `done` starts again from 0: an ASR
++run that plans its chunks with a VAD reports `vad`, then `transcribe`.
++`total` is 0 until the model has reported, and stays 0 for a model that does not
++report. A run leaves the list when it returns. Runs in `--parallel-jobs` mode
++are listed one by one, in the order they started.
++
++The models that report today: HTDemucs, BS-RoFormer and Mel-Band RoFormer, DBS,
++DeFormer, dettato, MuScriptor, SheetSage2, ROSVOT (its four phases), Qwen3-ASR,
++Silero VAD, SoulX-Singer (SVC and SVS), Seed-VC and RVC. Others can call
++`engine::core::report_task_progress(done, total, stage)` from their run loop
++(`include/engine/framework/core/task_progress.h`); it does nothing when no
++client is tracking the run.
++
+ ## `POST /v1/tasks/batch`
+ 
+ Runs multiple generic requests through a model's native offline batch path. The
+diff --git a/app/server/main.cpp b/app/server/main.cpp
+index 5cdf2aee..d4fb62b2 100644
+--- a/app/server/main.cpp
++++ b/app/server/main.cpp
+@@ -230,6 +230,8 @@ void print_help() {
+         << "  POST /v1/tasks/batch\n"
+         << "  POST /v1/tasks/stream\n"
+         << "       events and result in one JSON body, or as SSE with stream_format=sse\n"
++        << "  GET  /v1/tasks/progress\n"
++        << "       chunks done of each offline run in flight\n"
+         << "  POST /v1/recipes/run\n"
+         << "       run a built-in multi-model recipe; set stream=true for SSE\n";
+ }
+diff --git a/app/server/parallel_runtime.cpp b/app/server/parallel_runtime.cpp
+index 016f6d79..6b600b3c 100644
+--- a/app/server/parallel_runtime.cpp
++++ b/app/server/parallel_runtime.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include "engine/framework/core/host_memory.h"
+ #include "engine/framework/core/load_progress.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/framework/debug/trace.h"
+ #include "engine/framework/io/json.h"
+ #include "engine/framework/model_spec/metadata.h"
+@@ -948,6 +949,8 @@ ParallelServerState::TimedTaskResult ParallelServerState::run_model(
+     }
+     const auto started = Clock::now();
+     session.prepare(engine::runtime::build_preparation_request(request));
++    // Counted chunks of this run, for GET /v1/tasks/progress.
++    engine::core::TaskProgressRegistry::Run progress(task_runs_, model.config.id);
+     auto result = offline->run(request);
+     // Mark activity at completion too: idle unload must measure from when the
+     // request finished, not when it started, or a long inference would look idle
+diff --git a/app/server/parallel_runtime.h b/app/server/parallel_runtime.h
+index 95fd0610..f479dfd8 100644
+--- a/app/server/parallel_runtime.h
++++ b/app/server/parallel_runtime.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "engine/framework/core/task_progress.h"
+ #include "model_slots.h"
+ #include "config.h"
+ #include "cors.h"
+@@ -262,6 +263,8 @@ private:
+     // The server config's model definitions by id, kept for WebUI loads of those ids.
+     std::unordered_map<std::string, ServerModelConfig> configured_models_;
+     mutable std::mutex models_mutex_;
++    // Offline runs in flight and the chunks each has finished (GET /v1/tasks/progress).
++    engine::core::TaskProgressRegistry task_runs_;
+     // Serializes framework loads while max_loaded_models or the memory guard
+     // (min_free_memory_mb) is active, so two concurrent lazy loads cannot both
+     // pass the eviction/memory check and overshoot. Not taken when both are off:
+diff --git a/app/server/request_dispatch.h b/app/server/request_dispatch.h
+index 6fa444be..44e63bbd 100644
+--- a/app/server/request_dispatch.h
++++ b/app/server/request_dispatch.h
+@@ -5,6 +5,8 @@
+ #include "model_memory.h"
+ #include "server_protocol.h"
+ 
++#include "engine/framework/core/task_progress.h"
++
+ #include "engine/framework/debug/trace.h"
+ #include "engine/framework/runtime/errors.h"
+ 
+@@ -47,6 +49,8 @@ struct RequestDispatcher {
+         response.content_type = "image/x-icon";
+       } else if (request.method == "GET" && request.path == "/openapi.json") {
+         response = openapi_response();
++      } else if (request.method == "GET" && request.path == "/v1/tasks/progress") {
++        response = json_response(task_progress_json(state.task_runs_.active()));
+       } else if (request.method == "GET" && request.path == "/health") {
+         response = state.handle_health();
+       } else if (request.method == "GET" && request.path == "/v1/models") {
+diff --git a/app/server/runtime.cpp b/app/server/runtime.cpp
+index 0a10c703..120792d5 100644
+--- a/app/server/runtime.cpp
++++ b/app/server/runtime.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include "engine/framework/core/host_memory.h"
+ #include "engine/framework/core/load_progress.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/framework/debug/trace.h"
+ #include "engine/framework/io/json.h"
+ #include "engine/framework/model_spec/metadata.h"
+@@ -868,6 +869,8 @@ ServerState::TimedTaskResult ServerState::run_model(
+     }
+     const auto started = Clock::now();
+     model.session->prepare(engine::runtime::build_preparation_request(request));
++    // Counted chunks of this run, for GET /v1/tasks/progress.
++    engine::core::TaskProgressRegistry::Run progress(task_runs_, model.config.id);
+     auto result = model.offline->run(request);
+     // Mark activity at completion too: idle unload must measure from when the
+     // request finished, not when it started, or a long inference would look idle
+diff --git a/app/server/runtime.h b/app/server/runtime.h
+index 8d937d91..2cd89956 100644
+--- a/app/server/runtime.h
++++ b/app/server/runtime.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include "engine/framework/core/task_progress.h"
+ #include "busy_guard.h"
+ #include "config.h"
+ #include "cors.h"
+@@ -232,6 +233,8 @@ private:
+     // The server config's model definitions by id, kept for WebUI loads of those ids.
+     std::unordered_map<std::string, ServerModelConfig> configured_models_;
+     mutable std::mutex models_mutex_;
++    // Offline runs in flight and the chunks each has finished (GET /v1/tasks/progress).
++    engine::core::TaskProgressRegistry task_runs_;
+     // Serializes framework loads while max_loaded_models or the memory guard
+     // (min_free_memory_mb) is active, so two concurrent lazy loads cannot both
+     // pass the eviction/memory check and overshoot. Not taken when both are off:
+diff --git a/app/server/server_protocol.cpp b/app/server/server_protocol.cpp
+index bb07dac1..5bc419df 100644
+--- a/app/server/server_protocol.cpp
++++ b/app/server/server_protocol.cpp
+@@ -395,6 +395,19 @@ ModelDiscoveryJson model_discovery_json(
+           json::stringify(spec)};
+ }
+ 
++std::string task_progress_json(const std::vector<engine::core::TaskProgressSnapshot> &runs) {
++    std::ostringstream out;
++    out << "{\"object\":\"list\",\"data\":[";
++    for (size_t i = 0; i < runs.size(); ++i) {
++        const auto &run = runs[i];
++        out << (i == 0 ? "" : ",") << "{\"model\":" << json_quote(run.model)
++            << ",\"stage\":" << json_quote(run.stage) << ",\"done\":" << run.done
++            << ",\"total\":" << run.total << ",\"elapsed_ms\":" << run.elapsed_ms << "}";
++    }
++    out << "]}";
++    return out.str();
++}
++
+ std::string json_quote(std::string_view value) {
+   return engine::io::json::stringify_string(value);
+ }
+diff --git a/app/server/server_protocol.h b/app/server/server_protocol.h
+index 6a9c3c9b..96a947c8 100644
+--- a/app/server/server_protocol.h
++++ b/app/server/server_protocol.h
+@@ -4,6 +4,7 @@
+ #include "http.h"
+ #include "multipart.h"
+ 
++#include "engine/framework/core/task_progress.h"
+ #include "engine/framework/io/json.h"
+ #include "engine/framework/runtime/session.h"
+ 
+@@ -43,6 +44,8 @@ ModelDiscoveryJson model_discovery_json(
+     const std::optional<std::filesystem::path> &model_spec_override,
+     const std::filesystem::path &model_path);
+ std::string json_quote(std::string_view value);
++// GET /v1/tasks/progress: {"object":"list","data":[{"model","stage","done","total","elapsed_ms"}]}
++std::string task_progress_json(const std::vector<engine::core::TaskProgressSnapshot> &runs);
+ std::filesystem::path resolve_path(const std::filesystem::path &base,
+                                    const std::filesystem::path &path);
+ std::optional<std::string>
+diff --git a/include/engine/framework/core/task_progress.h b/include/engine/framework/core/task_progress.h
+new file mode 100644
+index 00000000..ff60a430
+--- /dev/null
++++ b/include/engine/framework/core/task_progress.h
+@@ -0,0 +1,76 @@
++#pragma once
++
++#include <cstdint>
++#include <list>
++#include <memory>
++#include <mutex>
++#include <string>
++#include <string_view>
++#include <vector>
++
++namespace engine::core {
++
++// Progress of offline task runs, for hosts that report it while a run is in
++// flight (audiocpp_server: GET /v1/tasks/progress). A model counts the chunks,
++// windows or segments it has finished with report_task_progress() from the
++// thread that called run(); the host installs a progress slot on that thread
++// for the duration of the run. Without one, report_task_progress() does
++// nothing, so models report unconditionally and the cost is one thread-local
++// read per chunk.
++//
++// The stage names the loop being counted ("separate", "transcribe", "vad",
++// ...). A model that calls another session (an ASR model planning its chunks
++// with a VAD) reports into the same slot, so the stage changes as the run
++// moves from one loop to the next and done/total start again for each.
++
++struct TaskProgressSnapshot {
++    std::string model;
++    std::string stage;
++    int64_t done = 0;
++    int64_t total = 0;  // 0 until the running model reports a total
++    int64_t elapsed_ms = 0;
++};
++
++class TaskProgress {
++public:
++    explicit TaskProgress(std::string model);
++
++    void report(int64_t done, int64_t total, std::string_view stage);
++    TaskProgressSnapshot snapshot() const;
++
++private:
++    mutable std::mutex mutex_;
++    TaskProgressSnapshot state_;
++    int64_t started_ms_ = 0;
++};
++
++// The runs a host has in flight. A Run registers one progress slot and
++// installs it on the calling thread until it is destroyed.
++class TaskProgressRegistry {
++public:
++    class Run {
++    public:
++        Run(TaskProgressRegistry & registry, std::string model);
++        ~Run();
++        Run(const Run &) = delete;
++        Run & operator=(const Run &) = delete;
++
++    private:
++        TaskProgressRegistry & registry_;
++        std::list<std::shared_ptr<TaskProgress>>::iterator entry_;
++        TaskProgress * previous_ = nullptr;
++    };
++
++    // Runs in flight, oldest first.
++    std::vector<TaskProgressSnapshot> active() const;
++
++private:
++    mutable std::mutex mutex_;
++    std::list<std::shared_ptr<TaskProgress>> runs_;
++};
++
++// Record that the running task has finished `done` of `total` units of its
++// current stage. No-op on a thread without an installed progress slot.
++void report_task_progress(int64_t done, int64_t total, std::string_view stage);
++
++}  // namespace engine::core
+diff --git a/src/community_models/deformer/session.cpp b/src/community_models/deformer/session.cpp
+index dda79fa4..6bc9543e 100644
+--- a/src/community_models/deformer/session.cpp
++++ b/src/community_models/deformer/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/community_models/deformer/session.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/community_models/deformer/assets.h"
+ #include "engine/community_models/deformer/runtime.h"
+@@ -90,6 +91,8 @@ public:
+         const int64_t lanes = c.slots() * c.channels;
+         std::vector<float> accum(static_cast<size_t>(lanes * padded), 0.0F), norm(static_cast<size_t>(padded), 0.0F);
+         std::vector<float> chunk(static_cast<size_t>(c.channels * segment));
++        const auto window_count = static_cast<int64_t>(starts.size());
++        core::report_task_progress(0, window_count, "separate");
+         for (size_t i = 0; i < starts.size(); ++i) {
+             const auto offset = starts[i];
+             std::fill(chunk.begin(), chunk.end(), 0.0F);
+@@ -102,6 +105,7 @@ public:
+             const audio::AudioChunkSpan span{static_cast<int64_t>(i), offset, segment, offset, 0};
+             audio::overlap_add_planar_chunk(accum, norm, separated, lanes, padded, span, weight,
+                                             audio::AudioChunkCounterMode::SharedAcrossLanes);
++            core::report_task_progress(static_cast<int64_t>(i) + 1, window_count, "separate");
+         }
+         audio::normalize_overlap_added_planar(accum, norm, lanes, padded, audio::AudioChunkCounterMode::SharedAcrossLanes);
+         debug::timing_log_scalar("deformer.windows", static_cast<double>(starts.size()));
+diff --git a/src/community_models/dettato/transcriber.cpp b/src/community_models/dettato/transcriber.cpp
+index f7091ab3..da6cb0a3 100644
+--- a/src/community_models/dettato/transcriber.cpp
++++ b/src/community_models/dettato/transcriber.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/community_models/dettato/transcriber.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/framework/debug/profiler.h"
+ #include "engine/framework/debug/trace.h"
+ #include "engine/framework/modules/activation_modules.h"
+@@ -537,6 +538,9 @@ struct WindowTranscriber::Impl {
+         const bool prefetch = execution.backend_type() != BackendType::Cpu;
+         std::future<std::pair<HarmonicFeatures, double>> next_features;
+         std::vector<int32_t> rows(400);
++        // Each step runs two windows in one graph call.
++        const int64_t pairs = (samples + 64000 + 2 * hop_samples - 1) / (2 * hop_samples);
++        core::report_task_progress(0, pairs, "transcribe");
+         for (int64_t first = 0; first < samples + 64000; first += 2 * hop_samples) {
+             auto prepared = next_features.valid() ? next_features.get() : prepare_features(first);
+             if (prefetch && first + 2 * hop_samples < samples + 64000)
+@@ -600,6 +604,7 @@ struct WindowTranscriber::Impl {
+                                                static_cast<size_t>(count - first_count) * row_bytes);
+             }
+             finish_ms += debug::elapsed_ms(finish_start);
++            core::report_task_progress(first / (2 * hop_samples) + 1, pairs, "transcribe");
+         }
+         debug::timing_log_scalar("dettato.transcriber.average_ms", averaging_ms);
+         debug::timing_log_scalar("dettato.transcriber.finish_ms", finish_ms);
+diff --git a/src/framework/core/task_progress.cpp b/src/framework/core/task_progress.cpp
+new file mode 100644
+index 00000000..cc811f99
+--- /dev/null
++++ b/src/framework/core/task_progress.cpp
+@@ -0,0 +1,75 @@
++#include "engine/framework/core/task_progress.h"
++
++#include <algorithm>
++#include <chrono>
++
++namespace engine::core {
++
++namespace {
++
++thread_local TaskProgress * current_progress = nullptr;
++
++int64_t steady_ms() {
++    return std::chrono::duration_cast<std::chrono::milliseconds>(
++        std::chrono::steady_clock::now().time_since_epoch()).count();
++}
++
++}  // namespace
++
++TaskProgress::TaskProgress(std::string model) : started_ms_(steady_ms()) {
++    state_.model = std::move(model);
++}
++
++void TaskProgress::report(int64_t done, int64_t total, std::string_view stage) {
++    std::lock_guard<std::mutex> lock(mutex_);
++    state_.total = std::max<int64_t>(total, 0);
++    state_.done = std::clamp<int64_t>(done, 0, state_.total);
++    if (state_.stage != stage) {
++        state_.stage.assign(stage);
++    }
++}
++
++TaskProgressSnapshot TaskProgress::snapshot() const {
++    std::lock_guard<std::mutex> lock(mutex_);
++    TaskProgressSnapshot copy = state_;
++    copy.elapsed_ms = steady_ms() - started_ms_;
++    return copy;
++}
++
++TaskProgressRegistry::Run::Run(TaskProgressRegistry & registry, std::string model)
++    : registry_(registry), previous_(current_progress) {
++    auto progress = std::make_shared<TaskProgress>(std::move(model));
++    {
++        std::lock_guard<std::mutex> lock(registry_.mutex_);
++        entry_ = registry_.runs_.insert(registry_.runs_.end(), progress);
++    }
++    current_progress = progress.get();
++}
++
++TaskProgressRegistry::Run::~Run() {
++    current_progress = previous_;
++    std::lock_guard<std::mutex> lock(registry_.mutex_);
++    registry_.runs_.erase(entry_);
++}
++
++std::vector<TaskProgressSnapshot> TaskProgressRegistry::active() const {
++    std::vector<std::shared_ptr<TaskProgress>> runs;
++    {
++        std::lock_guard<std::mutex> lock(mutex_);
++        runs.assign(runs_.begin(), runs_.end());
++    }
++    std::vector<TaskProgressSnapshot> result;
++    result.reserve(runs.size());
++    for (const auto & run : runs) {
++        result.push_back(run->snapshot());
++    }
++    return result;
++}
++
++void report_task_progress(int64_t done, int64_t total, std::string_view stage) {
++    if (current_progress != nullptr) {
++        current_progress->report(done, total, stage);
++    }
++}
++
++}  // namespace engine::core
+diff --git a/src/models/dbs/session.cpp b/src/models/dbs/session.cpp
+index b298fc4d..da08d1c5 100644
+--- a/src/models/dbs/session.cpp
++++ b/src/models/dbs/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/dbs/session.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/models/dbs/runtime.h"
+ #include "engine/framework/audio/chunking.h"
+ #include "engine/framework/audio/conversion.h"
+@@ -67,6 +68,8 @@ public:
+             std::vector<float> counter(static_cast<size_t>(length), 0);
+             const audio::AudioChunkSpec spec{c.chunk_samples, c.hop_samples, audio::AudioChunkPadMode::Zero};
+             std::vector<float> chunk(static_cast<size_t>(c.chunk_samples));
++            const int64_t chunk_count = 1 + (std::max<int64_t>(0, length - c.chunk_samples) + c.hop_samples - 1) / c.hop_samples;
++            core::report_task_progress(0, chunk_count, "separate");
+             for (int64_t offset = 0, index = 0;; offset += c.hop_samples, ++index) {
+                 const auto valid = std::min(c.chunk_samples, length - offset);
+                 const audio::AudioChunkSpan span{index, offset, valid, offset, 0};
+@@ -74,6 +77,7 @@ public:
+                 auto separated = runtime_->separate(chunk);
+                 audio::overlap_add_planar_chunk(output, counter, separated, 3, length, span,
+                     std::vector<float>(static_cast<size_t>(c.chunk_samples), 1), audio::AudioChunkCounterMode::SharedAcrossLanes);
++                core::report_task_progress(index + 1, chunk_count, "separate");
+                 if (offset + c.chunk_samples >= length) break;
+             }
+             audio::normalize_overlap_added_planar(output, counter, 3, length, audio::AudioChunkCounterMode::SharedAcrossLanes);
+diff --git a/src/models/demucs/session.cpp b/src/models/demucs/session.cpp
+index 55a43619..d2a8c606 100644
+--- a/src/models/demucs/session.cpp
++++ b/src/models/demucs/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/demucs/session.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/audio/chunking.h"
+ #include "engine/framework/audio/conversion.h"
+@@ -213,7 +214,10 @@ runtime::TaskResult HTDemucsSession::run(const runtime::TaskRequest & request) {
+         0,
+     };
+     std::vector<float> merge_window(static_cast<size_t>(chunk_size_), 0.0F);
+-    for (const auto & chunk : engine::audio::plan_audio_chunks(total_frames, chunk_spec)) {
++    const auto chunk_plan = engine::audio::plan_audio_chunks(total_frames, chunk_spec);
++    const auto chunk_count = static_cast<int64_t>(chunk_plan.size());
++    engine::core::report_task_progress(0, chunk_count, "separate");
++    for (const auto & chunk : chunk_plan) {
+         const auto copy_start = std::chrono::steady_clock::now();
+         engine::audio::copy_interleaved_chunk_to_planar(
+             chunk_planar_work_,
+@@ -246,6 +250,7 @@ runtime::TaskResult HTDemucsSession::run(const runtime::TaskRequest & request) {
+             merge_window,
+             engine::audio::AudioChunkCounterMode::SharedAcrossLanes);
+         merge_ms += debug::elapsed_ms(merge_start);
++        engine::core::report_task_progress(chunk.index + 1, chunk_count, "separate");
+     }
+ 
+     runtime::TaskResult result;
+diff --git a/src/models/muscriptor/session.cpp b/src/models/muscriptor/session.cpp
+index 34659207..7f04f78f 100644
+--- a/src/models/muscriptor/session.cpp
++++ b/src/models/muscriptor/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/muscriptor/session.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/debug/profiler.h"
+ #include "engine/framework/runtime/options.h"
+@@ -283,6 +284,7 @@ runtime::TaskResult MuScriptorSession::transcribe(
+     generated.reserve(chunks.size());
+     size_t published_events = 0;
+     const bool use_cfg = generation.guidance_scale != 1.0F;
++    engine::core::report_task_progress(0, static_cast<int64_t>(chunks.size()), "transcribe");
+     for (size_t batch_start = 0; batch_start < chunks.size(); batch_start += static_cast<size_t>(generation.batch_size)) {
+         const size_t batch_end = std::min(chunks.size(), batch_start + static_cast<size_t>(generation.batch_size));
+         const int64_t batch = static_cast<int64_t>(batch_end - batch_start);
+@@ -329,6 +331,8 @@ runtime::TaskResult MuScriptorSession::transcribe(
+         for (size_t j = 0; j < batch_generated.size(); ++j) {
+             generated.push_back(std::move(batch_generated[j]));
+         }
++        engine::core::report_task_progress(
++            static_cast<int64_t>(batch_end), static_cast<int64_t>(chunks.size()), "transcribe");
+         if (stream_sink) {
+             emit_stream_events(
+                 tokenizer_.decode_chunks(generated),
+diff --git a/src/models/qwen3_asr/session.cpp b/src/models/qwen3_asr/session.cpp
+index a609c8ee..8b88060f 100644
+--- a/src/models/qwen3_asr/session.cpp
++++ b/src/models/qwen3_asr/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/qwen3_asr/session.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/assets/bundled_assets.h"
+ #include "engine/framework/audio/chunking.h"
+@@ -425,6 +426,8 @@ runtime::TaskResult Qwen3ASRSession::run(const runtime::TaskRequest & request) {
+     const bool trim_overlap = trim_option && runtime::parse_bool_option(*trim_option, "trim_chunk_overlap") &&
+         request_return_timestamps(request) && request_preserve_punctuation(request);
+     std::vector<runtime::TaskResult> batch_results;
++    const auto chunk_count = static_cast<int64_t>(chunks.size());
++    engine::core::report_task_progress(0, chunk_count, "transcribe");
+     for (size_t chunk_index = 0; chunk_index < chunks.size(); ++chunk_index) {
+         const auto & chunk = chunks[chunk_index];
+         if (chunk_index % perf_.offline_batch_size == 0) {
+@@ -435,6 +438,10 @@ runtime::TaskResult Qwen3ASRSession::run(const runtime::TaskRequest & request) {
+                 batch.push_back(make_request(item_request));
+             }
+             batch_results = run_batch(batch.data(), batch.size());
++            engine::core::report_task_progress(
++                std::min<int64_t>(chunk_count, static_cast<int64_t>(chunk_index) + perf_.offline_batch_size),
++                chunk_count,
++                "transcribe");
+         }
+         auto item = std::move(batch_results[chunk_index % perf_.offline_batch_size]);
+         const size_t merged_before = merged.word_timestamps.size();
+diff --git a/src/models/roformer/session.cpp b/src/models/roformer/session.cpp
+index 0d727cd0..2cdb4a56 100644
+--- a/src/models/roformer/session.cpp
++++ b/src/models/roformer/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/roformer/session.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/audio/chunking.h"
+ #include "engine/framework/audio/conversion.h"
+@@ -277,6 +278,8 @@ runtime::TaskResult RoformerSession::run(const runtime::TaskRequest & request) {
+     };
+     const auto chunk_loop_start = Clock::now();
+     const auto chunk_plan = engine::audio::plan_audio_chunks(total_length, chunk_spec);
++    const auto chunk_count = static_cast<int64_t>(chunk_plan.size());
++    engine::core::report_task_progress(0, chunk_count, "separate");
+     runtime_->process_chunks(chunk_plan.size(), [&](size_t index, std::vector<float> & buffer) {
+         const auto & chunk = chunk_plan[index];
+         engine::audio::copy_planar_chunk(
+@@ -304,6 +307,8 @@ runtime::TaskResult RoformerSession::run(const runtime::TaskRequest & request) {
+             chunk,
+             chunk_window,
+             engine::audio::AudioChunkCounterMode::PerLane);
++        // The sink runs in chunk order on the calling thread.
++        engine::core::report_task_progress(static_cast<int64_t>(index) + 1, chunk_count, "separate");
+     });
+     engine::debug::timing_log_scalar(
+         log_prefix + "chunk_loop_ms",
+diff --git a/src/models/rosvot/runtime.cpp b/src/models/rosvot/runtime.cpp
+index deb49d7b..c78824bb 100644
+--- a/src/models/rosvot/runtime.cpp
++++ b/src/models/rosvot/runtime.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/rosvot/runtime.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/audio/mel_spectrogram_frontend.h"
+ #include "engine/framework/audio/resampling.h"
+@@ -451,6 +452,8 @@ Transcription RosvotRuntime::transcribe(const std::vector<float> & waveform, flo
+     for (int64_t t = 0; t < real; ++t) std::copy_n(m.values.begin() + t * 80,
+         s.assets->notes.mel_bins, mel.begin() + t * s.assets->notes.mel_bins);
+     debug::timing_log_scalar("rosvot.frontend_ms", debug::elapsed_ms(start));
++    // One graph per phase, no chunk loop: progress counts the four phases.
++    core::report_task_progress(0, 4, "transcribe");
+     const auto pitch_start = Clock::now();
+     audio::TorchaudioSincHannResampleOptions resampling;
+     resampling.lowpass_filter_width = 128;
+@@ -476,6 +479,7 @@ Transcription RosvotRuntime::transcribe(const std::vector<float> & waveform, flo
+         uv[static_cast<size_t>(t)] = unvoiced ? 1 : 0;
+     }
+     debug::timing_log_scalar("rosvot.pitch_extraction_ms", debug::elapsed_ms(pitch_start));
++    core::report_task_progress(1, 4, "transcribe");
+     Transcription out;
+     const auto words_start = Clock::now();
+     std::vector<int32_t> word(static_cast<size_t>(frames), 0);
+@@ -493,6 +497,7 @@ Transcription RosvotRuntime::transcribe(const std::vector<float> & waveform, flo
+         out.word_durations = durations;
+     }
+     debug::timing_log_scalar("rosvot.word_boundary_ms", debug::elapsed_ms(words_start));
++    core::report_task_progress(2, 4, "transcribe");
+     const auto encoder_start = Clock::now();
+     if (!s.note_graph || s.note_graph->frames != frames) {
+         s.pitch_graph.reset();
+@@ -503,6 +508,7 @@ Transcription RosvotRuntime::transcribe(const std::vector<float> & waveform, flo
+     std::vector<float> attention(static_cast<size_t>(frames));
+     core::read_tensor_f32_into(s.note_graph->attention.tensor, attention);
+     debug::timing_log_scalar("rosvot.encoder_ms", debug::elapsed_ms(encoder_start));
++    core::report_task_progress(3, 4, "transcribe");
+     std::vector<int64_t> starts{0};
+     for (int64_t t = 1; t < frames; ++t) if (boundaries[static_cast<size_t>(t)]) starts.push_back(t);
+     const int64_t count = static_cast<int64_t>(starts.size());
+@@ -569,6 +575,7 @@ Transcription RosvotRuntime::transcribe(const std::vector<float> & waveform, flo
+         out.notes = std::move(merged); out.note_to_word = std::move(mapping);
+     }
+     debug::timing_log_scalar("rosvot.note_decode_ms", debug::elapsed_ms(decoder_start));
++    core::report_task_progress(4, 4, "transcribe");
+     return out;
+ }
+ 
+diff --git a/src/models/rvc/native_pipeline.cpp b/src/models/rvc/native_pipeline.cpp
+index 92117f4d..63c360b9 100644
+--- a/src/models/rvc/native_pipeline.cpp
++++ b/src/models/rvc/native_pipeline.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/rvc/native_pipeline.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/audio/conversion.h"
+ #include "engine/framework/audio/resampling.h"
+@@ -779,12 +780,17 @@ runtime::AudioBuffer RvcPipeline::infer(
+             segment_output.begin() + static_cast<std::ptrdiff_t>(target_pad_samples),
+             segment_output.end() - static_cast<std::ptrdiff_t>(target_pad_samples));
+     };
++    const auto segment_count = static_cast<int64_t>(splits.size()) + 1;
++    int64_t segments_done = 0;
++    core::report_task_progress(0, segment_count, "convert");
+     for (const auto split : splits) {
+         const int64_t aligned_split = (split / rvc_hop_samples) * rvc_hop_samples;
+         run_segment(aligned_split, false);
+         segment_start = aligned_split;
++        core::report_task_progress(++segments_done, segment_count, "convert");
+     }
+     run_segment(static_cast<int64_t>(content_audio.size()), true);
++    core::report_task_progress(segment_count, segment_count, "convert");
+ 
+     apply_rms_mix(content_audio, converted, output_sample_rate, config.rms_mix_rate);
+     const int target_sr = config.output_sample_rate > 0 ? config.output_sample_rate : output_sample_rate;
+diff --git a/src/models/seed_vc/session.cpp b/src/models/seed_vc/session.cpp
+index 58d3c0ff..4ed5438b 100644
+--- a/src/models/seed_vc/session.cpp
++++ b/src/models/seed_vc/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/seed_vc/session.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/models/seed_vc/assets.h"
+ 
+@@ -681,6 +682,8 @@ runtime::TaskResult run_v2_voice_conversion(
+     std::vector<float> previous_chunk;
+ 
+     while (processed_frames < source_condition.tokens) {
++        // Counted in content frames: windows overlap, so their number is not fixed up front.
++        core::report_task_progress(processed_frames, source_condition.tokens, "convert");
+         const int64_t chunk_frames = std::min(max_source_window, source_condition.tokens - processed_frames);
+         const bool is_last_chunk = processed_frames + max_source_window >= source_condition.tokens;
+         const auto cat_condition = concat_conditions(
+@@ -935,6 +938,7 @@ runtime::TaskResult run_v1_singing_voice_conversion(
+     const std::string & noise_path = config.noise_path;
+ 
+     while (processed_frames < source_condition.tokens) {
++        core::report_task_progress(processed_frames, source_condition.tokens, "convert");
+         const int64_t chunk_frames = std::min(max_source_window, source_condition.tokens - processed_frames);
+         const bool is_last_chunk = processed_frames + max_source_window >= source_condition.tokens;
+         const auto cat_condition = concat_conditions(
+diff --git a/src/models/sheetsage/session.cpp b/src/models/sheetsage/session.cpp
+index 75db8b51..818c9b05 100644
+--- a/src/models/sheetsage/session.cpp
++++ b/src/models/sheetsage/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/sheetsage/session.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/models/sheetsage/processing.h"
+ 
+ #include "engine/framework/assets/tensor_source.h"
+@@ -1004,6 +1005,8 @@ runtime::TaskResult SheetSage2Session::run(const runtime::TaskRequest & request)
+     const double window_seconds =
+         static_cast<double>(assets_->config.input_audio_length_samples) / static_cast<double>(assets_->config.sampling_rate);
+ 
++    int64_t windows_done = 0;
++    engine::core::report_task_progress(0, static_cast<int64_t>(windows.size()), "transcribe");
+     for (const auto & window : windows) {
+         const auto window_frontend_start = Clock::now();
+         const auto window_audio = slice_window_audio(waveform, window.start_sample, assets_->config.input_audio_length_samples);
+@@ -1056,6 +1059,7 @@ runtime::TaskResult SheetSage2Session::run(const runtime::TaskRequest & request)
+         engine::debug::trace_log_scalar("sheetsage2.window.index", window.index);
+         engine::debug::trace_log_scalar("sheetsage2.window.prefix_tokens", static_cast<int64_t>(prefix_tokens.size()));
+         engine::debug::trace_log_scalar("sheetsage2.window.tokens", static_cast<int64_t>(last_ids.size()));
++        engine::core::report_task_progress(++windows_done, static_cast<int64_t>(windows.size()), "transcribe");
+     }
+     encoder_.release_runtime_graphs();
+     decoder_.release_runtime_graphs();
+diff --git a/src/models/silero_vad/runtime.cpp b/src/models/silero_vad/runtime.cpp
+index ec516d2c..f2721483 100644
+--- a/src/models/silero_vad/runtime.cpp
++++ b/src/models/silero_vad/runtime.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/silero_vad/runtime.h"
++#include "engine/framework/core/task_progress.h"
+ 
+ #include "engine/framework/audio/conversion.h"
+ #include "engine/framework/core/backend.h"
+@@ -393,6 +394,10 @@ std::vector<float> SileroRuntime::audio_forward(
+         for (int64_t b = 0; b < batch; ++b) {
+             probabilities[static_cast<size_t>(b * chunks + chunk_index)] = chunk_result.probability[static_cast<size_t>(b)];
+         }
++        // A chunk is 32 ms: report about every 8 s of audio.
++        if ((chunk_index + 1) % 256 == 0 || chunk_index + 1 == chunks) {
++            core::report_task_progress(chunk_index + 1, chunks, "vad");
++        }
+     }
+     return probabilities;
+ }
+diff --git a/src/models/soulx_singer/runtime.cpp b/src/models/soulx_singer/runtime.cpp
+index 48f81ab6..df3074b0 100644
+--- a/src/models/soulx_singer/runtime.cpp
++++ b/src/models/soulx_singer/runtime.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/soulx_singer/runtime.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/models/soulx_singer/routing.h"
+ #include "engine/framework/audio/conversion.h"
+ #include "engine/framework/audio/mel_spectrogram_frontend.h"
+@@ -407,6 +408,8 @@ runtime::AudioBuffer SoulXSingerRuntime::convert(const runtime::AudioBuffer &inp
+     }
+     runtime::AudioBuffer result{24000, 1, std::vector<float>(samples.size(), 0)};
+     uint64_t offset = 0;
++    int64_t segments_done = 0;
++    core::report_task_progress(0, static_cast<int64_t>(segments.size()), "convert");
+     for (const auto &segment : segments) {
+         const auto start = segment.context_begin * 480, end = std::min(samples.size(), segment.end * 480);
+         const std::vector<float> f0(full_f0.begin() + static_cast<std::ptrdiff_t>(segment.context_begin),
+@@ -427,6 +430,7 @@ runtime::AudioBuffer SoulXSingerRuntime::convert(const runtime::AudioBuffer &inp
+         const auto destination = segment.begin * 480, skip = destination - start;
+         std::copy(wave.begin() + static_cast<std::ptrdiff_t>(skip), wave.end(),
+                   result.samples.begin() + static_cast<std::ptrdiff_t>(destination));
++        core::report_task_progress(++segments_done, static_cast<int64_t>(segments.size()), "convert");
+     }
+     return result;
+ }
+diff --git a/src/models/soulx_singer/session.cpp b/src/models/soulx_singer/session.cpp
+index 403d6072..df12b503 100644
+--- a/src/models/soulx_singer/session.cpp
++++ b/src/models/soulx_singer/session.cpp
+@@ -1,4 +1,5 @@
+ #include "engine/models/soulx_singer/session.h"
++#include "engine/framework/core/task_progress.h"
+ #include "engine/models/soulx_singer/runtime.h"
+ #include "engine/framework/runtime/session_base.h"
+ #include "engine/framework/runtime/spec_backed_model.h"
+@@ -116,6 +117,8 @@ class SvsSession final : public Session {
+             throw runtime::InvalidRequestError("SVS metadata has invalid end time");
+         runtime::AudioBuffer output{24000, 1, std::vector<float>(static_cast<size_t>(final_ms * 24), 0)};
+         uint64_t offset = 0;
++        int64_t segments_done = 0;
++        core::report_task_progress(0, static_cast<int64_t>(segments.size()), "sing");
+         for (const auto &segment : segments) {
+             const auto score = parse_score(segment, assets_->phones);
+             int shift = options.pitch_shift;
+@@ -147,6 +150,7 @@ class SvsSession final : public Session {
+             const auto start = static_cast<size_t>(start_ms * 24);
+             std::copy_n(wave.begin(), std::min(wave.size(), output.samples.size() - start),
+                         output.samples.begin() + static_cast<std::ptrdiff_t>(start));
++            core::report_task_progress(++segments_done, static_cast<int64_t>(segments.size()), "sing");
+         }
+         return output;
+     }

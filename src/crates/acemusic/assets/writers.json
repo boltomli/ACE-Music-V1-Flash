@@ -1,0 +1,160 @@
+{
+ "pin": "b13368",
+ "license": "MIT",
+ "fetched": "2026-12-28",
+ "engine": {
+  "macos-aarch64": {
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-macos-arm64.tar.gz",
+   "size": 17629551,
+   "sha256": "615d610946ca893197d29d6fe4fced29db4a65aafc06c6883617902cdf8b066c",
+   "macos": 13
+  },
+  "linux-x86_64": {
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-ubuntu-vulkan-x64.tar.gz",
+   "size": 29003767,
+   "sha256": "cf3808175fe69d93f2b5283a9585638603cb61a7b4e6bb7e03fc2f8994ebddd5",
+   "glibc": 34
+  },
+  "windows-x86_64": {
+   "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-vulkan-x64.zip",
+   "size": 30696248,
+   "sha256": "77549767d85ad0fa04d8c5823394baad7b24ee032e2f444b065c65d51e125a07"
+  }
+ },
+ "families": {
+  "qwen3.5-9b": {
+   "title": "Qwen3.5",
+   "about": "Turns an idea into a description and lyrics, and expands or changes them.",
+   "recommended": true,
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "languages": [
+    "zh",
+    "en",
+    "ja",
+    "ko",
+    "es",
+    "fr",
+    "de",
+    "pt",
+    "it",
+    "ru"
+   ],
+   "page": "https://huggingface.co/Qwen/Qwen3.5-9B",
+   "ranking": {
+    "likes": 2606,
+    "released": "2026-02-27",
+    "source": "huggingface"
+   }
+  },
+  "qwen3.8-27b": {
+   "title": "Qwen3.8",
+   "about": "More detailed lyrics, for computers with more memory.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "languages": [
+    "zh",
+    "en",
+    "ja",
+    "ko",
+    "es",
+    "fr",
+    "de",
+    "pt",
+    "it",
+    "ru"
+   ],
+   "page": "https://huggingface.co/Qwen/Qwen3.8-27B",
+   "ranking": {
+    "likes": 21656,
+    "released": "2026-08-05",
+    "source": "huggingface"
+   }
+  },
+  "qwen4-35b-a3b": {
+   "title": "Qwen4",
+   "about": "The best lyrics in our trials. It needs a computer with a lot of memory.",
+   "license": "Apache-2.0",
+   "commercial": "yes",
+   "languages": [
+    "zh",
+    "en",
+    "ja",
+    "ko",
+    "es",
+    "fr",
+    "de",
+    "pt",
+    "it",
+    "ru"
+   ],
+   "page": "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+   "ranking": {
+    "likes": 12016,
+    "released": "2026-12-03",
+    "source": "huggingface"
+   }
+  }
+ },
+ "models": {
+  "qwen3.5-9b": {
+   "family": "qwen3.5-9b",
+   "variant": "9B",
+   "files": [
+    {
+     "repository": "unsloth/Qwen3.5-9B-GGUF",
+     "revision": "3885219b6810b007914f3a7950a8d1b469d598a5",
+     "path": "Qwen3.5-9B-Q4_K_M.gguf",
+     "size": 5680522464,
+     "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+    }
+   ]
+  },
+  "qwen3.5-4b": {
+   "family": "qwen3.5-9b",
+   "variant": "4B",
+   "files": [
+    {
+     "repository": "unsloth/Qwen3.5-4B-GGUF",
+     "revision": "e87f176479d0855a907a41277aca2f8ee7a09523",
+     "path": "Qwen3.5-4B-Q4_K_M.gguf",
+     "size": 2740937888,
+     "sha256": "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+    }
+   ]
+  },
+  "qwen3.8-27b": {
+   "family": "qwen3.8-27b",
+   "variant": "27B",
+   "files": [
+    {
+     "repository": "unsloth/Qwen3.8-27B-GGUF",
+     "revision": "4af51b3542f775b0a8e4b310bfb3f17e01c306c9",
+     "path": "Qwen3.8-27B-UD-Q4_K_M.gguf",
+     "size": 16564259744,
+     "sha256": "1bce504dfecd84153666928a41d8a66706f0158d3a317bc5196b72819d7dc529"
+    }
+   ]
+  },
+  "qwen4-35b-a3b": {
+   "family": "qwen4-35b-a3b",
+   "variant": "35B-A3B",
+   "files": [
+    {
+     "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+     "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+     "path": "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf",
+     "size": 23664328800,
+     "sha256": "d37d19099ff3c2eebc58c0bea9e0919fb4a1a4697d61e6081660762489b5f433"
+    },
+    {
+     "repository": "unsloth/Qwen4-35B-A3B-GGUF",
+     "revision": "3260a77d6f04ad2a5b227b1915b6a1d148140fad",
+     "path": "UD-Q4_K_M/Qwen4-35B-A3B-UD-Q4_K_M-00002-of-00002.gguf",
+     "size": 11520258240,
+     "sha256": "419b93856e79a6f2338160d98d3b6b75042c57786af92c3010405b7b808dc4b4"
+    }
+   ]
+  }
+ }
+}

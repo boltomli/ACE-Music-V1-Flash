@@ -23,7 +23,7 @@ const NATIVE_MESSAGES = [
   ['Could not start the requested program', 'error.spawn'],
   ['Command failed ({status}). See the output above; retry after fixing the reported error.', 'error.command'],
   ['ACEMUSIC_UV must point to uv {version} or newer', 'error.uv_version'],
-  ['Could not download the official uv installer', 'error.uv_download'],
+  ['Could not download uv', 'error.uv_download'],
   ['uv installation did not produce a usable executable', 'error.uv_install'],
   ['Automatic setup supports Apple silicon and Windows/Linux x64 with NVIDIA GPUs. For another backend, ' +
     'prepare its environment and set ACEMUSIC_PYTHON.', 'error.platform'],

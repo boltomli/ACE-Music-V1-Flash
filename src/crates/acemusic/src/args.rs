@@ -47,20 +47,196 @@ fn audio(command: Command) -> Command {
                 "format",
                 "Audio format; defaults to output extension, otherwise flac",
             )
-            .value_parser(["flac", "mp3", "wav"]),
+            .value_parser(["flac", "mp3", "wav", "m4a", "opus", "ogg"]),
         )
 }
 
+fn model_options(command: Command, multiple: bool) -> Command {
+    use acemusic::addons::{STEP_DITS, STEP_LMS, STEP_MODEL};
+    let dit = text(
+        "step-dit",
+        if multiple {
+            "ACE-Step 1.5 DiT (default xl-sft). Repeat to install multiple weights"
+        } else {
+            "ACE-Step 1.5 DiT (default xl-sft)"
+        },
+    )
+    .value_parser(STEP_DITS);
+    let mut models = vec!["flash", STEP_MODEL, "yue2", acemusic::addons::STEP10_MODEL];
+    // The ACE Music API has nothing to install.
+    if !multiple {
+        models.push(acemusic::addons::API_MODEL);
+    }
+    command
+        .arg(text("model", "Generation model (default flash)").value_parser(models))
+        .arg(text("step-lm", "ACE-Step 1.5 LM size (default 4B)").value_parser(STEP_LMS))
+        .arg(
+            text("step-vae", "ACE-Step 1.5 VAE (default official)")
+                .value_parser(acemusic::addons::STEP_VAES),
+        )
+        .arg(if multiple {
+            dit.action(ArgAction::Append)
+        } else {
+            dit
+        })
+}
+
+/// Provision the saved recipe unless a Flash-only precision was requested.
+pub fn provision_selection(
+    options: &ArgMatches,
+    saved: &serde_json::Value,
+) -> anyhow::Result<acemusic::addons::Addons> {
+    let flash = options.get_one::<String>("precision").is_some();
+    let saved = if flash {
+        &serde_json::Value::Null
+    } else {
+        saved
+    };
+    model_selection(options, saved)
+}
+
+pub fn model_selection(
+    options: &ArgMatches,
+    saved: &serde_json::Value,
+) -> anyhow::Result<acemusic::addons::Addons> {
+    use acemusic::addons::{DEFAULT_DIT, DEFAULT_LM, STEP_MODEL, Step15};
+    let lm = options.get_one::<String>("step-lm");
+    let dits = options.get_many::<String>("step-dit");
+    let vae = options.get_one::<String>("step-vae");
+    let explicit = lm.is_some() || dits.is_some() || vae.is_some();
+    let model = options
+        .get_one::<String>("model")
+        .map(String::as_str)
+        .or(if explicit {
+            Some(STEP_MODEL)
+        } else {
+            saved["model"].as_str()
+        })
+        .unwrap_or("flash");
+    if model == "audiocpp" {
+        anyhow::bail!("Use the audio.cpp installer for GGUF weights, or choose a native --model");
+    }
+    if !explicit && (model == "flash" || model == acemusic::addons::API_MODEL) {
+        return Ok(Default::default());
+    }
+    if options.contains_id("precision") {
+        anyhow::bail!("LM precision only applies to Flash");
+    }
+    if options
+        .try_get_one::<String>("source")
+        .ok()
+        .flatten()
+        .is_some_and(|s| s == "modelscope")
+    {
+        anyhow::bail!(
+            "ACE-Step and YuE2 weights are available from Hugging Face. Use --source huggingface"
+        );
+    }
+    if model == acemusic::addons::STEP10_MODEL && !explicit {
+        return Ok(acemusic::addons::Addons {
+            step10: true,
+            ..Default::default()
+        });
+    }
+    if model == "yue2" && !explicit {
+        return Ok(acemusic::addons::Addons {
+            yue2: true,
+            ..Default::default()
+        });
+    }
+    if model != STEP_MODEL {
+        anyhow::bail!("ACE-Step options require --model {STEP_MODEL}");
+    }
+    let lm = lm
+        .map(String::as_str)
+        .or(saved["step_lm"].as_str())
+        .unwrap_or(DEFAULT_LM);
+    let dits = dits
+        .map(|v| v.map(String::as_str).collect::<Vec<_>>())
+        .unwrap_or_else(|| vec![saved["step_dit"].as_str().unwrap_or(DEFAULT_DIT)]);
+    Ok(acemusic::addons::Addons {
+        step: Some(
+            Step15::new(lm, &dits)?.with_vae(
+                vae.map(String::as_str)
+                    .or(saved["step_vae"].as_str())
+                    .unwrap_or(acemusic::addons::DEFAULT_VAE),
+            )?,
+        ),
+        ..Default::default()
+    })
+}
+
+/// What a song is made from; shared by `run` and `plan`, in `run`'s help order.
+fn song_inputs(command: Command, abc: bool) -> Command {
+    let command = command
+        .arg(Arg::new("description").help("Style, instruments, mood, voice and tempo"))
+        .arg(text(
+            "example",
+            "Built-in example number or saved prompt ID",
+        ))
+        .arg(
+            text(
+                "duration",
+                "Seconds, capped at 600 (model decides when omitted)",
+            )
+            .allow_negative_numbers(true)
+            .value_parser(value_parser!(f64)),
+        )
+        .arg(
+            text(
+                "seed",
+                "Sampling seed; replay also depends on backend and concurrency",
+            )
+            .allow_negative_numbers(true)
+            .value_parser(value_parser!(i64)),
+        );
+    let command = if abc {
+        command.arg(flag("abc", "Write an ABC score before the music"))
+    } else {
+        command
+    };
+    command
+        .arg(text("score", "ABC file to follow"))
+        .arg(text("plan-caption", "Replace the plan's description"))
+        .arg(text("plan-caption-file", "UTF-8 file for --plan-caption").value_name("file"))
+        .arg(text("plan", "Plan file from `acemusic plan`; fixes its fields").value_name("file"))
+        .group(ArgGroup::new("given-plan").args(["plan-caption", "plan-caption-file", "plan"]))
+        .arg(text("cover", "Library song or audio file to cover"))
+}
+
 fn service_options(command: Command) -> Command {
+    let command = model_options(command, false);
     let mut serve = command
         .after_help("Native Rust HTTP service, queue and library. Set ACEMUSIC_PYTHON to the existing model environment. Inference and hyperparameters remain in Python.")
         .arg(text("port", "Listen port; defaults to ACEMUSIC_HOST's, else the first free one from 23765").value_parser(value_parser!(u16)))
+        .arg(text("audiocpp", "Run a local audio.cpp recipe (MODELS/audio.cpp/ID.json) instead of the recommended backend")
+            .conflicts_with_all(["model","api-model","lora","dit-lora","commands","step-lm","step-dit","step-vae","backend","lm-backend","target","decoder","drafter","dit","bits","precision","loop-depth","staged","audio-device","lm-device","draft-text","draft-music","ar-python","audio-python","kv-cache-memory-bytes","gpu-memory-utilization"]))
+        .arg(text("audiocpp-version", "Installed audio.cpp build ID (default: recommended)").requires("audiocpp"))
+        .arg(text("api-model", "Model of the ACE Music API, with --model acemusic-api (default acemusic1.0); needs an API key from Settings or ACE_API_KEY")
+            .value_parser(acemusic::addons::API_VERSIONS)
+            .requires("model"))
         .arg(text("backend", "Audio backend; cpp renders audio in C++").value_parser(["mlx", "pytorch", "cpp"]))
         .arg(text("lm-backend", "Language model runtime; vLLM where installed, else the captured-graph runtime on an AMD GPU")
             .value_parser(["mlx", "vllm", "transformers", "cpp", "nanovllm"]))
+        .arg(text("lora", "Local LoRA .safetensors file or adapter folder")
+            .conflicts_with("commands"))
+        .arg(text("lora-scale", "LoRA strength above 0 and up to 2 (default 1)")
+            .requires("lora")
+            .value_parser(|value: &str| {
+                value.parse::<f64>().ok().filter(|n| *n > 0.0 && *n <= 2.0)
+                    .map(|v| v.to_string()).ok_or("Expected LoRA strength in (0, 2]")
+            }))
+        .arg(text("dit-lora", "Local LoRA for the Flash DiT, next to a language model --lora (PyTorch and MLX audio)")
+            .conflicts_with_all(["commands", "step-lm", "step-dit", "step-vae"]))
+        .arg(text("dit-lora-scale", "DiT LoRA strength above 0 and up to 2 (default 1)")
+            .requires("dit-lora")
+            .value_parser(|value: &str| {
+                value.parse::<f64>().ok().filter(|n| *n > 0.0 && *n <= 2.0)
+                    .map(|v| v.to_string()).ok_or("Expected LoRA strength in (0, 2]")
+            }))
         .arg(text("loop-depth", "Recurrent-block passes per token: 1, 2 (default), or 3")
             .value_parser(value_parser!(u8).range(1..=3)))
-        .arg(text("bits", "LM precision: MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8)").value_parser(["4", "8", "16"]))
+        .arg(text("bits", "LM precision. ACE-Step 1.5 and YuE2 on MLX automatically select 4 or 8 bits. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8)").value_parser(["4", "8", "16"]))
         .arg(text(
             "draft-text",
             "Draft proposals per round for text tokens; 0 disables drafting",
@@ -128,24 +304,75 @@ pub fn launch_options(options: &ArgMatches) -> anyhow::Result<serde_json::Value>
             let mut value = raw.to_string_lossy().into_owned();
             if matches!(
                 name,
-                "models" | "out" | "target" | "drafter" | "dit" | "decoder" | "commands"
+                "models"
+                    | "out"
+                    | "target"
+                    | "drafter"
+                    | "dit"
+                    | "decoder"
+                    | "commands"
+                    | "lora"
+                    | "dit-lora"
             ) || (matches!(name, "ar-python" | "audio-python")
                 && std::path::Path::new(&value).components().count() > 1)
             {
                 let path = std::path::absolute(&value)?;
-                value = crate::service::canonical(&path)
-                    .unwrap_or(path)
-                    .to_string_lossy()
-                    .into_owned();
+                // Resolving a venv symlink would select the base Python.
+                value = if matches!(name, "ar-python" | "audio-python") {
+                    path
+                } else {
+                    crate::service::canonical(&path).unwrap_or(path)
+                }
+                .to_string_lossy()
+                .into_owned();
             }
             values.insert(name.into(), serde_json::Value::String(value));
+        }
+    }
+    for (slot, strength) in [("lora", "lora-scale"), ("dit-lora", "dit-lora-scale")] {
+        if values.contains_key(slot) {
+            values.entry(strength).or_insert_with(|| "1".into());
         }
     }
     Ok(serde_json::Value::Object(values))
 }
 
-fn model_source(command: Command) -> Command {
+/// Text for the parts of a song a new version still has to make.
+fn new_text(command: Command) -> Command {
+    lyrics(command).arg(text(
+        "description",
+        "New description for the music to be made; default: the song's",
+    ))
+}
+
+fn style_reference(command: Command) -> Command {
     command
+        .arg(text("style", "Library song or audio file whose sound the new song follows"))
+        .arg(
+            text("style-as", "Where the model finds the style: the prompt's reference slot, an earlier chat turn, or both")
+                .value_parser(["slot", "turn", "both"])
+                .default_value("slot"),
+        )
+}
+
+fn hissyfilter() -> Arg {
+    text(
+        "hissyfilter",
+        "Filter strength after the audio decoder, 0 to 1 (0 turns it off)",
+    )
+    .value_parser(value_parser!(f64))
+}
+
+fn model_source(command: Command) -> Command {
+    model_options(command, true)
+        .arg(flag(
+            "sheetsage2",
+            "Include SheetSage2 and MERT for covers (non-commercial)",
+        ))
+        .arg(flag(
+            "audio-encoder",
+            "Include the audio encoder for uploaded songs, the Hissyfilter and the BF16 language model (research, learning and personal use only)",
+        ))
         .arg(text(
             "models",
             "Folder to download into; defaults to the saved models folder",
@@ -153,7 +380,7 @@ fn model_source(command: Command) -> Command {
         .arg(
             text(
                 "source",
-                "Where to download from; auto takes Hugging Face when it answers, else ModelScope",
+                "Where to download from; auto takes the source that answers best, Hugging Face first",
             )
             .value_parser(["auto", "huggingface", "modelscope"])
             .default_value("auto"),
@@ -173,7 +400,15 @@ pub fn parser() -> Command {
             .arg(
                 text("upstream-port", "Proxy an existing loopback tunnel")
                     .value_parser(value_parser!(u16))
-                    .conflicts_with("loop-depth"),
+                    .conflicts_with_all([
+                        "loop-depth",
+                        "model",
+                        "step-lm",
+                        "step-dit",
+                        "step-vae",
+                        "lora",
+                        "dit-lora",
+                    ]),
             )
             .group(ArgGroup::new("service-mode").args(["commands", "upstream-port"]));
     let start = service_options(client(
@@ -193,39 +428,47 @@ pub fn parser() -> Command {
         .subcommand(start)
         .subcommand(client("stop", "Stop the service and release model memory"));
 
-    let run = audio(lyrics(client("run", "Make a song and save its audio")))
-        .arg(Arg::new("description").help("Style, instruments, mood, voice and tempo"))
-        .arg(text(
-            "example",
-            "Built-in example number or saved prompt ID",
-        ))
-        .arg(
-            text(
-                "duration",
-                "Seconds, capped at 600 (model decides when omitted)",
-            )
-            .allow_negative_numbers(true)
-            .value_parser(value_parser!(f64)),
+    let run = style_reference(song_inputs(
+        audio(lyrics(client("run", "Make a song and save its audio"))),
+        true,
+    ))
+    .arg(
+        text(
+            "voice",
+            "Library song or audio file whose singer sings the new lyrics",
         )
-        .arg(
-            text(
-                "seed",
-                "Sampling seed; replay also depends on backend and concurrency",
-            )
-            .allow_negative_numbers(true)
-            .value_parser(value_parser!(i64)),
+        .conflicts_with_all(["score", "cover"]),
+    )
+    .arg(flag("whole-song", "Render once after all music tokens"))
+    .arg(
+        flag(
+            "no-think",
+            "ACE-Step 1.5: the language model writes only the plan, and the DiT makes the song from it without music tokens",
         )
-        .arg(flag("abc", "Write an ABC score before the music"))
-        .arg(text("score", "ABC file to follow"))
-        .arg(text("cover", "Library song or audio file to cover"))
-        .arg(flag("whole-song", "Render once after all music tokens"))
-        .arg(
-            text(
-                "concurrency",
-                "Allow grouping with other requests; does not create N songs",
-            )
-            .value_parser(value_parser!(u8).range(1..=4)),
-        );
+        .conflicts_with("cover"),
+    )
+    .arg(hissyfilter())
+    .arg(
+        flag(
+            "plan-caption-prompt",
+            "After the plan, use its given description in place of the prompt's",
+        )
+        .requires("given-plan"),
+    )
+    .arg(
+        text(
+            "concurrency",
+            "Allow grouping with other requests; does not create N songs",
+        )
+        .value_parser(value_parser!(u8).range(1..=4)),
+    );
+    let plan = song_inputs(lyrics(client("plan", "Write only the plan, as a file to edit for run --plan")), false)
+        .arg(text("from", "Write the plan of this library song instead; makes nothing").conflicts_with_all([
+            "description", "example", "lyrics", "lyrics-file", "duration", "seed", "score", "plan-caption",
+            "plan-caption-file", "plan", "cover",
+        ]))
+        .arg(text("output", "Plan file; defaults to stdout").short('o'))
+        .after_help("Fields: bpm, caption, duration, keyscale, language, timesignature. Lines starting with # are ignored.");
 
     Command::new("acemusic")
         .about("ACE Music V1 Flash: songs on this computer")
@@ -239,7 +482,7 @@ pub fn parser() -> Command {
         .subcommand(client("update", "Check whether a newer release of ACE Music is published"))
         .subcommand(model_source(client("download", "Download the model files this computer's configuration loads"))
             .arg(flag("dry-run", "Show what would be downloaded and stop")))
-        .subcommand(serve).subcommand(service).subcommand(run)
+        .subcommand(serve).subcommand(service).subcommand(run).subcommand(plan)
         .subcommand(client("profile", "Benchmark four fixed songs on the selected backend")
             .arg(flag("yes", "Start without the interactive Run prompt").conflicts_with_all(["list","show"]))
             .arg(text("samples", "Comma-separated sample IDs, e.g. 01,03,07,10").conflicts_with_all(["list","show","full"]))
@@ -273,13 +516,118 @@ pub fn parser() -> Command {
             .arg(text("output", "Score file; '-' writes the score to stdout").short('o'))
             .arg(text("format", "Score format; defaults to output extension, otherwise abc")
                 .value_parser(["abc", "midi", "musicxml"])))
+        .subcommand(client("separate", "Split a library song into stems with an audio.cpp separation model").arg(song(true))
+            .arg(text("model", "Installed separation model ID; see --list"))
+            .arg(text("output", "Folder for one file per stem").short('o'))
+            .arg(text("format", "Stem file format with -o (default flac)").value_parser(["flac", "mp3", "wav", "m4a", "opus", "ogg"]))
+            .arg(flag("again", "Separate again even if this song already has stems from the model"))
+            .arg(flag("list", "List installed separation models and their licenses").conflicts_with_all(["model", "output", "format", "again"]))
+            .arg(flag("cancel", "Cancel this song's running separation").conflicts_with_all(["model", "output", "format", "again", "list"]))
+            .after_help("Stems are kept with the song and open in the editor. Saved stems keep the song's loudness, so they add up to the exported song. Each model's license applies to its output."))
+        .subcommand(client("picture", "Draw artwork or video clips for a library song with an image or video model on this computer")
+            .arg(song(false).required_unless_present_any(["list", "install", "engines", "engine"]))
+            .arg(text("style", "Style of the pictures; see --list. Default: one that suits the song"))
+            .arg(text("scene", "What to draw. Default: a scene chosen from the title, description and lyrics. A clip described here without --style is made of these words alone"))
+            .arg(flag("video", "Make video clips of a few seconds with a video model instead of pictures"))
+            .arg(text("from", "With --video: names of this song's pictures the clips begin with, separated by commas"))
+            .arg(text("last", "With --from and an online model: the picture of this song the clips end with").requires("from"))
+            .arg(text("seconds", "Length of a clip, for online models; --list shows the lengths").value_parser(value_parser!(u64).range(1..=60)).requires("video"))
+            .arg(text("count", "How many, 1 to 8").default_value("4").value_parser(value_parser!(u64).range(1..=8)))
+            .arg(text("shape", "Shape; square for pictures and wide for video when left out").value_parser(["square", "wide", "tall"]))
+            .arg(text("model", "Installed image or video model ID; see --list"))
+            .arg(text("seed", "Seed of the first picture").value_parser(value_parser!(i64)))
+            .arg(text("output", "Folder to save the pictures or clips in").short('o'))
+            .arg(flag("use", "Make the first picture the song's artwork"))
+            .arg(flag("list", "List image and video models, their licenses and the styles").conflicts_with_all(["song", "install", "cancel"]))
+            .arg(text("install", "Download an image or video model by ID").conflicts_with_all(["song", "cancel"]))
+            .arg(flag("engines", "List the installed sd.cpp versions and the newest published ones").conflicts_with_all(["song", "install", "cancel", "list"]))
+            .arg(text("engine", "Draw with this sd.cpp version from now on, installing it when it is missing").conflicts_with_all(["song", "install", "cancel", "list", "engines"]))
+            .arg(flag("cancel", "Stop drawing for this song"))
+            .after_help("Pictures stay with the song; choose among them with Change artwork in the page. Songs come first: a drawing waits while a song is made. Each model's license applies to its pictures."))
+        .subcommand(client("video", "Make a music video of a library song, drawn from its sound")
+            .arg(song(false).required_unless_present("list"))
+            .arg(text("themes", "Themes in order, separated by commas; see --list. Default: the cuts made on the page, or themes chosen for the song"))
+            .arg(flag("clips", "Fill the film with the clips a video model made for this song; see picture --video").conflicts_with_all(["themes", "list"]))
+            .arg(text("ratio", "Shape of the picture").default_value("16:9").value_parser(["16:9", "9:16", "1:1"]))
+            .arg(text("length", "Only the best part, in seconds; 0 is the whole song").default_value("0").value_parser(["0", "15", "30", "60"]))
+            .arg(text("quality", "Lines of the picture").default_value("1080").value_parser(["720", "1080", "2160"]))
+            .arg(text("fps", "Pictures in a second").default_value("30").value_parser(["30", "60"]))
+            .arg(text("style", "Filter over the picture").value_parser(["ascii", "dots", "tube"]))
+            .arg(flag("no-title", "Leave out the title at the start"))
+            .arg(text("output", "MP4 file; defaults to the song's title").short('o'))
+            .arg(flag("list", "List the themes").conflicts_with("song"))
+            .after_help("A browser draws the video on this computer's graphics card: Chrome, Edge, Chromium or Brave without a window, or the usual browser when none of them is installed."))
+        .subcommand(client("project", "Edit a film of songs, stems, speech, sounds, pictures, videos, themes, texts and code on many tracks")
+            .arg(Arg::new("action").help("What to do").required(true).value_parser(["list", "new", "show", "edit", "make", "captions", "look", "add", "undo", "join", "changes", "export", "delete"]))
+            .arg(Arg::new("project").help("Project id, the beginning of one, or its exact name"))
+            .arg(Arg::new("input").help("edit: the changes as JSON, a file with them, or - for standard input. make: the words of one clip, or a list of clips as JSON, as for edit; nothing shows what can be made here. add: a picture, video or sound file"))
+            .arg(text("name", "new: name of the project"))
+            .arg(text("song", "new: begin with this library song"))
+            .arg(text("shape", "new: shape of the picture").value_parser(["16:9", "9:16", "1:1", "4:5", "3:4", "4:3", "21:9"]))
+            .arg(text("by", "Who makes the change. Give each agent its own name").default_value("cli"))
+            .arg(text("note", "edit: what the change is for, in a few words"))
+            .arg(text("doing", "edit, join: what this agent works on, shown to the others"))
+            .arg(text("base", "edit: the revision the changes were decided on. A clip somebody else has changed since is then refused").value_parser(value_parser!(u64)))
+            .arg(flag("dry-run", "edit: say what would happen and change nothing"))
+            .arg(text("kind", "make: what the words are for").value_parser(["speech", "sound", "music", "picture", "video"]))
+            .arg(text("model", "make, captions: model ID"))
+            .arg(text("language", "captions: the language spoken, such as Chinese; found by itself otherwise"))
+            .arg(flag("lyrics", "captions: write down what is sung in the songs instead of what is said"))
+            .arg(flag("clear", "captions: take the captions away that are there"))
+            .arg(text("voice", "make: voice of the speech model"))
+            .arg(text("seconds", "make: length of a sound, music or video").value_parser(value_parser!(f64)))
+            .arg(text("start", "make: where the clip begins, in seconds, or 'end', 'after:CLIP' (default end)"))
+            .arg(text("clip", "make: make this clip again, with other words or as it was. captions: listen to this clip alone"))
+            .arg(text("cancel", "make: stop making this clip"))
+            .arg(flag("paid", "make: you agreed to pay for clips or music made online"))
+            .arg(flag("no-wait", "make: return at once; show lists what is being made"))
+            .arg(text("at", "look: times in seconds, separated by commas"))
+            .arg(text("from", "look, export: begin here, in seconds").value_parser(value_parser!(f64)))
+            .arg(text("to", "look, export: end here, in seconds").value_parser(value_parser!(f64)))
+            .arg(text("count", "look: how many pictures between --from and --to (default 12)").value_parser(value_parser!(u64).range(1..=48)))
+            .arg(text("width", "look: width of each picture").value_parser(value_parser!(u64).range(80..=1920)))
+            .arg(text("since", "changes: only those after this revision").value_parser(value_parser!(u64)))
+            .arg(text("revision", "undo: this change instead of the last one of --by").value_parser(value_parser!(u64)))
+            .arg(text("quality", "export: lines of the picture").default_value("1080").value_parser(["720", "1080", "2160"]))
+            .arg(text("output", "look: JPEG file; export: MP4 file").short('o'))
+            .after_help("Several agents can work on one project at once, beside the person who has it open in the page. Changes to different clips are both kept. Seeing and exporting a project needs Chrome, Edge, Chromium or Brave."))
+        .subcommand(Command::new("mcp").about("Serve these commands as tools to an assistant such as ChatGPT or Claude (MCP over standard input and output)")
+            .after_help("An assistant starts this by itself. Connect one in the page under Settings, Assistants."))
         .subcommand(client("ps", "Show model and task status without starting models"))
         .subcommand(client("pause", "Pause a generation from another terminal or script; keep models loaded").arg(song(false)))
         .subcommand(client("stop", "Stop a song; keep models loaded (use service stop to exit the service)").arg(song(false)))
         .subcommand(audio(client("resume", "Resume a paused song").arg(song(false))))
-        .subcommand(audio(client("retake", "Keep a prefix and regenerate the rest").arg(song(true)))
+        .subcommand(new_text(audio(client("retake", "Keep a prefix and regenerate the rest").arg(song(true)))
             .arg(text("at", "Seconds to keep").required(true).allow_negative_numbers(true).value_parser(value_parser!(f64)))
-            .arg(text("seed", "New sampling seed").allow_negative_numbers(true).value_parser(value_parser!(i64))))
+            .arg(text("seed", "New sampling seed").allow_negative_numbers(true).value_parser(value_parser!(i64)))
+            .arg(hissyfilter())))
+        .subcommand(new_text(audio(client("replace", "Write part of a finished song again, insert music or cut a part out").arg(song(true)))
+            .arg(text("from", "Start of the section in seconds").required(true).value_parser(value_parser!(f64)))
+            .arg(text("to", "End of the section in seconds; the same as --from inserts music there").required(true).value_parser(value_parser!(f64)))
+            .arg(text("next-line", "Number of the lyrics line sung right after the section; default: the line after the changed words, or 0 (not used) when they begin a verse").value_parser(value_parser!(u32)))
+            .arg(text("length", "Seconds of new music; default: as long as the section, 0 cuts it out").value_parser(value_parser!(f64)))
+            .arg(text("seed", "New sampling seed").allow_negative_numbers(true).value_parser(value_parser!(i64)))
+            .arg(hissyfilter()))
+            .after_help("Give all of the song's lyrics with --lyrics or --lyrics-file, with the section's words changed. The song outside the section keeps its audio, except for up to 0.64 seconds next to each join."))
+        .subcommand(style_reference(audio(lyrics(client("remix", "Make a song again in another style, with its melody and words").arg(song(true)))))
+            .arg(Arg::new("description").required(true).help("The new style; the song follows it word for word"))
+            .arg(text("bpm", "New tempo, 30 to 300; the melody keeps the nearest pace").value_parser(value_parser!(f64)))
+            .arg(text("speed", "How many times faster the song plays, 0.5 to 2; 1.2 is 20% faster").value_parser(value_parser!(f64)).conflicts_with("bpm"))
+            .arg(flag("melody-only", "Keep the melody and let the model choose the chords"))
+            .arg(text("seed", "Sampling seed").allow_negative_numbers(true).value_parser(value_parser!(i64)))
+            .after_help("The song's score is what stays: its melody and, without --melody-only, its chords. A song without a score needs SheetSage2 (`acemusic sheetsage2`). Name instruments, drums and bass in the description, and what should be gone."))
+        .subcommand(client("encode", "Encode an uploaded song so it can be retaken or rendered again")
+            .arg(song(true))
+            .after_help("Needs `acemusic setup --audio-encoder`. The song's description and lyrics help the tokenizer; set them first with `acemusic edit`."))
+        .subcommand(lyrics(client("reference", "Prepare a song as the voice or the style of new songs"))
+            .arg(Arg::new("song").required(true).help("Song ID, unique ID prefix, exact title, or an audio file"))
+            .arg(text("as", "What new songs take from it").required(true).value_parser(["voice", "style"]))
+            .arg(text("start", "Where the clip starts, in seconds; default: the passage with the most singing or sound").value_parser(value_parser!(f64)))
+            .after_help("Needs `acemusic setup --audio-encoder`. A clip has up to 20 seconds. A voice is separated from its song first, and its words are transcribed unless --lyrics or --lyrics-file gives them. `acemusic run --voice SONG` and `--style SONG` prepare a song that has no clip yet."))
+        .subcommand(audio(client("rerender", "Make a finished song's audio again from its music tokens").arg(song(true)))
+            .arg(text("seed", "New DiT seed").allow_negative_numbers(true).value_parser(value_parser!(i64)))
+            .arg(text("strength", "How far the audio may move from the song's, above 0 and up to 1 (default 1: made from noise alone)").value_parser(value_parser!(f64)))
+            .arg(hissyfilter()))
         .subcommand(audio(client("export", "Save a song's audio").arg(song(true))))
         .subcommand(client("upload", "Add an audio file to the library")
             .arg(Arg::new("file").required(true)))
@@ -293,6 +641,48 @@ pub fn parser() -> Command {
 mod tests {
     use super::parser;
     use clap::{ColorChoice, error::ErrorKind};
+
+    #[test]
+    fn model_selection_respects_saved_choices_and_rejects_mixed_families() {
+        let saved = serde_json::json!({"model":"ace-step-1.5","step_lm":"0.6B","step_dit":"turbo"});
+        let select = |args: &[&str]| {
+            let matches = parser().try_get_matches_from(args).unwrap();
+            super::model_selection(matches.subcommand().unwrap().1, &saved)
+        };
+        let step = select(&["acemusic", "serve"]).unwrap().step.unwrap();
+        assert_eq!((step.lm, step.dits()), ("0.6B", vec!["turbo"]));
+        assert!(
+            !select(&["acemusic", "serve", "--model", "flash"])
+                .unwrap()
+                .any()
+        );
+        assert!(
+            select(&["acemusic", "serve", "--model", "yue2"])
+                .unwrap()
+                .yue2
+        );
+        for cmd in ["download", "setup", "serve"] {
+            let inherited = select(&["acemusic", cmd]).unwrap().step.unwrap();
+            assert_eq!((inherited.lm, inherited.dits()), ("0.6B", vec!["turbo"]));
+            if cmd != "serve" {
+                let matches = parser()
+                    .try_get_matches_from(["acemusic", cmd, "--precision", "int8"])
+                    .unwrap();
+                let (_, options) = matches.subcommand().unwrap();
+                assert!(!super::provision_selection(options, &saved).unwrap().any());
+            }
+            for args in [
+                ["--model", "flash", "--step-dit", "sft"],
+                ["--model", "flash", "--step-vae", "scragvae"],
+                ["--model", "yue2", "--step-lm", "4B"],
+                ["--model", "ace-step-1.5", "--precision", "bf16"],
+            ] {
+                let mut command = vec!["acemusic", cmd];
+                command.extend(args);
+                assert!(select(&command).is_err());
+            }
+        }
+    }
 
     #[test]
     fn every_precision_flag_offers_exactly_the_known_precisions() {

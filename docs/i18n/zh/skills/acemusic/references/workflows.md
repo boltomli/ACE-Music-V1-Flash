@@ -107,6 +107,10 @@ acemusic retake SONG_ID --at 30 --seed 43 -o variation.flac --json
 
 ## 翻唱上传的歌曲或按 ABC 乐谱生成
 
+ACE-Step 1.5 直接使用 `--cover SONG_OR_FILE`：它从录音中提取 5 Hz 编码，绕过语言模型，无需转谱。ACE-Step 1.0 不支持翻唱。
+
+Flash 和 YuE2 使用 ABC。原曲没有乐谱时，请先安装 SheetSage2。以 Flash 为例，运行以下命令。
+
 ```sh
 acemusic sheetsage2 --json
 acemusic upload original.flac --json

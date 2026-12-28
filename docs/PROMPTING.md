@@ -1,5 +1,7 @@
 # Prompting ACE Music V1 Flash
 
+English · [简体中文](i18n/zh/docs/PROMPTING.md) · [日本語](i18n/ja/docs/PROMPTING.md) · [한국어](i18n/ko/docs/PROMPTING.md)
+
 A song is made from two pieces of text: a **description** (the caption) of how it should sound, and optional **lyrics** with section tags. This page explains what the model reads, how to write each part, and which settings take over when wording is not enough.
 
 The 200 built-in examples (`acemusic examples`, `acemusic/data/examples.json`) are the best reference: they cover 30 languages and 40 instrumentals, and they are the prompts of the ACE Music SongBench in [Results](RESULTS.md). Start from one that is close to what you want and change it.
@@ -57,7 +59,7 @@ Tips:
 
 - Describe the sound rather than naming a reference artist. The training captions describe what is heard, so concrete words about the sound are what the model has learned to follow.
 - Avoid contradictions such as "slow, high-energy dance track". The plan settles them one way, and not always the way you meant.
-- The description can be in any language, but the examples and the training captions are mostly English. English descriptions with lyrics in the song's language is the safest combination.
+- The description can be in any language, but the examples and the training captions are mostly English. English descriptions with lyrics in the song's language are the safest combination.
 
 ## Lyrics
 
@@ -117,14 +119,14 @@ The amount of lyrics and the number of sections drive the length of the song whe
 
 ## Settings that override the text
 
-Words in the description are suggestions to the plan. These settings write the value into the plan directly, so everything after it follows:
+Words in the description are suggestions to the plan. These settings write the value into the plan directly, and the tempo, key and metre into the header of the score as well, so everything after it follows:
 
 | What | Command line | HTTP API / web page |
 | --- | --- | --- |
 | Length | `--duration 180` (seconds, up to 600) | `duration`, `max_duration` |
 | Tempo | | `bpm` |
 | Key | | `keyscale`, spelled `"B♭ major"` or `"F# minor"` |
-| Metre | | `timesignature`, the beats per bar (`3`, `4`, `6`) |
+| Metre | | `timesignature`: `3/4`, `6/8`, or the beats per bar alone (`3`, `4`, `6`) |
 | Score first | `--abc` | `abc: true` |
 | Follow a score | `--score song.abc` | `score` |
 | Seed | `--seed 42` | `seed` |
@@ -141,6 +143,9 @@ The web page has fields for all of these under its options. [API](API.md) lists 
 
 - **Cover** (`--cover song.mp3`): the original's melody and chords are kept through its score, and everything else comes from your description. Describe the new style, voice and instruments only; the cover takes the original's length, and its lyrics when you give none. See [Covers](COVER.md).
 - **Retake** (`acemusic retake ID --at 30`): keeps the song up to that point and writes the rest again with a new seed. Use it when a song starts well and goes wrong later.
+- **Replace** (`acemusic replace ID --from 28.5 --to 33`): writes only that part again. Use it for one bad line or a weak bridge; `--lyrics-file` changes the words. See [the CLI guide](CLI.md).
+- **Remix** (`acemusic remix ID "style" --bpm 124`): keeps the melody and the words and changes the style. The description is used word for word, so name the drums, the bass and the lead instruments. See [the CLI guide](CLI.md#remixes).
+- **Voice and style** (`--voice ID`, `--style ID`): take the singer or the style from another song. Describe the same kind of voice and style in words too. See [the CLI guide](CLI.md#voice-and-style-references).
 
 ## Checklist
 

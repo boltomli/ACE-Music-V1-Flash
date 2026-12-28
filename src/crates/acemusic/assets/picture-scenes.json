@@ -1,0 +1,926 @@
+{
+ "styles": {
+  "photo": "Cinematic photograph, natural light, shallow depth of field, rich true-to-life colour",
+  "film": "Analogue film still with soft grain, faded warm tones, slightly overexposed highlights, gentle haze",
+  "oil": "Oil painting on canvas, thick visible brushstrokes, deep layered colour",
+  "watercolor": "Loose watercolour painted right up to every edge, wet blended washes, granulating pigment, soft glowing colour",
+  "ink": "Chinese ink wash painting on rice paper, a few confident strokes, misty empty space, one small accent of red",
+  "anime": "Hand-painted animation background art, luminous sky, crisp detail, gentle saturated colour",
+  "poster": "Flat graphic poster illustration, bold simple shapes, limited palette of four colours, fine print texture",
+  "riso": "Full-bleed illustration in two overlapping inks, coral and teal, coarse halftone dots across the whole scene, slight misregistration",
+  "collage": "Surreal cut-paper scene, layered coloured paper and vintage photo cut-outs with torn edges, soft shadows between layers, the layers cover everything edge to edge",
+  "clay": "Stop-motion film still, everything made of modelling clay, painted sky backdrop, visible fingerprints, soft cinematic light, tilt-shift depth",
+  "render": "Glossy abstract 3D render, iridescent glass and chrome, soft gradient light, dark background",
+  "neon": "Synthwave illustration, violet and magenta dusk, glowing edges, wet reflections, fine film grain"
+ },
+ "genres": [
+  {
+   "style": "film",
+   "words": [
+    "lo-fi",
+    "lofi"
+   ]
+  },
+  {
+   "style": "ink",
+   "words": [
+    "古风",
+    "国风",
+    "中国风",
+    "chinese traditional",
+    "guzheng",
+    "guqin",
+    "erhu",
+    "戏曲"
+   ]
+  },
+  {
+   "style": "neon",
+   "words": [
+    "synthwave",
+    "retrowave",
+    "vaporwave",
+    "city pop",
+    "synth-pop",
+    "synthpop",
+    "cyberpunk",
+    "赛博"
+   ]
+  },
+  {
+   "style": "render",
+   "words": [
+    "edm",
+    "techno",
+    "house",
+    "trance",
+    "dubstep",
+    "drum and bass",
+    "electronic",
+    "electro",
+    "hyperpop",
+    "phonk",
+    "电子"
+   ]
+  },
+  {
+   "style": "collage",
+   "words": [
+    "hip hop",
+    "hip-hop",
+    "rap",
+    "trap",
+    "drill",
+    "boom bap",
+    "说唱",
+    "嘻哈"
+   ]
+  },
+  {
+   "style": "poster",
+   "words": [
+    "funk",
+    "disco",
+    "soul",
+    "motown",
+    "reggae",
+    "ska",
+    "latin",
+    "salsa",
+    "afrobeat",
+    "放克"
+   ]
+  },
+  {
+   "style": "riso",
+   "words": [
+    "punk",
+    "indie",
+    "garage",
+    "alternative",
+    "math rock",
+    "独立",
+    "朋克"
+   ]
+  },
+  {
+   "style": "oil",
+   "words": [
+    "metal",
+    "gothic",
+    "orchestral",
+    "classical",
+    "opera",
+    "symphonic",
+    "epic",
+    "古典",
+    "交响",
+    "金属"
+   ]
+  },
+  {
+   "style": "anime",
+   "words": [
+    "j-pop",
+    "jpop",
+    "anime",
+    "vocaloid",
+    "k-pop",
+    "kpop",
+    "动漫",
+    "二次元"
+   ]
+  },
+  {
+   "style": "watercolor",
+   "words": [
+    "folk",
+    "acoustic",
+    "children",
+    "lullaby",
+    "民谣",
+    "儿歌",
+    "摇篮曲"
+   ]
+  },
+  {
+   "style": "film",
+   "words": [
+    "r&b",
+    "rnb",
+    "bedroom",
+    "ballad",
+    "抒情",
+    "慢歌"
+   ]
+  },
+  {
+   "style": "photo",
+   "words": [
+    "rock",
+    "country",
+    "blues",
+    "jazz",
+    "cinematic",
+    "ambient",
+    "摇滚",
+    "爵士",
+    "乡村"
+   ]
+  }
+ ],
+ "moods": [
+  {
+   "text": "bright and full of energy",
+   "words": [
+    "energetic",
+    "upbeat",
+    "happy",
+    "joyful",
+    "party",
+    "dance",
+    "euphoric",
+    "欢快",
+    "快乐",
+    "开心",
+    "活力",
+    "热烈",
+    "楽しい",
+    "신나는"
+   ]
+  },
+  {
+   "text": "dark and tense",
+   "words": [
+    "dark",
+    "aggressive",
+    "angry",
+    "intense",
+    "ominous",
+    "heavy",
+    "黑暗",
+    "愤怒",
+    "压抑",
+    "暗い",
+    "어두운"
+   ]
+  },
+  {
+   "text": "wistful and quiet",
+   "words": [
+    "sad",
+    "melanch",
+    "lonely",
+    "heartbreak",
+    "nostalgi",
+    "bittersweet",
+    "忧伤",
+    "悲伤",
+    "孤独",
+    "伤感",
+    "怀旧",
+    "想念",
+    "思念",
+    "切ない",
+    "슬픈"
+   ]
+  },
+  {
+   "text": "tender and warm",
+   "words": [
+    "romantic",
+    "love",
+    "tender",
+    "warm",
+    "sweet",
+    "intimate",
+    "温柔",
+    "温暖",
+    "浪漫",
+    "甜",
+    "爱",
+    "優しい",
+    "따뜻한"
+   ]
+  },
+  {
+   "text": "vast and hopeful",
+   "words": [
+    "epic",
+    "hope",
+    "inspir",
+    "uplift",
+    "triumph",
+    "希望",
+    "史诗",
+    "励志",
+    "勇气",
+    "自由"
+   ]
+  },
+  {
+   "text": "calm and dreamy",
+   "words": [
+    "calm",
+    "chill",
+    "dream",
+    "ambient",
+    "relax",
+    "peace",
+    "soft",
+    "平静",
+    "放松",
+    "梦幻",
+    "安静",
+    "治愈"
+   ]
+  }
+ ],
+ "themes": [
+  {
+   "id": "rain",
+   "words": [
+    "rain",
+    "umbrella",
+    "storm",
+    "雨",
+    "伞",
+    "傘",
+    "비가",
+    "lluvia",
+    "pluie",
+    "chuva"
+   ],
+   "scenes": [
+    {
+     "en": "A red umbrella lying open on a wet street at night, long reflections of shop lights around it",
+     "zh": "夜里湿漉漉的街上，一把撑开的红伞躺在地上，四周是店铺灯光拉长的倒影"
+    },
+    {
+     "en": "Raindrops on a bus window, the city behind them dissolved into circles of light",
+     "zh": "公交车窗上挂着雨滴，窗外的城市化成一团团光斑"
+    },
+    {
+     "en": "A cat watching heavy rain from a dry windowsill beside a small lamp",
+     "zh": "窗台上，一只猫在小台灯旁望着外面的大雨"
+    },
+    {
+     "en": "Rain falling on a still pond, wide rings crossing each other, one yellow leaf afloat",
+     "zh": "雨落在平静的池塘上，一圈圈波纹交叠，水面漂着一片黄叶"
+    }
+   ]
+  },
+  {
+   "id": "sea",
+   "words": [
+    "sea",
+    "ocean",
+    "wave",
+    "beach",
+    "island",
+    "sail",
+    "海",
+    "浪",
+    "沙滩",
+    "岛",
+    "바다",
+    "mar ",
+    "mer ",
+    "playa"
+   ],
+   "scenes": [
+    {
+     "en": "A small wooden boat on an enormous calm sea at first light, seen from high above",
+     "zh": "清晨第一缕光里，一条小木船漂在辽阔平静的海面上，从高空俯瞰"
+    },
+    {
+     "en": "A lighthouse on a dark cliff, its beam cutting through blue mist over the waves",
+     "zh": "黑色悬崖上的灯塔，光束穿过海浪上方的蓝色薄雾"
+    },
+    {
+     "en": "A white cloth caught by the wind above an empty beach, turquoise water behind",
+     "zh": "空旷的沙滩上，一块白布被风扬起，身后是碧绿的海水"
+    },
+    {
+     "en": "A huge wave rising like a hill with the sun glowing through its crest",
+     "zh": "巨浪像山丘一样立起，阳光从浪尖透出来"
+    }
+   ]
+  },
+  {
+   "id": "space",
+   "words": [
+    "star",
+    "moon",
+    "space",
+    "galaxy",
+    "planet",
+    "universe",
+    "cosmos",
+    "星",
+    "月",
+    "宇宙",
+    "银河",
+    "太空",
+    "별",
+    "달빛",
+    "luna",
+    "lune"
+   ],
+   "scenes": [
+    {
+     "en": "A lone astronaut sitting on a small grassy planet, looking at a giant ringed world",
+     "zh": "一个宇航员独自坐在长着草的小星球上，望着巨大的带环行星"
+    },
+    {
+     "en": "A full moon resting on a dark lake like a lantern, thin mist around it",
+     "zh": "满月像灯笼一样落在幽暗的湖面上，周围是薄雾"
+    },
+    {
+     "en": "A staircase climbing from a hilltop into a sky thick with stars",
+     "zh": "一道阶梯从山顶伸进满天繁星"
+    },
+    {
+     "en": "A comet crossing a violet sky above a sleeping village with one lit window",
+     "zh": "彗星划过紫色的夜空，下面沉睡的村庄只亮着一扇窗"
+    }
+   ]
+  },
+  {
+   "id": "city",
+   "words": [
+    "city",
+    "street",
+    "neon",
+    "downtown",
+    "subway",
+    "rooftop",
+    "midnight",
+    "城市",
+    "街",
+    "霓虹",
+    "地铁",
+    "午夜",
+    "都市",
+    "도시",
+    "ciudad",
+    "ville",
+    "cidade"
+   ],
+   "scenes": [
+    {
+     "en": "A narrow city alley at night, glowing blank signs, steam rising, one bicycle against the wall",
+     "zh": "夜里的窄巷，空白的灯牌发着光，蒸汽升起，墙边靠着一辆自行车"
+    },
+    {
+     "en": "An empty subway car speeding past a sunset, warm light sliding across the seats",
+     "zh": "空荡荡的地铁车厢驶过落日，暖光滑过座椅"
+    },
+    {
+     "en": "A rooftop above a sea of lit windows, a folding chair and a small plant",
+     "zh": "楼顶下方是一片亮着灯的窗海，楼顶放着一把折叠椅和一盆小植物"
+    },
+    {
+     "en": "A crossroads seen from above at blue hour, cars drawing red and white lines of light",
+     "zh": "蓝调时刻俯瞰十字路口，车流拖出红色和白色的光线"
+    }
+   ]
+  },
+  {
+   "id": "road",
+   "words": [
+    "road",
+    "drive",
+    "highway",
+    "car",
+    "train",
+    "journey",
+    "travel",
+    "leave",
+    "goodbye",
+    "farewell",
+    "路",
+    "车",
+    "旅",
+    "远方",
+    "离开",
+    "再见",
+    "告别",
+    "출발",
+    "여행",
+    "camino",
+    "adiós"
+   ],
+   "scenes": [
+    {
+     "en": "An old convertible on an endless desert road at dusk, dust glowing behind it",
+     "zh": "黄昏时分，一辆老敞篷车开在没有尽头的沙漠公路上，车后扬起发光的尘土"
+    },
+    {
+     "en": "A tiny railway platform in a field of tall grass, a train disappearing into fog",
+     "zh": "高草丛里的小站台，一列火车正消失在雾中"
+    },
+    {
+     "en": "A worn suitcase standing alone at a bend in a mountain road, clouds below",
+     "zh": "山路拐弯处孤零零立着一只旧行李箱，脚下是云海"
+    },
+    {
+     "en": "Two headlights on a forest road at night, snow drifting through the beams",
+     "zh": "夜晚的林间公路上亮着两束车灯，雪花从光束里飘过"
+    }
+   ]
+  },
+  {
+   "id": "winter",
+   "words": [
+    "snow",
+    "winter",
+    "christmas",
+    "ice",
+    "frost",
+    "cold",
+    "雪",
+    "冬",
+    "圣诞",
+    "冰",
+    "寒",
+    "크리스마스",
+    "겨울",
+    "nieve",
+    "neige",
+    "navidad"
+   ],
+   "scenes": [
+    {
+     "en": "A small cabin with golden windows under heavy snow, dark pines all around",
+     "zh": "厚厚的积雪里，一间小木屋亮着金色的窗，四周是深色松林"
+    },
+    {
+     "en": "A single red scarf hanging on a bare branch in a white field",
+     "zh": "白茫茫的原野上，光秃的树枝挂着一条红围巾"
+    },
+    {
+     "en": "A frozen lake with a lit lantern on the ice and stars above",
+     "zh": "结冰的湖面上放着一盏点亮的灯笼，头顶是星空"
+    },
+    {
+     "en": "A decorated fir tree in a quiet village square, snowflakes in the lamplight",
+     "zh": "安静的村中广场立着一棵装饰好的冷杉，雪花在灯光里飘落"
+    }
+   ]
+  },
+  {
+   "id": "summer",
+   "words": [
+    "summer",
+    "sun",
+    "heat",
+    "july",
+    "holiday",
+    "夏",
+    "阳光",
+    "太阳",
+    "여름",
+    "verano",
+    "été",
+    "verão"
+   ],
+   "scenes": [
+    {
+     "en": "A bright swimming pool from above, one floating ring, hard blue shadows",
+     "zh": "俯瞰明亮的泳池，水面漂着一只泳圈，影子又蓝又利落"
+    },
+    {
+     "en": "A slice of watermelon and a glass of ice water on a sunlit windowsill, curtains moving",
+     "zh": "洒满阳光的窗台上，一块西瓜和一杯冰水，窗帘轻轻飘动"
+    },
+    {
+     "en": "A field of sunflowers turned toward a huge low sun",
+     "zh": "一片向日葵全都朝着低垂的大太阳"
+    },
+    {
+     "en": "Bicycles thrown down in long grass beside a sparkling river",
+     "zh": "波光粼粼的河边，几辆自行车倒在长草里"
+    }
+   ]
+  },
+  {
+   "id": "flowers",
+   "words": [
+    "flower",
+    "rose",
+    "spring",
+    "garden",
+    "bloom",
+    "blossom",
+    "花",
+    "玫瑰",
+    "春",
+    "樱",
+    "桜",
+    "봄",
+    "꽃",
+    "flor",
+    "fleur"
+   ],
+   "scenes": [
+    {
+     "en": "One enormous peony opening in darkness, dew on its petals",
+     "zh": "黑暗中一朵巨大的牡丹正在绽开，花瓣上挂着露水"
+    },
+    {
+     "en": "Cherry blossom petals filling a quiet stone stairway",
+     "zh": "樱花花瓣铺满安静的石阶"
+    },
+    {
+     "en": "A grand piano overgrown with wild flowers in an open meadow",
+     "zh": "开阔的草地上，一架三角钢琴长满了野花"
+    },
+    {
+     "en": "A single rose under a glass dome on a wooden table, petals falling",
+     "zh": "木桌上的玻璃罩里有一枝玫瑰，花瓣正在飘落"
+    }
+   ]
+  },
+  {
+   "id": "mountain",
+   "words": [
+    "mountain",
+    "forest",
+    "river",
+    "wind",
+    "valley",
+    "tree",
+    "wild",
+    "山",
+    "森林",
+    "河",
+    "风",
+    "树",
+    "草原",
+    "江",
+    "산",
+    "숲",
+    "montaña",
+    "forêt"
+   ],
+   "scenes": [
+    {
+     "en": "Layers of blue mountains fading into mist, one red kite high above",
+     "zh": "层层蓝色山峦隐入雾中，高空飞着一只红风筝"
+    },
+    {
+     "en": "A deer standing in a forest clearing where the light comes down in columns",
+     "zh": "林间空地上站着一头鹿，光一束束落下来"
+    },
+    {
+     "en": "A lone tree on a green hill bending in strong wind, clouds racing",
+     "zh": "绿色山丘上，一棵孤树在大风里弯着腰，云在飞奔"
+    },
+    {
+     "en": "A river winding through a valley like a silver ribbon at sunrise",
+     "zh": "日出时，河流像银色丝带一样蜿蜒穿过山谷"
+    }
+   ]
+  },
+  {
+   "id": "fire",
+   "words": [
+    "fire",
+    "burn",
+    "flame",
+    "rage",
+    "fight",
+    "war",
+    "power",
+    "火",
+    "燃",
+    "战",
+    "怒",
+    "불꽃",
+    "fuego",
+    "feu"
+   ],
+   "scenes": [
+    {
+     "en": "A single match burning in total darkness, its smoke curling into the shape of a wing",
+     "zh": "一片漆黑中燃着一根火柴，烟卷成翅膀的形状"
+    },
+    {
+     "en": "A phoenix of embers rising above a black volcanic plain",
+     "zh": "黑色的火山平原上，一只由火星组成的凤凰腾空而起"
+    },
+    {
+     "en": "An electric guitar standing in cracked earth with lightning behind it",
+     "zh": "一把电吉他立在龟裂的大地上，身后是闪电"
+    },
+    {
+     "en": "A wall of loudspeakers in a desert, the air around it shaking with heat",
+     "zh": "沙漠里的一整面音箱墙，周围的空气被热浪震得扭曲"
+    }
+   ]
+  },
+  {
+   "id": "party",
+   "words": [
+    "party",
+    "dance",
+    "club",
+    "disco",
+    "night out",
+    "dj",
+    "派对",
+    "跳舞",
+    "舞池",
+    "蹦迪",
+    "파티",
+    "춤",
+    "fiesta",
+    "fête",
+    "festa"
+   ],
+   "scenes": [
+    {
+     "en": "A giant mirror ball resting in a field at dawn, scattering light over the grass",
+     "zh": "清晨的田野里放着一个巨大的镜面球，光点洒满草地"
+    },
+    {
+     "en": "Confetti frozen in mid-air above an empty dance floor, coloured beams crossing",
+     "zh": "空舞池上方，彩纸停在半空，彩色光束交错"
+    },
+    {
+     "en": "A pair of silver sneakers on a glowing checkered floor",
+     "zh": "发光的棋盘格地板上放着一双银色球鞋"
+    },
+    {
+     "en": "Bright balloons escaping through the skylight of a dark warehouse",
+     "zh": "鲜艳的气球从昏暗仓库的天窗飞出去"
+    }
+   ]
+  },
+  {
+   "id": "love",
+   "words": [
+    "love",
+    "heart",
+    "kiss",
+    "together",
+    "you and me",
+    "darling",
+    "爱",
+    "心",
+    "吻",
+    "恋",
+    "在一起",
+    "사랑",
+    "愛",
+    "恋人",
+    "amor",
+    "amour"
+   ],
+   "scenes": [
+    {
+     "en": "Two paper boats floating side by side on dark water, each carrying a small light",
+     "zh": "两只纸船并排漂在深色的水面上，各载着一点灯光"
+    },
+    {
+     "en": "Two empty chairs facing the sea, their long shadows touching",
+     "zh": "两把空椅子面朝大海，长长的影子挨在一起"
+    },
+    {
+     "en": "A red thread tied between two distant windows across a quiet street",
+     "zh": "安静的街道两侧，两扇遥远的窗之间系着一根红线"
+    },
+    {
+     "en": "Two birds on a wire against a huge orange sun",
+     "zh": "巨大的橙色太阳前，电线上停着两只鸟"
+    }
+   ]
+  },
+  {
+   "id": "home",
+   "words": [
+    "home",
+    "mother",
+    "mom",
+    "father",
+    "child",
+    "memory",
+    "remember",
+    "old house",
+    "家",
+    "妈",
+    "爸",
+    "童年",
+    "小时候",
+    "回忆",
+    "记忆",
+    "故乡",
+    "가족",
+    "엄마",
+    "추억",
+    "casa",
+    "maison"
+   ],
+   "scenes": [
+    {
+     "en": "A kitchen table in morning light, two cups, steam, a chair pulled out",
+     "zh": "晨光里的餐桌，两只杯子冒着热气，一把椅子被拉开"
+    },
+    {
+     "en": "An old courtyard with a bicycle leaning on the wall and a white kite above the roof",
+     "zh": "老院子里，墙边靠着自行车，屋顶上空飞着一只白风筝"
+    },
+    {
+     "en": "A shoebox of old photographs, all blank and golden, beside an open window",
+     "zh": "敞开的窗边放着一盒老照片，每张都是空白的，泛着金光"
+    },
+    {
+     "en": "A swing hanging from a great tree, still moving, nobody on it",
+     "zh": "大树下的秋千还在晃，上面没有人"
+    }
+   ]
+  },
+  {
+   "id": "dream",
+   "words": [
+    "dream",
+    "sleep",
+    "cloud",
+    "float",
+    "fly",
+    "sky",
+    "wing",
+    "梦",
+    "睡",
+    "云",
+    "飞",
+    "天空",
+    "翅膀",
+    "꿈",
+    "하늘",
+    "夢",
+    "sueño",
+    "rêve",
+    "sonho"
+   ],
+   "scenes": [
+    {
+     "en": "A bed floating among pink clouds, its white sheet trailing into the sky",
+     "zh": "一张床漂在粉色的云间，白床单一直拖进天空里"
+    },
+    {
+     "en": "A whale swimming slowly through clouds above a sleeping town",
+     "zh": "一头鲸鱼缓缓游过云层，下面是沉睡的小镇"
+    },
+    {
+     "en": "A door standing open in the middle of a calm sky",
+     "zh": "平静的天空中央，一扇门敞开着"
+    },
+    {
+     "en": "A paper plane gliding over a sea of clouds at sunrise",
+     "zh": "日出时，一架纸飞机滑过云海"
+    }
+   ]
+  },
+  {
+   "id": "money",
+   "words": [
+    "money",
+    "cash",
+    "gold",
+    "king",
+    "crown",
+    "hustle",
+    "boss",
+    "钱",
+    "金",
+    "王",
+    "老大",
+    "돈",
+    "dinero"
+   ],
+   "scenes": [
+    {
+     "en": "A golden crown resting on a stack of old amplifiers, single hard spotlight",
+     "zh": "一顶金色王冠放在一摞旧音箱上，只有一束硬光"
+    },
+    {
+     "en": "A marble lion wearing a heavy gold chain, deep red background",
+     "zh": "一头大理石狮子戴着粗重的金链，背景是深红色"
+    },
+    {
+     "en": "A chess king standing tall among fallen pieces on wet black stone",
+     "zh": "湿润的黑石上，国王棋子站立着，周围的棋子都倒下了"
+    },
+    {
+     "en": "A classic car wrapped in gold foil parked under a concrete bridge",
+     "zh": "混凝土桥下停着一辆裹满金箔的老爷车"
+    }
+   ]
+  },
+  {
+   "id": "coffee",
+   "words": [
+    "coffee",
+    "study",
+    "lofi",
+    "lo-fi",
+    "sunday",
+    "room",
+    "book",
+    "咖啡",
+    "学习",
+    "房间",
+    "书",
+    "周末",
+    "카페",
+    "café"
+   ],
+   "scenes": [
+    {
+     "en": "A desk by a rainy window, a warm lamp, a steaming cup and a sleeping cat",
+     "zh": "雨窗边的书桌，暖暖的台灯，冒着热气的杯子和一只睡着的猫"
+    },
+    {
+     "en": "A record player on a wooden floor in afternoon light, plants around it",
+     "zh": "午后的阳光里，木地板上放着一台黑胶唱机，周围是绿植"
+    },
+    {
+     "en": "A tiny bookshop glowing at the end of a blue evening street",
+     "zh": "蓝色傍晚的街道尽头，一家小书店亮着灯"
+    },
+    {
+     "en": "A cup of coffee seen from above, a whole small landscape reflected in it",
+     "zh": "俯瞰一杯咖啡，杯中倒映着一整片小小的风景"
+    }
+   ]
+  }
+ ],
+ "any": [
+  {
+   "en": "A grand piano standing in shallow water that mirrors the evening sky",
+   "zh": "浅水中立着一架三角钢琴，水面映着傍晚的天空"
+  },
+  {
+   "en": "Ribbons of coloured silk moving through a dark hall as if carried by sound",
+   "zh": "彩色丝带在幽暗的大厅里飘动，像被声音托着"
+  },
+  {
+   "en": "A hot-air balloon shaped like a lantern crossing a wide valley at dawn",
+   "zh": "清晨，一只灯笼形状的热气球飘过宽阔的山谷"
+  },
+  {
+   "en": "A glass sphere on black sand holding a tiny glowing landscape",
+   "zh": "黑沙上放着一个玻璃球，里面是一片发光的小小风景"
+  },
+  {
+   "en": "An old radio in tall grass, small birds rising from it",
+   "zh": "高草丛里有一台老收音机，几只小鸟从里面飞起"
+  },
+  {
+   "en": "A long corridor of open doors, each with a different colour of light",
+   "zh": "一条长廊，两边的门都敞开着，每扇门里的光颜色都不同"
+  }
+ ]
+}

@@ -1,216 +1,182 @@
+<a id="moore-threads-gpus-musa"></a>
+
 # Moore Threads GPU（MUSA）
 
 [English](../../../MUSA.md) · [简体中文](../../zh/docs/MUSA.md) · 日本語 · [한국어](../../ko/docs/MUSA.md)
 
-MUSA は Moore Threads の計算プラットフォームです。このページでは、Linux x86-64 上で ACE Music V1 Flash 用の MUSA 環境を準備します。PyTorch の MUSA ビルド、vLLM の MUSA ビルド、MATE 演算ライブラリ、および本パッケージを導入します。検証環境は MTT S5000（80 GB）、MUSA SDK 5.2.0、CPython 3.12、PyTorch 2.13、vLLM 0.32 です。
+MUSA は Moore Threads の計算プラットフォームです。このガイドでは、Linux x86-64 上の単一 **MTT S5000（80 GB）** において、ビルド済み MUSA コンテナイメージ（`registry.mthreads.com/presale/devtech/vllm_mt_s5000:v0.32.1217`）と Moore Threads の最適化版 vLLM（[MooreThreads/vLLM-MT](https://gitee.com/MooreThreads/vLLM-MT)、`v0.32.0_opt` ブランチ）を用いて ACE Music V1 Flash を構築し、性能を再現する手順を説明します。
 
-ここでは uv を使わず、従うべきロックファイルもありません。MUSA の wheel は Moore Threads 自身のパッケージインデックスから配布され、単一の Python バージョン向けに固定されているため、自分で用意した仮想環境に pip で導入します。
+MUSA 向けオーディオ高速化モジュール（`acemusic/backend/pytorch/musa/`）と vLLM MUSA 連携は本リポジトリーに標準搭載されているため、外部パッチや重み変換は不要です。公式 Hugging Face チェックポイント（`lm-fp8`、`lm-int4`、`lm`、`drafter`、`dit`、`decoder`）がそのまま動作します。
 
-サービスがこの環境を用意することはありません。`acemusic setup` は固定された NVIDIA CUDA 環境を導入するため、Moore Threads のカードでは停止し、このページを案内します。`acemusic hardware` もカードを表示し、同じ説明を出します。以下で環境を準備し、そのインタープリターを `ACEMUSIC_PYTHON` に指定してください。
+サービスが MUSA 環境を自動用意することはありません。`acemusic setup` は固定の NVIDIA CUDA 環境を導入するため Moore Threads カードでは停止してこのページを案内し、`acemusic hardware` も同じ説明を表示します。以下でコンテナまたは Python 環境を用意し、Rust CLI／サービスを使う場合はそのインタープリターを `ACEMUSIC_PYTHON` に指定してください。
 
-カードの使い方は次の二点で決まります。
+<a id="measured-performance-on-mtt-s5000-single-gpu"></a>
 
-- **精度。** 現在このプラットフォームで最も対応が進んでいるのは bfloat16 で、このページもそれで検証しています。FP8 もブロック単位のスケーリング経路で動作し、より小さくできます。MTT S5000 では INT4 には対応していません。デコード速度は FP8 のおよそ半分になります。
-- **バックエンド。** 言語モデルは vLLM の MUSA ビルド、DiT と音声デコーダーは PyTorch で動作し、同じカードを共有します。`drafter/` にある公開済みの DSpark ドラフトモデルを既定で使用します。GGUF への変換も C++ プログラムも不要です。
+## MTT S5000（単一 GPU）での実測性能
 
-## 必要なもの
+4 曲ストリーミングベンチマーク（`suite-v3`、`ab3` 15 ステップ、単一カード、公式の未変更チェックポイント + 公開済み `drafter/`）。他マシンとの比較や詳細は [結果](RESULTS.md#speed) と [バックエンド README](../acemusic/backend/README.md) を参照してください。
 
-以下はこのページの検証時のバージョンです。PyTorch の 2 パッケージ、`torchvision`／`torchaudio`、MATE の 2 パッケージは同じリリース系列から揃えてください。
+| 公式チェックポイント | 重み容量 | 最初のオーディオ（楽譜なし） | 最初のオーディオ（楽譜あり） | 曲全体（平均長） | RTF（楽譜なし）↓ | RTF（楽譜あり）↓ | 音楽トークン/秒 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `lm-fp8` *（速度図の構成）* | 2.49 GiB | **2.9 s** | **5.9 ± 0.7 s** | 21.5 ± 1.8 s（194 s） | **0.095** | **0.111 ± 0.004** | 276 |
+| `lm-int4` | 1.96 GiB | **3.0 s** | **5.8 ± 0.9 s** | 21.4 ± 2.5 s（207 s） | **0.090** | **0.104 ± 0.004** | 293 |
+| `lm`（BF16） | 3.95 GiB | 3.2 s | 6.0 ± 0.4 s | 22.1 ± 3.7 s（187 s） | 0.103 | 0.118 ± 0.006 | 255 |
 
-| コンポーネント | ここで使用したバージョン |
-| --- | --- |
-| GPU とドライバー | MTT S5000、80 GB；`mthreads-gmi` 2.4.2、ドライバー 5.2.0 |
-| OS | Ubuntu 22.04、x86-64 |
-| Python | CPython 3.12 |
-| MUSA SDK | 5.2.0 |
-| PyTorch | `torch` と `torch_musa` 2.13.0.post1+musa5.2.0 |
-| 画像と音声 | `torchvision` 0.28.0.post1、`torchaudio` 2.11.0.post2（いずれも `+musa5.2.0`） |
-| torchada | 0.1.117 |
-| Triton | 3.6.0 |
-| vLLM | 0.32.0（`vllm-musa` 0.32.0-dev 由来） |
-| MATE | `mate` と `mate-mubin` 0.2.8.post2 |
-| DiT のゲート付きデルタ則 | `flash-linear-attention` 0.6.1 |
-| DiT の畳み込み（任意） | `causal_conv1d` 1.7.0 |
+既定の `midpoint` 16 ステップサンプラーでは、公式 `lm-int4` が **3.0 s**（楽譜なし）/ **5.9 ± 0.6 s**（楽譜あり）、**RTF 0.105 / 0.119**、**256 音楽トークン/秒** です。
 
-モデルに約 13 GB のディスクを使用し、さらに環境用の領域が必要です。
+MTT S5000 上で `src/tools/dev/check_pytorch_audio.py`（256 フレーム）を用いて標準 PyTorch（`ACEMUSIC_MUSA_AUDIO_OPT=0`）と比較した SNR：
 
-## 1. MUSA SDK 5.2.0
+- **`MusaFlashDiT`**：純 BF16（`ACEMUSIC_DIT_FP8=none`）で **41.20 dB**（`ab3`）/ **42.49 dB**（`midpoint`）、既定の FP8 MLP（`ACEMUSIC_DIT_FP8=mlp_only`）で **31.11 dB**（`ab3`）/ **32.06 dB**（`midpoint`）。
+- **`MusaFlashAudioDecoder`**：標準 FP16 に対して **42.95 dB**（FP32 に対して **36.71 dB**）。
 
-Moore Threads の[インストールガイド](https://docs.mthreads.com/musa-sdk/version-5.2.0/install_guide)に従って、ドライバー、ツールキット、muDNN を導入します。APT のソースを設定した後、パッケージは次のとおりです。
+<a id="prerequisites"></a>
 
-```sh
-sudo apt install mthreads-driver musa-toolkit mudnn
-sudo usermod -aG render,video "$USER"
-sudo reboot
-```
+## 前提条件
 
-再起動後、ドライバーとツールキットが応答すること、`MUSA_HOME` とライブラリパスが設定されていることを確認します。
+- Linux x86-64 上の MTT S5000（80 GB）。Moore Threads の[インストールガイド](https://docs.mthreads.com/musa-sdk/version-5.2.0/install_guide)に従い、ドライバー（`mthreads-gmi`）と MUSA コンテナランタイム（`--runtime=mthreads`）を導入済みであること。
+- 公式モデル用に約 15 GB の空きディスク容量、加えてコンテナイメージとカーネルキャッシュ用の領域。
+
+<a id="1-start-the-s5000-container-and-install-vllm-mt"></a>
+
+## 1. S5000 コンテナを起動し `vLLM-MT` を導入
+
+MUSA SDK 5.2.0、`torch`/`torch_musa`、Triton、MATE を同梱するビルド済み S5000 コンテナを取得し、共有メモリと永続キャッシュをマウントして起動します。
 
 ```sh
-mthreads-gmi
-musa_version_query
-echo "$MUSA_HOME" "$LD_LIBRARY_PATH"
+docker pull registry.mthreads.com/presale/devtech/vllm_mt_s5000:v0.32.1217
+
+docker run -it --rm \
+  --runtime=mthreads \
+  --shm-size=16g \
+  -e MTHREADS_VISIBLE_DEVICES=0 \
+  -v /path/to/work:/workspace/work \
+  -v /path/to/models:/models \
+  -v /path/to/cache:/root/.cache \
+  registry.mthreads.com/presale/devtech/vllm_mt_s5000:v0.32.1217 \
+  bash
 ```
 
-`mthreads-gmi` はカード名、ドライバーのバージョン、カードの総メモリを表示します。`acemusic hardware` はドライバーが `/sys/class/drm` に公開する情報からカードを見つけ、ベンチマークはメモリのサンプルとドライバーのバージョンを `mthreads-gmi` から読み取ります。
-
-複数のカードのうち一部だけを使う場合は、サービスを起動する前に `MUSA_VISIBLE_DEVICES` を設定します（[インストールガイド](https://docs.mthreads.com/musa-sdk/version-5.2.0/install_guide#5-%E9%85%8D%E7%BD%AE%E5%85%B6%E4%BB%96%E9%80%89%E9%A1%B9)を参照）。モデルのプロセスはサービスのシェルからこの変数を継承します。
-
-## 2. CPython 3.12 の環境
-
-MUSA の PyTorch wheel は CPython 3.12 向けにのみ配布されています。3.12 で環境を作成して有効化し、以下のすべてのコマンドと、その後のサービスが同じインタープリターを使うようにします。
+コンテナ内で [MooreThreads/vLLM-MT](https://gitee.com/MooreThreads/vLLM-MT) の `v0.32.0_opt` ブランチを導入し、ネイティブ MP31 W4A16・FP8・融合演算・語彙スライス DSpark カーネルをビルドします（約 35 秒）。
 
 ```sh
-python3.12 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
+git clone --branch v0.32.0_opt --single-branch https://gitee.com/MooreThreads/vLLM-MT.git /opt/vllm-mt
+cd /opt/vllm-mt
+pip install --no-deps --no-build-isolation -e .
+rm -rf /usr/local/lib/python3.10/dist-packages/vllm
 ```
 
-有効化が重要なのは `pip` のためだけではありません。torchada は初回インポート時に小さな拡張をビルドするため、`PATH` 上に `ninja` とコンパイラーが必要で、有効化した環境にはそれらがあります。
+<a id="2-install-ace-music-v1-flash-and-download-official-weights"></a>
 
-## 3. PyTorch、Triton、torchada
+## 2. 本パッケージの導入と公式モデルのダウンロード
 
-MUSA の wheel を Moore Threads のインデックスから導入します。この手順ではそのインデックスだけを使い、依存関係なしで導入します。同じパッケージ名は公開 PyPI では無関係な CUDA プロジェクトとして存在し、バージョンを固定しない `torch` はそちらに解決されるためです。
+コンテナの MUSA PyTorch スタックを上書きしないよう `--no-deps` で本リポジトリーを導入し、`py3langid` を確認した上で公式モデルをダウンロードします。
 
 ```sh
-export MUSA_PIP_INDEX_URL=https://dl.mthreads.com/repo/api/pypi/pypi/simple
+cd /workspace/work
+git clone https://github.com/ACE-Music/ACE-Music-V1-Flash.git
+cd ACE-Music-V1-Flash
+pip install --no-deps --no-build-isolation -e .
+python3 -c "import py3langid" 2>/dev/null || pip install --no-deps py3langid
 
-python -m pip install --no-deps --index-url "${MUSA_PIP_INDEX_URL}" \
-  torch==2.13.0.post1+musa5.2.0 torch_musa==2.13.0.post1+musa5.2.0 \
-  torchvision==0.28.0.post1+musa5.2.0 torchaudio==2.11.0.post2+musa5.2.0
-
-python -m pip uninstall -y triton
-python -m pip install --index-url "${MUSA_PIP_INDEX_URL}" triton==3.6.0
+hf download ACE-Music/ACE-Music-V1-Flash --local-dir /models/ACE-Music-V1-Flash
 ```
 
-MUSA の Triton は `triton` という名前で配布されるため、CUDA の Triton を先に削除する必要があります。`vllm-musa` の `requirements/musa_private.txt` には、そのリリースのビルドに使われた Triton が固定されています。別のバージョンが記載されている場合はそのファイルに従ってください。`torchada` は通常の公開パッケージで、このコードベースの CUDA 呼び出しを MUSA デバイスに届ける役割を担います。
+PyTorch が MUSA GPU を認識し、`vLLM-MT` がネイティブ MP31 拡張を読み込めていることを確認します。
 
 ```sh
-python -m pip install --index-url https://pypi.org/simple \
-  torchada==0.1.117 ninja "setuptools>=80.10.2,<81"
+python3 -c "import torch, torch_musa; print(torch.__version__, torch.musa.is_available(), torch.musa.get_device_name(0))"
+python3 -c "import vllm; from vllm import _musa_ops as m; print(vllm.__file__, m.is_available(), m.is_mp31_available())"
 ```
 
-## 4. MUSA 向け vLLM
+`torch.musa.is_available()` と `m.is_mp31_available()` がともに `True` になれば正常です。
 
-[vllm-musa](https://github.com/MooreThreads/vllm-musa) の対応ブランチをクローンし、まず MUSA の依存関係、次に通常のビルド依存関係、最後にエンジン本体を導入します。順序が重要です。`setup.py` はビルド中に MUSA スタックを解決します。
+<a id="3-generate-songs-or-reproduce-the-benchmark"></a>
+
+## 3. 曲の生成とベンチマークの再現
+
+公式 `lm-fp8` を使って Python から直接ストリーミング生成を実行できます（INT4 や BF16 を使う場合は `--target` を `${MODELS}/lm-int4` や `${MODELS}/lm` に変更してください）。
 
 ```sh
-git clone --branch v0.32.0-dev --single-branch https://github.com/MooreThreads/vllm-musa.git
-cd vllm-musa
+export MUSA_VISIBLE_DEVICES=0
+export MODELS=/models/ACE-Music-V1-Flash
 
-export MUSA_PIP_INDEX_URL=https://dl.mthreads.com/repo/api/pypi/pypi/simple
-export PYPI_INDEX_URL=https://pypi.org/simple
-
-python -m pip install --no-deps --index-url "${MUSA_PIP_INDEX_URL}" -r requirements/musa_private.txt
-python -m pip install --index-url "${PYPI_INDEX_URL}" -r requirements/build.txt -r requirements/common.txt
-python -m pip install --index-url "${MUSA_PIP_INDEX_URL}" --extra-index-url "${PYPI_INDEX_URL}" -r requirements/musa_private.txt
-python -m pip install . --no-build-isolation -v
+python3 -m acemusic.generate \
+  --backend pytorch --lm-backend vllm \
+  --models "${MODELS}" \
+  --target "${MODELS}/lm-fp8" \
+  --drafter "${MODELS}/drafter" \
+  --gpu-memory-utilization 0.5 --kv-cache-memory-bytes 4294967296 \
+  --caption "Warm acoustic indie folk song with guitar and soft vocals" \
+  --abc --out /workspace/work/runs
 ```
 
-ビルドは固定された上流コミットを GitHub から取得し、既定では `https://gh-proxy.org/` を経由します。`VLLM_MUSA_GIT_PROXY=0` を設定すると GitHub へ直接取得します。あるリリースがどの MUSA wheel を必要とするかは `requirements/musa_private.txt` が基準です。
-
-## 5. MATE
-
-DiT と言語モデルは、一部のアテンションと GEMM の処理を [MATE](https://mate-docs.mthreads.com/latest/install.html) に委ねます。MATE は `mate-mubin` を通じてビルド済みカーネルを提供します。両方を MUSA インデックスから導入します。
-
-```sh
-python -m pip install --index-url "${MUSA_PIP_INDEX_URL}" mate mate-mubin
-mate check
-```
-
-`mate download-mubin` はオフラインのホスト向けにカーネル一式を取得します。`mate install-mubin-wheel` は実行中の MATE のバージョンに合う wheel を導入します。どちらもない場合、MATE は初回利用時に必要なカーネルオブジェクトを取得します。
-
-## 6. 本パッケージ
-
-本プロジェクトのソースディレクトリを依存関係なしで導入し、その後に純 Python の依存関係を追加します。`--no-deps` は pip が MUSA スタックを置き換えるのを防ぎます。本パッケージは `numpy>=2.3`、`scipy>=1.18`、`py3langid>=0.3` を宣言していますが、MUSA 環境は wheel が対象とする古い数値ライブラリを保持しています。
-
-```sh
-python -m pip install --no-deps --no-build-isolation -e .
-
-python -m pip install --index-url https://pypi.org/simple \
-  pyyaml soundfile tinytag loguru "transformers>=5.20" "safetensors>=0.8" "py3langid>=0.3,<0.4"
-
-python -m pip install --index-url https://pypi.org/simple \
-  "flash-linear-attention>=0.6,<0.7" "compressed-tensors>=0.17"
-```
-
-`flash-linear-attention` は DiT のゲート付きデルタ則の Triton カーネルを提供します。`compressed-tensors` は量子化された言語モデルを読み込むために必要で、vLLM も導入します。
-
-`causal_conv1d` は任意で、DiT の畳み込みと言語モデルの短い畳み込みを高速化します。ない場合はどちらも遅い PyTorch 経路で動作します。その MUSA ビルドは独立したリポジトリーで配布されています：[xushengyuan/causal-conv1d-musa](https://github.com/xushengyuan/causal-conv1d-musa)。
-
-`pytorch` エクストラのその他の項目は不要です。PyTorch は導入済みで、`vllm` エクストラは MUSA ビルドの上に CUDA ビルドを導入するため使えません。
-
-## 7. 環境の確認
-
-有効化した環境で次の 4 つの確認を実行します。1 つ目は MUSA ランタイムを表示し、2 つ目は `torch.cuda` が MUSA デバイスを指していることを示し、3 つ目は本パッケージが導入する互換レイヤーを読み込み、4 つ目は vLLM のプラットフォームを報告します。
-
-```sh
-python -c "import torch, torch_musa; print(torch.__version__, torch_musa.__version__, torch.musa.is_available())"
-
-python -c "from acemusic.host.accelerator import enable_gpu_compatibility; print(enable_gpu_compatibility()); import torch; print(torch.cuda.get_device_name(0), torch.device('cuda').type)"
-
-python -c "from vllm.platforms import current_platform; print(current_platform.is_musa(), current_platform.get_device_capability())"
-
-python -c "from vllm_musa import musa_platform_plugin; print('MUSA plugin loaded')"
-```
-
-`enable_gpu_compatibility()` が `True` を返し、`torch.device('cuda').type` が `musa` を出力するのが期待される結果です。コードベースは `"cuda"` との比較ではなく `is_gpu_type()` で判定するため、どちらの表記も同じ経路を通ります。
-
-## 8. ビルドと実行
-
-他のマシンと同様に Rust でプログラムをビルドし、手順 2 のインタープリターでサービスを起動します。このカードではサービスが vLLM と PyTorch を自ら選び、`drafter/` にある公開済みの DSpark ドラフトモデルを使用します。これは速度測定で使われた構成です。KV キャッシュとメモリ比率はこのカード向けに選ばれないため、明示的に渡します。
+Rust CLI、Web ワークベンチ、および `acemusic profile` の 4 曲ベンチマーク（[PROFILE.md](PROFILE.md) 参照）を実行するには、Rust で `acemusic` をビルドし、コンテナの Python を `ACEMUSIC_PYTHON` に指定します。
 
 ```sh
 cargo build --release --locked
 
-export ACEMUSIC_PYTHON="$PWD/.venv/bin/python"
+export ACEMUSIC_PYTHON="$(which python3)"
 export MUSA_VISIBLE_DEVICES=0
 
-./target/release/acemusic service start --models /path/to/models --out /path/to/songs \
+./target/release/acemusic service start \
+  --models /models/ACE-Music-V1-Flash \
+  --target /models/ACE-Music-V1-Flash/lm-fp8 \
+  --out /workspace/work/songs \
   --gpu-memory-utilization 0.5 --kv-cache-memory-bytes 4294967296
+
+./target/release/acemusic profile --yes -o /workspace/work/report.json
 ```
 
-`--gpu-memory-utilization` と `--kv-cache-memory-bytes` は、カードを共有する DiT とデコーダーを考慮して vLLM の規模を決めます。上記の値は、1 曲ずつ生成する 80 GB のカードに適しています。DiT とデコーダーは NVIDIA GPU と同じ CUDA 経路で動作し、追加の設定は要りません。
+`--gpu-memory-utilization 0.5` と `--kv-cache-memory-bytes 4294967296` は、80 GB カード上で常駐する DiT と音声デコーダー用のメモリ余白を確保します。サービスは MUSA 上で自動的に `drafter/` を適用します（`ACEMUSIC_AUTO_CONFIG=0` で自動設定を無効化）。`/opt/vllm-mt/examples/ace_music_v1_flash/` に同梱された 4 曲一括ベンチマークおよび音声検証スクリプトも利用できます。
 
-`--drafter DIR` で別のドラフトモデルを指定できます。`ACEMUSIC_AUTO_CONFIG=0` にすると、ドラフトモデルを使うかどうかを含めてすべての選択を自分で行います。サービスのログには実際に適用したドラフトモデルが表示されます。
+<a id="4-precision-and-runtime-switches"></a>
 
-`acemusic hardware` はカードを一覧し、このページの手順を示します。`acemusic setup` は意図的に拒否し、このページを案内します。
+## 4. 精度とランタイム切り替え
 
-Python から言語モデルだけを実行する場合、`python -m acemusic.generate` は vLLM をインポートできればそれを使います。ドラフトモデルはサービスだけが既定で追加するため、`--drafter /path/to/models/drafter` を自分で渡してください。`acemusic service start` と `acemusic serve` に `--backend pytorch --lm-backend vllm` が必要なのは、自動設定を切った場合だけです。
+`vLLM-MT`（`v0.32.0_opt`）では 3 つの公式チェックポイントすべてが変換なしで動作します。
 
-## 9. 精度
-
-ここで最も対応が進んでいる精度は bfloat16 です。`lm/` に公開済みの重みがあり、変換も不要で、このページもそれで検証しています。メモリ量の制約がない限りこれを使ってください。
-
-FP8 もブロック単位のスケーリング経路で動作し、より小さく高速です。他のプラットフォームと同じツールでチェックポイントを変換します。`--fp8-block` は float8 の重みを 128×128 のタイルごとに 1 つのスケールで書き出し、トークンごとに動的な活性スケールを使います。これは MUSA の GEMM 経路が読むレイアウトです。1 タイル行に満たない射影は bfloat16 のまま残ります。
+- **FP8（`lm-fp8`、速度図で使用）。** 高い精度と速度を両立し、重みは 2.49 GiB（楽譜なし `2.9 s` / 楽譜あり `5.9 s`、`RTF 0.095 / 0.111`、`276 tok/s`）。必要に応じて `lm/` からローカルでブロック単位 FP8 に量子化することもできます。
 
 ```sh
-python src/tools/quantize_lm.py --source /path/to/lm --out /path/to/models/lm-fp8 --fp8-block
+python3 src/tools/quantize_lm.py --source /models/ACE-Music-V1-Flash/lm --out /models/ACE-Music-V1-Flash/lm-fp8 --fp8-block
 ```
 
-その後、`--precision fp8` でサービスを起動するか、`--target /path/to/models/lm-fp8` を指定します。量子化されたチェックポイントは量子化されたまま読み込まれます。言語モデルのプラグインが vLLM の能力判定をこのカードの報告値まで下げるため、圧縮されたチェックポイントはメモリ上で bfloat16 に逆量子化されずに FP8 カーネルへ届きます。このプラットフォームでは FP8 の対応は bfloat16 経路より新しいため、速くなると決めつけず、自分の曲で測定してください。
+- **INT4（`lm-int4`）。** ネイティブ MP31 W4A16 カーネル（`MusaMP31W4A16LinearKernel`）を使用し、重みは 1.96 GiB（楽譜なし `3.0 s` / 楽譜あり `5.8 s`、`RTF 0.090 / 0.104`、`293 tok/s`）。ネイティブカーネルのないビルドでは `TritonW4A16LinearKernel`（約 56 トークン/秒）へフォールバックします。
+- **bfloat16（`lm`）。** 量子化カーネル不要（重み `3.95 GiB`、楽譜なし `3.2 s` / 楽譜あり `6.0 s`、`RTF 0.103 / 0.118`、`255 tok/s`）。
 
-MTT S5000 では INT4（`lm-int4`）には対応していません。Triton の W4A16 カーネル経由で読み込めますが、4 ビット経路が Triton で 1 ニブルずつ展開し BF16 で乗算するため、デコード速度は FP8 のおよそ半分です。
+MUSA 向け調整・A/B 検証用の環境変数：
 
-## 10. このカードでコードが行うこと
+| 環境変数 | MUSA 既定値 | 用途 |
+| --- | --- | --- |
+| `ACEMUSIC_MUSA_AUDIO_OPT` | `1` | `0` で標準 PyTorch の DiT と音声デコーダーへ戻す |
+| `ACEMUSIC_DIT_FP8` | `mlp_only` | `none` で `MusaFlashDiT` の MLP を純 BF16 に保つ（SNR 約 41–42 dB） |
+| `ACEMUSIC_MUSA_VOCAB_SLICE` | `1` | ステージ別語彙スライス LogitsProcessor と `VLLM_DSPARK_VOCAB_SLICES`（`vLLM-MT` 必須） |
+| `ACEMUSIC_MUSA_FAST_ABC` | `1` | ABC 楽譜の増分デコード。`0` で毎ステップ全履歴を再デコード |
+| `ACEMUSIC_COMPILE` | `0` | `1` を指定しない限り MUSA では TorchInductor を無効化 |
+| `MUSA_VISIBLE_DEVICES` | *（継承）* | LM と音声ワーカーが使用するカードを指定 |
 
-以下はコードベースが MUSA を個別に扱う箇所です。それ以外はデバイスに依存しません。
+<a id="5-what-the-code-does-on-this-card"></a>
 
-- `acemusic/host/accelerator.py` は、純粋な PyTorch の各ワーカーで最初の `import torch` より前に `torch_musa` と `torchada` をインポートし、`TORCHADA_FORCE_CUDA_AVAILABLE=1` を設定して `torch.cuda.is_available()` が CUDA と同じ答えを返すようにします。vLLM のワーカーはこれを行いません。vLLM の MUSA ビルドは独自のプラットフォームプラグインでデバイスを有効化します。
-- `is_gpu_type()` は `cuda` と `musa` の両方を受け付けるため、float16 の音声デコーダー、低 VRAM モード、コンパイル、DiT カーネル、グラフキャプチャーは CUDA の挙動を保ちます。
-- DiT のゲート付きデルタ則は 16 トークンのチャンクに制限されます。これは flash-linear-attention がこのプラットフォームで正しく計算できるサイズです。
-- `ACEMUSIC_COMPILE=1` を設定しない限り、音声デコーダーの TorchInductor は無効のままです。
-- vLLM のワーカーは Moore Threads のビルドが期待する環境変数を設定し、ワーカープロセスの spawn を含みます。`VLLM_PLUGINS` には触れないため、本プロジェクトのプラグインが外れることはありません。
-- `daemon/launch.rs` はこのカードで vLLM と PyTorch を明示的に起動し、`MODELS/drafter` に公開済みのドラフトモデルがあれば `--drafter` を追加します。そのため既定の構成に計画行は不要です。`acemusic hardware` はこのカードに測定済みの計画がないと報告します。
-- `acemusic/profile` はこのプラットフォームを認識し、`mthreads-gmi` からドライバー情報を読み、`MUSA_VISIBLE_DEVICES` を理解します。
+## 5. このカードでコードが行うこと
 
-MTT S5000 での 3 つの精度の実測スループットとメモリ、およびドラフトモデルを使った 4 曲の速度行は、[バックエンド README](../acemusic/backend/README.md) と [結果](RESULTS.md#speed) にあります。
+コードベースが MUSA を個別に扱う箇所は以下のとおりです。それ以外はデバイス非依存です。
 
-## 11. トラブルシューティング
+- `acemusic/host/accelerator.py` は純粋な PyTorch ワーカーで最初の `import torch` より前に `torch_musa`（導入済みなら `torchada` も）を読み込みます。`torchada` のないコンテナでは `select_device()` と `gpu_api("musa")` が直接 `torch.musa` を使用します。
+- `acemusic/backend/pytorch/worker.py` は `device.type == "musa"` のとき `acemusic/backend/pytorch/musa/` から `MusaFlashDiT`（MATE `gdn_prefill`/`norm`、muDNN FP8 MLP、融合 Triton 演算）と `MusaFlashAudioDecoder`（NHWC ステレオ畳み込み、ポリフェーズアップサンプリング、GEMM iRFFT + Triton OLA）を選択します。
+- `acemusic/backend/pytorch/dit_tower.py` は MUSA で PyTorch SDPA を使い、標準フォールバック経路が CUDA 用 `flash_attn` Hub カーネルを取得しようとするのを防ぎます。
+- `acemusic/backend/pytorch/lm_plugin.py` は vLLM の compressed-tensors 能力しきい値を MUSA アーキテクチャ番号（MTT S5000 は 31）へ引き下げ、`TritonW4A16LinearKernel` より前に `MusaMP31W4A16LinearKernel` を確認します。
+- `acemusic/backend/pytorch/lm.py` は MUSA 実行時に専用エンジン設定、ステージ別語彙スライス、`VLLM_DSPARK_VOCAB_SLICES`、増分 ABC デコードを適用し、本プロジェクトのプラグインが外れないよう `VLLM_PLUGINS` には触れません。
+- `daemon/launch.rs` と `acemusic/profile` は MUSA デバイスを認識し、既定で `MODELS/drafter` を付与し、`mthreads-gmi` からドライバー／メモリ情報を取得して `MUSA_VISIBLE_DEVICES` に従います。
 
-- **`Failed to load torchada C++ ops: Ninja is required` が出る。** 環境が有効化されておらず、`PATH` に `ninja` がありません。有効化するか、`python -m pip install ninja` を実行してください。拡張がない場合も torchada はデバイスをリダイレクトするため、これは警告であり故障ではありません。
-- **`torch.device('cuda').type` が `musa` を出力する。** 正常です。torchada は CUDA の表記を MUSA デバイスに割り当てており、コードが `is_gpu_type()` を使う理由でもあります。
-- **`acemusic hardware` が計画を推奨せず、`acemusic setup` が拒否する。** このカードではいずれも想定どおりです。環境はこのページで準備し、サービスは vLLM と PyTorch を起動して `drafter/` を既定で使います。このページに従い、手順 8 のメモリ関連のフラグを渡してください。
-- **サービスが誤ったデバイスで起動する。** サービスを起動するシェルで `MUSA_VISIBLE_DEVICES` をエクスポートしてください。モデルのプロセスが継承します。
-- **vLLM が本プロジェクトのプラグインを見つけられない。** `VLLM_PLUGINS` は未設定のままにしてください。本プロジェクトは自身のプラグインを許可リストに追加するため、手で設定した値はそれを外すか、プラットフォームのプラグインを外す可能性があります。
-- **最初の曲が遅い。** 初回実行ではこのカード向けに Triton と MATE のカーネルをコンパイルします。以降はキャッシュを読みます。
+*ベアメタル（非コンテナ）環境の場合*：Moore Threads の PyPI インデックス（`https://dl.mthreads.com/repo/api/pypi/pypi/simple`）から MUSA SDK 5.2.0、対応する `torch`/`torch_musa`、Triton、`mate`/`mate-mubin` を導入し、[MooreThreads/vLLM-MT](https://gitee.com/MooreThreads/vLLM-MT)（`v0.32.0_opt`）または [MooreThreads/vllm-musa](https://github.com/MooreThreads/vllm-musa) をビルドした上で上記手順 2–3 を実行してください。
+
+<a id="6-troubleshooting"></a>
+
+## 6. トラブルシューティング
+
+- **初回実行が遅い（約 3–5 分）。** 初回は MP31 向けに Triton と MATE カーネルをコンパイルし `/root/.cache` へ保存します。`docker run` に `-v /path/to/cache:/root/.cache` を指定しておくと 2 回目以降は定常速度になります。
+- **`Bus error` や共有メモリエラー。** `docker run` に `--shm-size=16g` が含まれていることを確認してください。
+- **オフライン環境での実行。** `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`USE_HUB_KERNELS=0` を設定し、`/models/ACE-Music-V1-Flash` と `py3langid` を事前に配置してください。
+- **意図しない GPU で起動する。** `acemusic` や `python3 -m acemusic.generate` を起動するシェルで `MUSA_VISIBLE_DEVICES` をエクスポートしてください。子ワーカーが継承します。
+- **vLLM が本プロジェクトのプラグインを見つけられない。** `VLLM_PLUGINS` は未設定のままにしてください。
+- **`acemusic hardware` が計画を推奨せず、`acemusic setup` が拒否する。** MUSA では想定どおりの動作です。本ガイドの手順で環境を準備し、手順 3 の `--gpu-memory-utilization` と `--kv-cache-memory-bytes` を指定してください。

@@ -84,7 +84,7 @@ int main(int argc, char ** argv) {
     dit_load(&dit, dit_path, expected_refiner);
     audio_decoder_load(&decoder, decoder_path);
     TextCache prompts, lyrics;
-    printf("ready %s", ggml_backend_name(dit.backends.backend));
+    printf("ready %s midpoint", ggml_backend_name(dit.backends.backend));
     if (expected_refiner) {
         printf(" %s", expected_refiner);
     }

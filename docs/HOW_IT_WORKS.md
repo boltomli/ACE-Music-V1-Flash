@@ -9,6 +9,8 @@ English · [简体中文](i18n/zh/docs/HOW_IT_WORKS.md) · [日本語](i18n/ja/d
 
 *Figure 1. Top: three models in sequence. Orange is the language model and what it writes (a plan, an optional score in ABC notation drawn dashed, then music tokens); blue is the audio side, the DiT and the audio decoder. Bottom: streaming on one axis of frames, 25 per second of song. The DiT renders the first window as soon as 768 frames of tokens exist, so playback starts while the language model is still writing. Each later window renders 256 frames again (light blue) so that it continues the audio already heard, and adds 512 new frames (blue).*
 
+The paper, [ACE Music v1 Flash: Loop Is All You Need for SOTA Music Generation](https://arxiv.org/abs/2612.40640), covers the model, its training and the evaluation in full. This page is the short version.
+
 Three models run one after another. The language model writes the song as a sequence of music tokens, the DiT turns those tokens into an audio latent, and the audio decoder turns the latent into sound.
 
 **1. The language model plans, then writes.** It is a 2B Qwen3.5-style model and produces one continuous text in three stages:
@@ -36,7 +38,7 @@ Each stage may only produce its own kind of token, so the model cannot drift fro
 
 The language model follows the prelude–recurrent block–coda layout of [Towards Looped Models Done Right](https://arxiv.org/abs/2610.23036): eight prelude layers, eight shared recurrent-block layers and eight coda layers. Selecting one, two or three passes through the recurrent block gives 24, 32 or 40 layer evaluations per token. Every pass uses the same weights and keeps its own attention and recurrent state.
 
-The model was trained at all three depths. Its one-pass SongBench mean was 6.463 and its three-pass mean was 6.509 on WildSongBench with score planning. The [loop comparison](RESULTS.md#passes-through-the-core) gives all nine metrics.
+The model was trained at all three depths. Its one-pass SongBench mean was 6.463 and its three-pass mean was 6.509 on WildSongBench with score planning. The loop comparison in RESULTS.md gives all nine metrics.
 
 Three of every four layers use gated linear attention, which keeps a fixed-size state for each layer instead of looking back over all earlier tokens. Every fourth layer uses full attention. This keeps a song of several thousand tokens cheap to continue.
 

@@ -117,7 +117,7 @@ class RefinerTorchTest(unittest.TestCase):
                 original = layer(hidden if reverse is None else hidden[:, reverse], position_embeddings=positions)
                 if reverse is not None:
                     original = original[:, reverse]
-                result = _refiner_layer(layer, hidden, positions, None, reverse, 4)
+                result = _refiner_layer(layer, hidden, positions, None, reverse, 4, attention="sdpa")
                 reference = native_reference(layer, hidden, positions, reverse, 4)
                 torch.testing.assert_close(result, reference, rtol=0, atol=0)
                 torch.testing.assert_close(result[:, :4], original[:, :4], rtol=0, atol=0)

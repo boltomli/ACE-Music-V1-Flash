@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.astro/
+# Written by prepare.py from the guides.
+src/content/docs/
+src/data/
+public/images/
+public/speed/
+public/zh/
+public/ja/
+public/ko/

@@ -28,7 +28,7 @@ impl Client<'_> {
                     .push(json!({"id":key,"title":song["song"]["title"],"status":song["status"]}));
             }
         }
-        let value = json!({
+        let mut value = json!({
             "running": true,
             "host": self.service.host,
             "readiness": info["readiness"],
@@ -40,6 +40,11 @@ impl Client<'_> {
             "busy": info["busy"],
             "generating": active,
         });
+        // Made by the ACE Music API: each song costs the user money.
+        if let Some(model) = info["api_model"].as_str() {
+            value["online"] = json!(model);
+            value["billed"] = json!(true);
+        }
         let now = if active.is_empty() {
             "idle".into()
         } else {

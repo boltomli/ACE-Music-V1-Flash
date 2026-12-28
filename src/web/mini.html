@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ACE Music</title>
+<link rel="stylesheet" href="/mini.css">
+<link rel="stylesheet" href="/pets.css">
+<link rel="stylesheet" href="/pet-card.css">
+</head>
+<body data-look="pet" data-mood="idle">
+<main id="pet">
+  <p id="bubble" dir="auto" hidden></p>
+  <div id="notes" aria-hidden="true"><i>♪</i><i>♫</i><i>♪</i></div>
+  <div id="hearts" aria-hidden="true"><i>♥</i><i>♥</i><i>♥</i></div>
+  <div id="zz" aria-hidden="true"><i>z</i><i>z</i><i>z</i></div>
+  <div id="figure" role="button" data-i18n-attr="aria-label:mini.pet"></div>
+  <nav>
+    <button type="button" data-do="previous" data-i18n-attr="aria-label:now.previous;title:now.previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.500v14H5zM20 5v14L9 12z"/></svg></button>
+    <button type="button" data-do="toggle" data-i18n-attr="aria-label:now.play;title:now.play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4l14 8-14 8z"/><path class="i-pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+    <button type="button" data-do="next" data-i18n-attr="aria-label:now.next;title:now.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.500 5H19v14h-2.500zM4 5l11 7-11 7z"/></svg></button>
+    <button type="button" data-ask="mini?look=player" class="line" data-i18n-attr="aria-label:mini.player;title:mini.player"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="3"/><path d="M7 12h.01M11 12h6"/></svg></button>
+    <button type="button" data-ask="main" class="line" data-i18n-attr="aria-label:mini.open;title:mini.open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></svg></button>
+  </nav>
+</main>
+<main id="card">
+  <div id="about"></div>
+  <button type="button" data-ask="mini?look=pet" data-i18n="pet.card.keep"></button>
+</main>
+<main id="player">
+  <button type="button" id="cover" data-ask="main" data-i18n-attr="aria-label:mini.open;title:mini.open"><img id="art" alt="" draggable="false" hidden></button>
+  <div class="words"><strong id="title" dir="auto"></strong><span id="state" dir="auto"></span></div>
+  <div class="ways">
+    <button type="button" data-ask="mini?look=pet" class="line" data-i18n-attr="aria-label:mini.pet;title:mini.pet"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.500"/><path d="M9.500 12v.01M14.500 12v.01M9.800 15.300q2.200 1.700 4.400 0M4.500 12.500a7.500 9 0 0 1 15 0"/></svg></button>
+    <button type="button" data-ask="main" class="line" data-i18n-attr="aria-label:mini.open;title:mini.open"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"/></svg></button>
+  </div>
+  <div class="keys">
+    <button type="button" data-do="previous" data-i18n-attr="aria-label:now.previous;title:now.previous"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.500v14H5zM20 5v14L9 12z"/></svg></button>
+    <button type="button" data-do="toggle" class="big" data-i18n-attr="aria-label:now.play;title:now.play"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M7 4l14 8-14 8z"/><path class="i-pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+    <button type="button" data-do="next" data-i18n-attr="aria-label:now.next;title:now.next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.500 5H19v14h-2.500zM4 5l11 7-11 7z"/></svg></button>
+  </div>
+  <div class="time" dir="ltr"><span id="now">0:00</span><input id="seek" type="range" min="0" max="0" step=".01" value="0" disabled data-i18n-attr="aria-label:now.position"><span id="length">0:00</span></div>
+</main>
+<script src="/locale.js"></script>
+<script type="module" src="/mini.js"></script>
+</body>
+</html>

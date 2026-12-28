@@ -1,0 +1,371 @@
+{
+  "parts": {
+    "qwen3-4b": "unsloth/Qwen3-4B-GGUF::Qwen3-4B-Q4_K_M.gguf",
+    "qwen3-8b": "unsloth/Qwen3-8B-GGUF::Qwen3-8B-Q4_K_M.gguf",
+    "qwen3-0.6b": "circlestone-labs/Anima::split_files/text_encoders/qwen_3_06b_base.safetensors",
+    "qwen3-vl-4b": "Qwen/Qwen3-VL-4B-Instruct-GGUF::Qwen3VL-4B-Instruct-Q4_K_M.gguf",
+    "qwen3-vl-8b": "Qwen/Qwen3-VL-8B-Instruct-GGUF::Qwen3VL-8B-Instruct-Q4_K_M.gguf",
+    "qwen2.5-vl-7b": "mradermacher/Qwen2.5-VL-7B-Instruct-GGUF::Qwen2.5-VL-7B-Instruct.Q4_K_M.gguf",
+    "qwen3.5-9b": "unsloth/Qwen3.5-9B-GGUF::Qwen3.5-9B-Q4_K_M.gguf",
+    "qwen3.5-tokenizer": "OpenMOSS-Team/MOSS-Image-Base::tokenizer/tokenizer.json",
+    "ministral-3b": "unsloth/Ministral-3-3B-Instruct-2512-GGUF::Ministral-3-3B-Instruct-2512-Q4_K_M.gguf",
+    "mistral-24b": "unsloth/Mistral-Small-3.2-24B-Instruct-2506-GGUF::Mistral-Small-3.2-24B-Instruct-2506-Q4_K_M.gguf",
+    "ovis-2.5": "Comfy-Org/Ovis-Image::split_files/text_encoders/ovis_2.5.safetensors",
+    "gpt-oss-20b": "unsloth/gpt-oss-20b-GGUF::gpt-oss-20b-Q4_K_M.gguf",
+    "gpt-oss-tokenizer": "openai/gpt-oss-20b::tokenizer.json",
+    "ling-mini": "Comfy-Org/Ming-Image::text_encoders/ming_image_0.1_ling_mini_2.0_bf16.safetensors",
+    "ling-tokenizer": "inclusionAI/Ming-Image-0.1-Design::mllm/tokenizer.json",
+    "t5xxl": "city96/t5-v1_1-xxl-encoder-gguf::t5-v1_1-xxl-encoder-Q4_K_M.gguf",
+    "flan-t5-large": "google/flan-t5-large::model.safetensors",
+    "clip-l": "comfyanonymous/flux_text_encoders::clip_l.safetensors",
+    "clip-g": "Comfy-Org/stable-diffusion-3.5-fp8::text_encoders/clip_g.safetensors",
+    "vae-flux1": "Comfy-Org/Z-Image-Turbo::split_files/vae/ae.safetensors",
+    "vae-flux2": "Comfy-Org/Flux-2-Klein-4B::split_files/vae/flux2-vae.safetensors",
+    "vae-qwen": "Comfy-Org/Qwen-Image_ComfyUI::split_files/vae/qwen_image_vae.safetensors",
+    "vae-qwen-2.1": "Comfy-Org/Qwen-Image-2.1::vae/qwen_image_2.1_vae_bf16.safetensors",
+    "vae-wan": "Comfy-Org/Wan_2.1_ComfyUI_repackaged::split_files/vae/wan_2.1_vae.safetensors",
+    "vae-mage": "Comfy-Org/Mage-Flow::vae/mage_flow_vae_bf16.safetensors",
+    "vae-ming": "Comfy-Org/Ming-Image::vae/ming_image_vae_bf16.safetensors",
+    "vae-sdxl": "madebyollin/sdxl-vae-fp16-fix::sdxl_vae.safetensors",
+    "vae-pixart": "PixArt-alpha/PixArt-Sigma-XL-2-1024-MS::vae/diffusion_pytorch_model.safetensors",
+    "umt5-xxl": "city96/umt5-xxl-encoder-gguf::umt5-xxl-encoder-Q4_K_M.gguf",
+    "vae-wan-2.2": "QuantStack/Wan2.2-TI2V-5B-GGUF::VAE/Wan2.2_VAE.safetensors",
+    "gemma-3-12b": "unsloth/gemma-3-12b-it-qat-GGUF::gemma-3-12b-it-qat-Q4_K_M.gguf",
+    "ltx-2.3-connectors": "unsloth/LTX-2.3-GGUF::text_encoders/ltx-2.3-22b-distilled_embeddings_connectors.safetensors",
+    "vae-ltx-2.3": "unsloth/LTX-2.3-GGUF::vae/ltx-2.3-22b-distilled_video_vae.safetensors",
+    "vae-ltx-2.3-audio": "unsloth/LTX-2.3-GGUF::vae/ltx-2.3-22b-distilled_audio_vae.safetensors",
+    "qwen3vl-32b-h3": "unsloth/MiniMax-H3-GGUF::qwen3vl_32b_minimax_h3-Q4_K_M.gguf",
+    "vae-h3": "unsloth/MiniMax-H3-GGUF::vae/minimax_h3_video_vae_fp16.safetensors",
+    "vae-h3-audio": "unsloth/MiniMax-H3-GGUF::vae/minimax_h3_audio_vae_fp32.safetensors"
+  },
+  "families": {
+    "flux2-klein": {
+      "title": "FLUX.2 klein 4B", "recommended": true, "original": "black-forest-labs/FLUX.2-klein-4B",
+      "about": "Four steps to a finished picture; the smallest download of the fast models.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 4, "cfg": 1,
+      "parts": {"llm": "qwen3-4b", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/FLUX.2-klein-4B-GGUF::flux-2-klein-4b-Q4_0.gguf", "Q8": "leejet/FLUX.2-klein-4B-GGUF::flux-2-klein-4b-Q8_0.gguf"}
+    },
+    "flux2-klein-base": {
+      "title": "FLUX.2 klein Base 4B", "original": "black-forest-labs/FLUX.2-klein-base-4B",
+      "about": "The undistilled klein: slower, with more variety between seeds.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 20, "cfg": 4,
+      "parts": {"llm": "qwen3-4b", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/FLUX.2-klein-base-4B-GGUF::flux-2-klein-base-4b-Q4_0.gguf", "Q8": "leejet/FLUX.2-klein-base-4B-GGUF::flux-2-klein-base-4b-Q8_0.gguf"}
+    },
+    "flux2-klein-9b": {
+      "title": "FLUX.2 klein 9B", "original": "black-forest-labs/FLUX.2-klein-9B",
+      "about": "The larger klein, still in four steps, with finer detail.",
+      "license": "FLUX Non-Commercial License", "commercial": "no", "tags": ["photo", "art"], "steps": 4, "cfg": 1,
+      "parts": {"llm": "qwen3-8b", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/FLUX.2-klein-9B-GGUF::flux-2-klein-9b-Q4_0.gguf", "Q8": "leejet/FLUX.2-klein-9B-GGUF::flux-2-klein-9b-Q8_0.gguf"}
+    },
+    "flux2-dev": {
+      "title": "FLUX.2 dev", "original": "black-forest-labs/FLUX.2-dev",
+      "about": "The full 32B FLUX.2, for computers with a great deal of memory.",
+      "license": "FLUX Non-Commercial License", "commercial": "no", "tags": ["photo", "art", "text"], "steps": 20, "cfg": 1,
+      "parts": {"llm": "mistral-24b", "vae": "vae-flux2"},
+      "variants": {"Q4": "city96/FLUX.2-dev-gguf::flux2-dev-Q4_K_S.gguf", "Q2": "city96/FLUX.2-dev-gguf::flux2-dev-Q2_K.gguf"}
+    },
+    "flux3-klein": {
+      "title": "FLUX.3 Image Klein", "original": "black-forest-labs/flux-3-image-klein",
+      "about": "Black Forest Labs' newest small model, with clean detail.",
+      "license": "FLUX Kommunity License", "commercial": "conditional", "terms": "revenue-5m", "tags": ["photo", "art", "text"], "steps": 16, "cfg": 1,
+      "parts": {"llm": "qwen3-vl-4b", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/flux-3-image-klein-GGUF::flux3-image-klein-Q4_K.gguf", "Q6": "leejet/flux-3-image-klein-GGUF::flux3-image-klein-Q6_K.gguf", "Q8": "leejet/flux-3-image-klein-GGUF::flux3-image-klein-Q8_0.gguf"}
+    },
+    "flux3-klein-base": {
+      "title": "FLUX.3 Image Klein Base", "original": "black-forest-labs/flux-3-image-klein-base",
+      "about": "The undistilled FLUX.3 Klein: slower, with more variety between seeds.",
+      "license": "FLUX Kommunity License", "commercial": "conditional", "terms": "revenue-5m", "tags": ["photo", "art", "text"], "steps": 20, "cfg": 3.5,
+      "parts": {"llm": "qwen3-vl-4b", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/flux-3-image-klein-base-GGUF::flux3-image-klein-base-Q4_K.gguf", "Q8": "leejet/flux-3-image-klein-base-GGUF::flux3-image-klein-base-Q8_0.gguf"}
+    },
+    "flux1-schnell": {
+      "title": "FLUX.1 schnell", "original": "black-forest-labs/FLUX.1-schnell",
+      "about": "The first fast FLUX, in four steps.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 4, "cfg": 1,
+      "parts": {"clip_l": "clip-l", "t5xxl": "t5xxl", "vae": "vae-flux1"},
+      "variants": {"Q4": "leejet/FLUX.1-schnell-gguf::flux1-schnell-q4_k.gguf", "Q8": "leejet/FLUX.1-schnell-gguf::flux1-schnell-q8_0.gguf"}
+    },
+    "flux1-dev": {
+      "title": "FLUX.1 dev", "original": "black-forest-labs/FLUX.1-dev",
+      "about": "The model most FLUX styles were made for.",
+      "license": "FLUX.1 dev Non-Commercial License", "commercial": "no", "tags": ["photo", "art"], "steps": 20, "cfg": 1,
+      "parts": {"clip_l": "clip-l", "t5xxl": "t5xxl", "vae": "vae-flux1"},
+      "variants": {"Q4": "leejet/FLUX.1-dev-gguf::flux1-dev-q4_k.gguf", "Q8": "leejet/FLUX.1-dev-gguf::flux1-dev-q8_0.gguf"}
+    },
+    "z-image-turbo": {
+      "title": "Z-Image-Turbo", "original": "Tongyi-MAI/Z-Image-Turbo",
+      "about": "Realistic pictures with natural light, in eight steps.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "text"], "steps": 8, "cfg": 1, "metal_tensor": false,
+      "parts": {"llm": "qwen3-4b", "vae": "vae-flux1"},
+      "variants": {"Q4": "leejet/Z-Image-Turbo-GGUF::z_image_turbo-Q4_K.gguf", "Q6": "leejet/Z-Image-Turbo-GGUF::z_image_turbo-Q6_K.gguf", "Q8": "leejet/Z-Image-Turbo-GGUF::z_image_turbo-Q8_0.gguf"}
+    },
+    "z-image": {
+      "title": "Z-Image", "original": "Tongyi-MAI/Z-Image",
+      "about": "The undistilled Z-Image: slower, with a wider range of styles.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art", "text"], "steps": 28, "cfg": 5, "metal_tensor": false,
+      "parts": {"llm": "qwen3-4b", "vae": "vae-flux1"},
+      "variants": {"Q4": "unsloth/Z-Image-GGUF::z-image-Q4_K_M.gguf", "Q8": "unsloth/Z-Image-GGUF::z-image-Q8_0.gguf"}
+    },
+    "qwen-image": {
+      "title": "Qwen-Image", "original": "Qwen/Qwen-Image",
+      "about": "A 20B model that follows long descriptions closely.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art", "text"], "steps": 20, "cfg": 2.5, "options": {"flow-shift": "3"},
+      "parts": {"llm": "qwen2.5-vl-7b", "vae": "vae-qwen"},
+      "variants": {"Q4": "QuantStack/Qwen-Image-GGUF::Qwen_Image-Q4_K_M.gguf", "Q8": "QuantStack/Qwen-Image-GGUF::Qwen_Image-Q8_0.gguf"}
+    },
+    "qwen-image-2-1": {
+      "title": "Qwen-Image 2.1", "original": "Qwen/Qwen-Image-2.1",
+      "about": "A third of the size of Qwen-Image, and newer.",
+      "license": "Qwen Research License", "commercial": "no", "tags": ["photo", "art", "text"], "steps": 40, "cfg": 6,
+      "parts": {"llm": "qwen3-vl-8b", "vae": "vae-qwen-2.1"},
+      "variants": {"Q4": "leejet/Qwen-Image-2.1-GGUF::qwen_image_2.1-Q4_K.gguf", "Q8": "leejet/Qwen-Image-2.1-GGUF::qwen_image_2.1-Q8_0.gguf"}
+    },
+    "qwen-image-2-1-turbo": {
+      "title": "Qwen-Image 2.1 Turbo", "original": "Qwen/Qwen-Image-2.1-Turbo",
+      "about": "Qwen-Image 2.1 in eight steps.",
+      "license": "Qwen Research License", "commercial": "no", "tags": ["photo", "art", "text"], "steps": 8, "cfg": 1, "options": {"sigmas": "qwen-image-2.1-turbo"},
+      "parts": {"llm": "qwen3-vl-8b", "vae": "vae-qwen-2.1"},
+      "variants": {"INT8": "Comfy-Org/Qwen-Image-2.1::diffusion_models/qwen_image_2.1_turbo_int8_convrot.safetensors"}
+    },
+    "moss-image": {
+      "title": "MOSS-Image", "original": "OpenMOSS-Team/MOSS-Image-SFT",
+      "about": "A 5B model with a 9B reader for detailed descriptions.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 20, "cfg": 3,
+      "parts": {"llm": "qwen3.5-9b", "tokenizer": "qwen3.5-tokenizer", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/MOSS-Image-SFT-GGUF::MOSS-Image-SFT-Q4_K.gguf", "Q8": "leejet/MOSS-Image-SFT-GGUF::MOSS-Image-SFT-Q8_0.gguf"}
+    },
+    "ernie-image-turbo": {
+      "title": "ERNIE-Image-Turbo", "original": "baidu/ERNIE-Image-Turbo",
+      "about": "Baidu's 8B model in eight steps, good with posters.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art", "text"], "steps": 8, "cfg": 1,
+      "parts": {"llm": "ministral-3b", "vae": "vae-flux2"},
+      "variants": {"Q4": "unsloth/ERNIE-Image-Turbo-GGUF::ernie-image-turbo-Q4_K_M.gguf", "Q8": "unsloth/ERNIE-Image-Turbo-GGUF::ernie-image-turbo-Q8_0.gguf"}
+    },
+    "ernie-image": {
+      "title": "ERNIE-Image", "original": "baidu/ERNIE-Image",
+      "about": "The undistilled ERNIE-Image.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art", "text"], "steps": 20, "cfg": 5,
+      "parts": {"llm": "ministral-3b", "vae": "vae-flux2"},
+      "variants": {"Q4": "unsloth/ERNIE-Image-GGUF::ernie-image-Q4_K_M.gguf", "Q8": "unsloth/ERNIE-Image-GGUF::ernie-image-Q8_0.gguf"}
+    },
+    "krea2-turbo": {
+      "title": "Krea 2 Turbo", "original": "krea/Krea-2-Turbo",
+      "about": "Strong taste in color and composition, in eight steps.",
+      "license": "Krea 2 Community License", "commercial": "conditional", "terms": "license", "tags": ["photo", "art"], "steps": 8, "cfg": 1,
+      "parts": {"llm": "qwen3-vl-4b", "vae": "vae-wan"},
+      "variants": {"Q4": "realrebelai/KREA-2_GGUFs::TURBO/Krea-2-Turbo-Q4_K_M.gguf", "Q8": "realrebelai/KREA-2_GGUFs::TURBO/Krea-2-Turbo-Q8_0.gguf"}
+    },
+    "chroma": {
+      "title": "Chroma1-HD", "original": "lodestones/Chroma1-HD",
+      "about": "An open community model grown out of FLUX.1 schnell.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art", "anime"], "steps": 40, "cfg": 4,
+      "parts": {"t5xxl": "t5xxl", "vae": "vae-flux1"},
+      "variants": {"Q4": "silveroxides/Chroma-GGUF::Chroma1-HD/Chroma1-HD-Q4_0.gguf", "Q8": "silveroxides/Chroma-GGUF::Chroma1-HD/Chroma1-HD-Q8_0.gguf"}
+    },
+    "anima": {
+      "title": "Anima", "original": "circlestone-labs/Anima",
+      "about": "A small model for anime and illustration.",
+      "license": "CircleStone Labs Non-Commercial License", "commercial": "no", "tags": ["anime"], "steps": 40, "cfg": 6,
+      "parts": {"llm": "qwen3-0.6b", "vae": "vae-qwen"},
+      "variants": {"Base": "circlestone-labs/Anima::split_files/diffusion_models/anima-base-v1.0.safetensors", "Aesthetic": "circlestone-labs/Anima::split_files/diffusion_models/anima-aesthetic-v1.1.safetensors"}
+    },
+    "anima-turbo": {
+      "title": "Anima Turbo", "original": "circlestone-labs/Anima",
+      "about": "Anime and illustration in ten steps.",
+      "license": "CircleStone Labs Non-Commercial License", "commercial": "no", "tags": ["anime"], "steps": 10, "cfg": 1,
+      "parts": {"llm": "qwen3-0.6b", "vae": "vae-qwen"},
+      "variants": {"BF16": "circlestone-labs/Anima::split_files/diffusion_models/anima-turbo-v1.2.safetensors"}
+    },
+    "longcat-image": {
+      "title": "LongCat-Image", "original": "meituan-longcat/LongCat-Image",
+      "about": "Meituan's 6B model, strong in Chinese and English descriptions.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "text"], "steps": 20, "cfg": 5, "options": {"flow-shift": "3"},
+      "parts": {"llm": "qwen2.5-vl-7b", "vae": "vae-flux1"},
+      "variants": {"Q4": "vantagewithai/LongCat-Image-GGUF::comfy/LongCat-Image-Q4_K_M.gguf", "Q8": "vantagewithai/LongCat-Image-GGUF::comfy/LongCat-Image-Q8_0.gguf"}
+    },
+    "ovis-image": {
+      "title": "Ovis-Image 7B", "original": "AIDC-AI/Ovis-Image-7B",
+      "about": "Made for lettering and layout.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["text", "art"], "steps": 20, "cfg": 5,
+      "parts": {"llm": "ovis-2.5", "vae": "vae-flux1"},
+      "variants": {"Q4": "leejet/Ovis-Image-7B-GGUF::ovis_image-Q4_0.gguf", "Q8": "leejet/Ovis-Image-7B-GGUF::ovis_image-Q8_0.gguf"}
+    },
+    "mage-flow-turbo": {
+      "title": "Mage-Flow Turbo", "original": "Comfy-Org/Mage-Flow",
+      "about": "A light 4B model in four steps.",
+      "license": "MIT", "commercial": "yes", "tags": ["photo", "art"], "steps": 4, "cfg": 1,
+      "parts": {"llm": "qwen3-vl-4b", "vae": "vae-mage"},
+      "variants": {"INT8": "Comfy-Org/Mage-Flow::diffusion_models/mage_flow_turbo_int8_convrot.safetensors", "BF16": "Comfy-Org/Mage-Flow::diffusion_models/mage_flow_turbo_bf16.safetensors"}
+    },
+    "boogu-image-turbo": {
+      "title": "Boogu Image Turbo", "original": "Comfy-Org/Boogu-Image",
+      "about": "A 10B model distilled to a few steps.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 8, "cfg": 1,
+      "parts": {"llm": "qwen3-vl-8b", "vae": "vae-flux1"},
+      "variants": {"FP8": "Comfy-Org/Boogu-Image::diffusion_models/boogu_image_turbo_fp8_scaled.safetensors"}
+    },
+    "hidream-o1-dev": {
+      "title": "HiDream-O1-Image Dev", "original": "HiDream-ai/HiDream-O1-Image",
+      "about": "One file does everything: no separate text model or decoder.",
+      "license": "MIT", "commercial": "yes", "tags": ["photo", "art"], "steps": 28, "cfg": 1, "main": "model",
+      "options": {"sampling-method": "lcm", "extra-sample-args": "noise_scale_start=7.5,noise_scale_end=7.5,noise_clip_std=2.5", "linear-scale": "0.0078125", "attn-scale": "0.0078125"},
+      "parts": {},
+      "variants": {"Q5": "Solictous/HiDream-O1-Image-GGUF::hidream_o1_image_dev_q5_0_akv.gguf"}
+    },
+    "ideogram-4-6": {
+      "title": "Ideogram 4.6 dev", "original": "ideogram-ai/Ideogram-4.6-dev",
+      "about": "Known for design, posters and lettering.",
+      "license": "Ideogram 4.6 Non-Commercial License", "commercial": "no", "tags": ["text", "art"], "steps": 12, "cfg": 1,
+      "parts": {"llm": "qwen3-vl-8b", "vae": "vae-flux2"},
+      "variants": {"Q4": "leejet/Ideogram-4.6-dev-GGUF::ideogram_4.6-Q4_K_M.gguf", "Q8": "leejet/Ideogram-4.6-dev-GGUF::ideogram_4.6-Q8_0.gguf"}
+    },
+    "fibo2": {
+      "title": "Fibo 2.0 Dev", "original": "Comfy-Org/Fibo-2.0",
+      "about": "Bria's 8B model.",
+      "license": "CC-BY-NC-4.0", "commercial": "no", "tags": ["photo", "art"], "steps": 20, "cfg": 5,
+      "parts": {"llm": "qwen3-vl-4b", "vae": "vae-flux2"},
+      "variants": {"INT8": "Comfy-Org/Fibo-2.0::diffusion_models/fibo2_dev_int8_convrot.safetensors"}
+    },
+    "lens-turbo": {
+      "title": "Lens Turbo", "original": "Comfy-Org/Lens",
+      "about": "Four steps, with a 20B reader for the description.",
+      "license": "See the model page", "tags": ["photo", "art"], "steps": 4, "cfg": 1,
+      "parts": {"llm": "gpt-oss-20b", "tokenizer": "gpt-oss-tokenizer", "vae": "vae-flux2"},
+      "variants": {"BF16": "Comfy-Org/Lens::diffusion_models/lens_turbo_bf16.safetensors"}
+    },
+    "ming-image": {
+      "title": "Ming-Image Design", "original": "inclusionAI/Ming-Image-0.1-Design",
+      "about": "Made for posters and graphic design; needs a lot of memory.",
+      "license": "MIT", "commercial": "yes", "tags": ["text", "art"], "steps": 12, "cfg": 1,
+      "parts": {"llm": "ling-mini", "tokenizer": "ling-tokenizer", "vae": "vae-ming"},
+      "variants": {"INT8": "Comfy-Org/Ming-Image::diffusion_models/ming_image_0.1_design_int8_convrot.safetensors"}
+    },
+    "nucleus-image": {
+      "title": "Nucleus-Image", "original": "NucleusAI/Nucleus-Image",
+      "about": "A mixture of experts: 17B parameters, about 2B at work in each step.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 24, "cfg": 4.5,
+      "parts": {"llm": "qwen3-vl-8b", "vae": "vae-qwen"},
+      "variants": {"Q5": "stduhpf/Nucleus-Image-sdcpp::Nucleus-Image-Q5_1.gguf", "Q8": "stduhpf/Nucleus-Image-sdcpp::Nucleus-Image-Q8_0.gguf"}
+    },
+    "iris-3b": {
+      "title": "Iris-3B", "original": "speridlabs/iris-3b",
+      "about": "Draws pixels directly, without a decoder.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 20, "cfg": 3,
+      "parts": {"llm": "qwen3-vl-4b"},
+      "variants": {"F32": "speridlabs/iris-3b::model.safetensors"}
+    },
+    "pixart-sigma": {
+      "title": "PixArt-Σ", "original": "PixArt-alpha/PixArt-Sigma-XL-2-1024-MS",
+      "about": "A very small model with a painterly look.",
+      "license": "OpenRAIL++", "commercial": "conditional", "terms": "license", "tags": ["art"], "steps": 20, "cfg": 4.5,
+      "parts": {"t5xxl": "t5xxl", "vae": "vae-pixart"},
+      "variants": {"F32": "PixArt-alpha/PixArt-Sigma-XL-2-1024-MS::transformer/diffusion_pytorch_model.safetensors"}
+    },
+    "minit2i": {
+      "title": "MiniT2I B/16", "original": "MiniT2I/MiniT2I",
+      "about": "A small research model that draws at 512 pixels.",
+      "license": "MIT", "commercial": "yes", "tags": ["art"], "steps": 100, "cfg": 6, "side": 512,
+      "parts": {"t5xxl": "flan-t5-large"},
+      "variants": {"F32": "MiniT2I/MiniT2I::minit2i-b-16/transformer/diffusion_pytorch_model.safetensors"}
+    },
+    "sd35-medium": {
+      "title": "Stable Diffusion 3.5 Medium", "original": "stabilityai/stable-diffusion-3.5-medium",
+      "about": "Stability AI's 2.5B model, all in one file.",
+      "license": "Stability AI Community License", "commercial": "conditional", "terms": "revenue-1m", "tags": ["photo", "art"], "steps": 28, "cfg": 4.5, "main": "model",
+      "parts": {},
+      "variants": {"FP8": "Comfy-Org/stable-diffusion-3.5-fp8::sd3.5_medium_incl_clips_t5xxlfp8scaled.safetensors"}
+    },
+    "sd35-large": {
+      "title": "Stable Diffusion 3.5 Large", "original": "stabilityai/stable-diffusion-3.5-large",
+      "about": "Stability AI's 8B model.",
+      "license": "Stability AI Community License", "commercial": "conditional", "terms": "revenue-1m", "tags": ["photo", "art"], "steps": 28, "cfg": 4.5, "main": "model",
+      "parts": {},
+      "variants": {"FP8": "Comfy-Org/stable-diffusion-3.5-fp8::sd3.5_large_fp8_scaled.safetensors"}
+    },
+    "sdxl": {
+      "title": "Stable Diffusion XL", "original": "stabilityai/stable-diffusion-xl-base-1.0",
+      "about": "The base of thousands of community styles.",
+      "license": "OpenRAIL++", "commercial": "conditional", "terms": "license", "tags": ["photo", "art"], "steps": 25, "cfg": 7, "main": "model",
+      "parts": {"vae": "vae-sdxl"},
+      "variants": {"FP16": "stabilityai/stable-diffusion-xl-base-1.0::sd_xl_base_1.0.safetensors"}
+    },
+    "sdxl-turbo": {
+      "title": "SDXL Turbo", "original": "stabilityai/sdxl-turbo",
+      "about": "SDXL in four steps, at 512 pixels.",
+      "license": "Stability AI Non-Commercial Community License", "commercial": "no", "tags": ["photo", "art"], "steps": 4, "cfg": 1, "side": 512, "main": "model",
+      "parts": {"vae": "vae-sdxl"},
+      "variants": {"FP16": "stabilityai/sdxl-turbo::sd_xl_turbo_1.0_fp16.safetensors"}
+    },
+    "ssd-1b": {
+      "title": "SSD-1B", "original": "segmind/SSD-1B",
+      "about": "SDXL at half the size.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": ["photo", "art"], "steps": 25, "cfg": 7, "main": "model",
+      "parts": {"vae": "vae-sdxl"},
+      "variants": {"FP16": "segmind/SSD-1B::SSD-1B-A1111.safetensors"}
+    },
+    "sd15": {
+      "title": "Stable Diffusion 1.5", "original": "stable-diffusion-v1-5/stable-diffusion-v1-5",
+      "about": "The classic, at 512 pixels, for computers with little memory.",
+      "license": "CreativeML OpenRAIL-M", "commercial": "conditional", "terms": "license", "tags": ["photo", "art"], "steps": 25, "cfg": 7, "side": 512, "main": "model",
+      "parts": {},
+      "variants": {"FP32": "stable-diffusion-v1-5/stable-diffusion-v1-5::v1-5-pruned-emaonly.safetensors"}
+    },
+    "fastwan-5b": {
+      "title": "FastWan 2.2 5B", "recommended": true, "original": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers",
+      "about": "Five seconds of video in three steps, from words or from a picture.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": [], "steps": 3, "cfg": 1,
+      "options": {"sampling-method": "lcm", "sigmas": "1,0.757,0.522,0", "vae-tile-overlap": "0.25"},
+      "clip": {"frames": 81, "fps": 16, "width": 832, "height": 480},
+      "parts": {"t5xxl": "umt5-xxl", "vae": "vae-wan-2.2"},
+      "variants": {"Q8": "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF::FastWan2.2-TI2V-5B-q8_0.gguf"}
+    },
+    "fastwan-5b-720p": {
+      "title": "FastWan 2.2 5B 720p", "original": "FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers",
+      "about": "The same model with more than twice the detail and smoother motion, at four times the wait.",
+      "license": "Apache-2.0", "commercial": "yes", "tags": [], "steps": 3, "cfg": 1,
+      "options": {"sampling-method": "lcm", "sigmas": "1,0.757,0.522,0", "vae-tile-overlap": "0.25"},
+      "clip": {"frames": 121, "fps": 24, "width": 1280, "height": 704},
+      "parts": {"t5xxl": "umt5-xxl", "vae": "vae-wan-2.2"},
+      "variants": {"Q8": "Green-Sky/FastWan2.2-TI2V-5B-FullAttn-GGUF::FastWan2.2-TI2V-5B-q8_0.gguf"}
+    },
+    "ltx-23": {
+      "title": "LTX-2.3 distilled", "original": "Lightricks/LTX-2.3",
+      "about": "The most detailed of these, at 720p, and closest to a picture it begins with; it moves less. For 16 GB of graphics memory or more.",
+      "license": "LTX-2 Community License", "commercial": "conditional", "terms": "revenue-10m", "tags": [], "steps": 8, "cfg": 1,
+      "options": {"sigmas": "1.0,0.99375,0.9875,0.98125,0.975,0.909375,0.725,0.421875,0.0"},
+      "clip": {"frames": 121, "fps": 24, "width": 1280, "height": 704},
+      "parts": {"llm": "gemma-3-12b", "embeddings-connectors": "ltx-2.3-connectors", "vae": "vae-ltx-2.3", "audio-vae": "vae-ltx-2.3-audio"},
+      "variants": {"Q4": "unsloth/LTX-2.3-GGUF::distilled-1.1/ltx-2.3-22b-distilled-1.1-Q4_K_M.gguf"}
+    },
+    "h3-flash": {
+      "title": "MiniMax H3 Flash", "original": "VideoRebirthAI/hyperflow-h3-flash",
+      "about": "MiniMax H3 made smaller and quicker by Video Rebirth: video with its own sound in six steps, from words or from a picture.",
+      "license": "MiniMax H3 Community License", "commercial": "conditional", "terms": "minimax-h3", "tags": [], "steps": 6, "cfg": 1,
+      "options": {"sigmas": "hyperflow-h3-flash-6"},
+      "clip": {"frames": 124, "fps": 24, "width": 864, "height": 480},
+      "parts": {"llm": "qwen3vl-32b-h3", "vae": "vae-h3", "audio-vae": "vae-h3-audio"},
+      "variants": {"Q4": "VideoRebirthAI/hyperflow-h3-flash::fl2va_gguf/minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf"}
+    },
+    "h3-flash-768p": {
+      "title": "MiniMax H3 Flash 768p", "original": "VideoRebirthAI/hyperflow-h3-flash",
+      "about": "The same model with more than twice the detail, at four times the wait. For 24 GB of graphics memory.",
+      "license": "MiniMax H3 Community License", "commercial": "conditional", "terms": "minimax-h3", "tags": [], "steps": 6, "cfg": 1,
+      "options": {"sigmas": "hyperflow-h3-flash-6"},
+      "clip": {"frames": 124, "fps": 24, "width": 1344, "height": 768},
+      "parts": {"llm": "qwen3vl-32b-h3", "vae": "vae-h3", "audio-vae": "vae-h3-audio"},
+      "variants": {"Q4": "VideoRebirthAI/hyperflow-h3-flash::fl2va_gguf/minimax_h3_fl2va_hyperflow_flash_14b-Q4_K_M.gguf"}
+    },
+    "h3": {
+      "title": "MiniMax H3", "original": "MiniMaxAI/MiniMax-H3",
+      "about": "The full model: video with its own sound, from words or from a picture. Slow without a large graphics card.",
+      "license": "MiniMax H3 Community License", "commercial": "conditional", "terms": "minimax-h3", "tags": [], "steps": 20, "cfg": 1,
+      "options": {},
+      "clip": {"frames": 124, "fps": 24, "width": 864, "height": 480},
+      "parts": {"llm": "qwen3vl-32b-h3", "vae": "vae-h3", "audio-vae": "vae-h3-audio"},
+      "variants": {"Q4": "unsloth/MiniMax-H3-GGUF::minimax_h3_fl2va_pruned-Q4_K.gguf"}
+    }
+  }
+}

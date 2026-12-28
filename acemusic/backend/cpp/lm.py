@@ -48,7 +48,9 @@ class AceMusicFlashLoopLM(LMStages):
         if checkpoint is not None:
             expected_epsilon = ortho_epsilon(Path(checkpoint) / "loop")
             command.extend(["--expect-ortho-eps", expected_epsilon or 0.0])
-        self.program = Program(command)
+        from .lora import start
+
+        self.program = start(Program, command, model)
         # Older packaged binaries ignore unknown options and cannot execute the new projection.
         metadata_checked = self.program.ready[-1] == "loop-checked"
         if expected_epsilon is not None and not metadata_checked:
@@ -90,6 +92,8 @@ class AceMusicFlashLoopLM(LMStages):
         allow = (self.first, self.last) if stage == "music" else (-1, -1)
         block = (-1, -1) if stage == "music" else (self.first if stage == "plan" else self.text_limit, self.last)
         stops = self.stops + ([self.think_id] if stage == "plan" else [])
+        if stage == "music" and state.get("no_end"):
+            stops = []  # the program then scores the music tokens alone
         halt = cancel.path.with_name(cancel.path.name + ".halt")
         halt.unlink(missing_ok=True)
         self.program.send(

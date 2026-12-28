@@ -73,8 +73,14 @@ class AceMusicFlashLoopLM(LMStages):
 
         # Without a limit MLX keeps every freed buffer for reuse, and the cache grew by about
         # 1 GB per song until macOS killed a worker. 2 GiB, as in the audio worker, measured
-        # the same decoding speed.
-        mx.set_cache_limit(2 * 1024**3)
+        # the same decoding speed; freed buffers are returned via mx.clear_cache() after each stage.
+        cache_mb = int(
+            os.environ.get(
+                "ACEMUSIC_MLX_LM_CACHE_LIMIT_MB",
+                os.environ.get("ACEMUSIC_MLX_CACHE_LIMIT_MB", "2048"),
+            )
+        )
+        mx.set_cache_limit(max(0, cache_mb) * 1024**2)
         self.loop_depth = loop_depth()
         # With both stages disabled the worker needs only the target checkpoint.
         if draft_text == 0 and draft_music == 0:
@@ -111,6 +117,7 @@ class AceMusicFlashLoopLM(LMStages):
             seed=seed,
             stream=stream,
             history=state["ids"],
+            no_end=stage == "music" and bool(state.get("no_end")),
             sampling=tuple(chosen[k] for k in ("temperature", "top_k", "top_p", "penalty", "window")),
         )
         group = getattr(self.rows, "group", None)
@@ -133,53 +140,61 @@ class AceMusicFlashLoopLM(LMStages):
     def decode_rows(self, requests):
         """One stage for one request (the resident single-request sampler) or for several
         together (the batched round); requests of one call share the stage and sampling."""
+        import mlx.core as mx
+
         stage = requests[0]["stage"]
         temperature, top_k, top_p, penalty, window = requests[0]["sampling"]
         rule = (penalty, window) if window else None
-        self.runtime.select_head(stage)
-        if len(requests) == 1 or any(r["history"] for r in requests):
-            # A request that resumes inside a stage carries its earlier tokens for the window
-            # penalty; only the single-request sampler takes them.
-            recipe = {stage: ((temperature, top_k, top_p), rule)}
-            return [
-                self.runtime.generate_one(
-                    stage,
-                    r["ids"],
-                    r["limit"],
-                    r["seed"],
-                    recipe,
-                    self.draft_tokens(stage, 1),
-                    streamer=r["stream"],
-                    history=r["history"],
-                )
-                for r in requests
-            ]
-        committed = [[] for _ in requests]
+        if any(r.get("no_end", False) for r in requests) and len(requests) > 1:
+            return [self.decode_rows([r])[0] for r in requests]
+        self.runtime.select_head(stage, requests[0].get("no_end", False))
+        try:
+            if len(requests) == 1 or any(r["history"] for r in requests):
+                # A request that resumes inside a stage carries its earlier tokens for the window
+                # penalty; only the single-request sampler takes them.
+                recipe = {stage: ((temperature, top_k, top_p), rule)}
+                return [
+                    self.runtime.generate_one(
+                        stage,
+                        r["ids"],
+                        r["limit"],
+                        r["seed"],
+                        recipe,
+                        self.draft_tokens(stage, 1),
+                        streamer=r["stream"],
+                        history=r["history"],
+                        no_end=r.get("no_end", False),
+                    )
+                    for r in requests
+                ]
+            committed = [[] for _ in requests]
 
-        def on_commit(row, tokens):
-            # Stream each row as the single sampler does; a pause or an end marker ends the row.
-            committed[row].extend(tokens)
-            stream = requests[row]["stream"]
-            stream.update(committed[row])
-            return stream.stopped
+            def on_commit(row, tokens):
+                # Stream each row as the single sampler does; a pause or an end marker ends the row.
+                committed[row].extend(tokens)
+                stream = requests[row]["stream"]
+                stream.update(committed[row])
+                return stream.stopped
 
-        results, _ = batch_round.batch_speculate(
-            self.runtime.target,
-            self.tokenizer,
-            self.runtime.drafter,
-            [r["ids"] for r in requests],
-            limits=[r["limit"] for r in requests],
-            stops=STOPS[stage],
-            seed=requests[0]["seed"],
-            rule=rule,
-            draft_tokens=self.draft_tokens(stage, len(requests)),
-            on_commit=on_commit,
-            stage=self.runtime.music_stage if stage == "music" else None,
-            temperature=temperature,
-            top_k=top_k,
-            top_p=top_p,
-        )
-        return results
+            results, _ = batch_round.batch_speculate(
+                self.runtime.target,
+                self.tokenizer,
+                self.runtime.drafter,
+                [r["ids"] for r in requests],
+                limits=[r["limit"] for r in requests],
+                stops=STOPS[stage],
+                seed=requests[0]["seed"],
+                rule=rule,
+                draft_tokens=self.draft_tokens(stage, len(requests)),
+                on_commit=on_commit,
+                stage=self.runtime.music_stage if stage == "music" else None,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+            )
+            return results
+        finally:
+            mx.clear_cache()
 
 
 def main():

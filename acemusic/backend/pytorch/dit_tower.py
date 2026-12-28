@@ -239,8 +239,8 @@ class Tower(nn.Module):
 
     def __init__(self, spec, state, norm, device, *, bidirectional, kernels):
         super().__init__()
-        # FlashAttention 2 is used when installed; PyTorch SDPA serves devices without it.
-        attention = "flash_attention_2" if is_gpu_type(device.type) and find_spec("flash_attn") else "sdpa"
+        # FlashAttention 2 is used on CUDA/ROCm when installed; MUSA and other devices use SDPA.
+        attention = "flash_attention_2" if device.type == "cuda" and find_spec("flash_attn") else "sdpa"
         config = Qwen3_5TextConfig.from_dict(dict(spec), attn_implementation=attention)
         # The refiner read below attends on this same implementation.
         self.attention = getattr(config, "_attn_implementation", attention)

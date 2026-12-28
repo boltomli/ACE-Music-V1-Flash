@@ -20,4 +20,14 @@ ACE Music V1 Flash stands on the work of others. Thank you to the people behind:
 
 ## Third-party code
 
-The C++ backend builds on [llama.cpp](https://github.com/ggml-org/llama.cpp) and its ggml library (MIT), downloaded at a fixed revision when you build. Parts of `src/cpp/src` are adapted from [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) (MIT, see `src/cpp/src/acestep.cpp.LICENSE`). The page renders scores with [abcjs](https://github.com/paulrosen/abcjs) (MIT). Covers use [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) (CC BY-NC 4.0), which you install yourself.
+The C++ backend builds on [llama.cpp](https://github.com/ggml-org/llama.cpp) and its ggml library (MIT), downloaded at a fixed revision when you build. Parts of `src/cpp/src` are adapted from [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp) (MIT, see `src/cpp/src/acestep.cpp.LICENSE`). The page renders scores with [abcjs](https://github.com/paulrosen/abcjs) (MIT). Covers use [SheetSage2](https://huggingface.co/m-a-p/SheetSage2) (CC BY-NC 4.0), which you install yourself. Artwork is drawn by [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT), downloaded at a fixed release when you install an image model. Lyrics are written by models that run on a fixed release of llama.cpp, downloaded when you install one. The editor reads media files with [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0, see `src/web/vendor/mediabunny.LICENSE`).
+
+## Composer examples
+
+The **Flash** collection retains the 200 numbered SongBench examples. The composer's extra collections use text inputs from [ACE-Step 1.0](https://github.com/ace-step/ACE-Step/tree/74121a5d8a9af2fd651ba70869e78868442f6329/examples) (Apache 2.0) and [ACE-Step 1.5](https://github.com/ace-step/ACE-Step-1.5/tree/6d467e4b5081ccb0abf1ec1bf4fdf9051a2d34b0/examples) ([MIT notice](../src/web/step-examples.LICENSE)). We extracted prompts and lyrics, added source labels and inferred style tags from descriptions. Language labels use the original metadata when available. Using a card fills the description and lyrics only. It leaves the selected model and generation settings unchanged.
+
+For local evaluation, [WildSongBench](https://huggingface.co/datasets/m-a-p/WildSongBench/tree/e361b85a8d7365d3079fa9647641a87ce3c8c5b5) can be imported from a local copy of `prompts.jsonl` with `python src/tools/import_prompt_examples.py --wsb PATH`. The next debug build includes these prompts as **YuE2 · WSB**. The local file is ignored by Git and excluded from release builds.
+
+## Model logos
+
+The offline model picker uses the Flash app icon, the [ACE-Step project logo](https://github.com/ace-step/ACE-Step-1.5/blob/main/assets/acestep_logo.png) for both releases, and the [YuE2 project mark](https://map-yue2.github.io/static/brand/yue-mark.svg). The YuE2 SVG includes its original credits and license. The ACE-Step 1.0 tile inverts the logo colors to distinguish the two releases.

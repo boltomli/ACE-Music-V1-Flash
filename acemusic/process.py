@@ -1,5 +1,6 @@
 """A resident model process that speaks JSON lines on its standard streams."""
 
+from contextlib import suppress
 import json
 from pathlib import Path
 from queue import Queue
@@ -199,6 +200,16 @@ class Worker:
 
     def close(self):
         log.debug("closing the {} worker", self.name)
+        # vLLM's EngineCore can outlive the worker and hold VRAM. Find it before it loses its parent.
+        children = []
+        try:
+            import psutil
+        except ImportError:
+            pass
+        else:
+            if self.process.poll() is None:
+                with suppress(psutil.Error, OSError):
+                    children = psutil.Process(self.process.pid).children(recursive=True)
         try:
             self.process.stdin.close()
         except BrokenPipeError:
@@ -213,4 +224,13 @@ class Worker:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        if children:
+            for child in children:
+                with suppress(psutil.Error, OSError):
+                    child.terminate()
+            _, alive = psutil.wait_procs(children, timeout=5)
+            for child in alive:
+                with suppress(psutil.Error, OSError):
+                    child.kill()
+            psutil.wait_procs(alive, timeout=5)
         self.detach()

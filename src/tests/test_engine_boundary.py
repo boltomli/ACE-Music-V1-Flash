@@ -1,17 +1,138 @@
 """Check ownership and recovery without loading model weights."""
 
+from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from acemusic.engine import Computation
+from acemusic.engine import Computation, Executor
 from acemusic.options import validate_options
 
 
 class EngineBoundary(unittest.TestCase):
+    def test_child_diagnostics_cannot_corrupt_the_supervisor_pipe(self):
+        # Exercise the real descriptors in a subprocess, leaving the test runner alone.
+        script = """
+import os
+import subprocess
+import sys
+from acemusic.engine import protocol_output
+
+with protocol_output() as output:
+    os.write(1, b'native log\\n')
+    subprocess.run([sys.executable, '-c', 'print("worker log")'], check=True)
+    print('{"version":1}', file=output)
+"""
+        result = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(result.stdout.splitlines(), ['{"version":1}'])
+        self.assertIn("native log", result.stderr)
+        self.assertIn("worker log", result.stderr)
+
+    def test_playback_can_read_committed_audio_during_a_slow_export(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executor = Executor(SimpleNamespace(out=Path(directory), fixed_window=False), lambda _: None)
+            song = executor.root / "song"
+            song.mkdir()
+            samples = np.arange(32, dtype="<f4").reshape(-1, 2)
+            samples.tofile(song / "audio.f32")
+            request = {
+                "id": "song",
+                "samples": len(samples),
+                "track": False,
+                "start": 2,
+                "end": 8,
+                "file": "range.f32",
+            }
+
+            # Keep the export lock occupied until the independent playback read completes.
+            # Release it before joining the worker even when the regression times out.
+            with ThreadPoolExecutor(max_workers=1) as playback:
+                with executor.media_lock:
+                    reply = playback.submit(executor.handle, "pcm", request).result(timeout=5)
+            self.assertEqual((song / reply["file"]).read_bytes(), samples[2:8].tobytes())
+
+    def test_pcm_ranges_reuse_gain_only_for_the_same_recording(self):
+        from acemusic import audio_output
+
+        with tempfile.TemporaryDirectory() as directory:
+            args = SimpleNamespace(out=Path(directory), fixed_window=False)
+            executor = Executor(args, lambda _: None)
+            song = executor.root / "song"
+            song.mkdir()
+            recording = song / "audio.f32"
+            audio = np.random.default_rng(0).normal(0, 0.1, (96000, 2)).astype("<f4")
+            audio.tofile(recording)
+
+            def read(start, samples, track=True):
+                request = {
+                    "id": "song",
+                    "samples": samples,
+                    "track": track,
+                    "start": start,
+                    "end": start + 48000,
+                    "file": "range.f32",
+                }
+                executor.handle("pcm", request)
+                return np.fromfile(song / "range.f32", dtype="<f4").reshape(-1, 2)
+
+            gain = audio_output.track_gain
+            measured = []
+
+            def measure(samples):
+                # Holding the memmap in a mock's call history would prevent replacement on Windows.
+                measured.append(len(samples))
+                return gain(samples)
+
+            with patch.object(audio_output, "track_gain", measure):
+                np.testing.assert_array_equal(read(0, len(audio), track=False), audio[:48000])
+                self.assertEqual(measured, [])
+                read(0, len(audio))
+                expected = audio_output.processed_range(audio, 48000, 96000, gain(audio))
+                np.testing.assert_array_equal(read(48000, len(audio)), expected)
+                self.assertEqual(measured, [96000])
+
+                # A different committed prefix or a replacement recording needs a new gain.
+                read(0, 48000)
+                self.assertEqual(measured, [96000, 48000])
+                replacement = song / "replacement.f32"
+                (audio * 2).tofile(replacement)
+                replacement.replace(recording)
+                read(0, len(audio))
+                self.assertEqual(measured, [96000, 48000, 96000])
+
+    def test_playback_blocks_match_a_single_range_with_filter_tails(self):
+        from acemusic import audio_output as output
+
+        audio = np.random.default_rng(7).standard_normal((40123, 2), dtype=np.float32)
+        with tempfile.TemporaryDirectory() as directory, patch.object(output, "BLOCK", 8192):
+            path = Path(directory) / "range.f32"
+            for start, end in [(0, len(audio)), (93, 25731), (37, 37)]:
+                for gain in (None, 0.75):
+                    expected = audio[start:end] if gain is None else output.processed_range(audio, start, end, gain)
+                    with patch.object(output, "soft_clip", wraps=output.soft_clip) as clip:
+                        output.write_pcm_range(audio, path, start, end, gain)
+                        for call in clip.call_args_list:
+                            self.assertLessEqual(len(call.args[0]), output.BLOCK + 2 * output.CONTEXT)
+                    self.assertEqual(path.read_bytes(), expected.astype("<f4").tobytes())
+
+            with patch.object(output, "soft_clip", side_effect=RuntimeError("decode error")):
+                with self.assertRaisesRegex(RuntimeError, "decode error"):
+                    output.write_pcm_range(audio, path, 0, len(audio), 1.0)
+            self.assertFalse(path.exists())
+
     def test_measurements_are_forwarded_without_changing_computation(self):
         with tempfile.TemporaryDirectory() as directory:
             facts = []

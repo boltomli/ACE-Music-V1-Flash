@@ -4,7 +4,10 @@
 //! (`src/tools/write_update_manifest.py`); its `version` is the newest release. A release
 //! published before the manifest existed is found through GitHub's latest-release API.
 //! The request carries nothing about this computer, and `check_updates: false` in the
-//! settings file stops the automatic checks.
+//! settings file stops the automatic checks. `auto_download_updates: true` lets the desktop
+//! client download a release it finds by itself and install it when nothing is generating
+//! or when it quits; it is off unless the user turns it on.
+use crate::mirrors;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::{sync::Mutex, time::Duration};
@@ -13,6 +16,9 @@ use std::{sync::Mutex, time::Duration};
 pub const REPOSITORY: &str = "ACE-Music/ACE-Music-V1-Flash";
 /// The settings field that turns the check at start on (missing: on) or off.
 pub const AUTO: &str = "check_updates";
+/// The settings field that lets the desktop client download a new release by itself
+/// (missing: off).
+pub const AUTO_DOWNLOAD: &str = "auto_download_updates";
 /// The settings field naming a version the user chose to skip.
 pub const SKIPPED: &str = "skipped_update";
 /// This program's version.
@@ -40,6 +46,11 @@ pub fn release_page(version: &str) -> String {
 /// Whether the automatic check is on: it is unless the settings turn it off.
 pub fn automatic(settings: &Value) -> bool {
     settings[AUTO] != false
+}
+
+/// Whether the desktop client may download a release it finds without asking first.
+pub fn auto_download(settings: &Value) -> bool {
+    settings[AUTO_DOWNLOAD] == true
 }
 
 /// The numeric parts of a version ("v0.2.10" is 0, 2, 10). A pre-release suffix
@@ -83,6 +94,15 @@ fn agent() -> ureq::Agent {
         .into()
 }
 
+/// The manifest's addresses, best first: GitHub's own and its mirrors. The updater checks the
+/// signature of what the manifest names, so a mirror cannot hand out a version of its own.
+pub fn manifest_urls() -> Vec<String> {
+    mirrors::fastest_first(mirrors::places(&manifest_url(), None))
+        .into_iter()
+        .map(|place| place.url)
+        .collect()
+}
+
 fn read_json(url: &str) -> Result<Option<Value>> {
     let mut response = agent()
         .get(url)
@@ -122,11 +142,23 @@ fn parse(answer: &Value) -> Result<Found> {
 }
 
 /// Ask which version is the newest: the manifest, else (when the release has none) GitHub's
-/// latest release. A failure says why; nothing is retried.
+/// latest release. A failure says why; only the mirrors are asked after it.
 pub fn latest() -> Result<Found> {
     let url = manifest_url();
-    if let Some(manifest) = read_json(&url)? {
-        return parse(&manifest);
+    let mut failure = None;
+    for url in manifest_urls() {
+        match read_json(&url) {
+            Ok(Some(manifest)) => return parse(&manifest),
+            Ok(None) => failure = None,
+            Err(error) => {
+                failure.get_or_insert(error);
+                continue;
+            }
+        }
+        break;
+    }
+    if let Some(error) = failure {
+        return Err(error);
     }
     if std::env::var_os("ACEMUSIC_UPDATE_URL").is_some() {
         bail!("{url} was not found");
@@ -172,6 +204,7 @@ pub fn status() -> Value {
     let mut status = json!({
         "current": CURRENT,
         "auto": automatic(&settings),
+        "auto_download": auto_download(&settings),
         "skipped": settings[SKIPPED].as_str(),
         "checked": false,
     });
@@ -184,8 +217,8 @@ pub fn status() -> Value {
     status
 }
 
-/// Save the choices a client sends: `auto` (true or false) and `skip` (a version, or null
-/// to forget a skipped one). Unknown fields are refused.
+/// Save the choices a client sends: `auto` and `auto_download` (true or false) and `skip`
+/// (a version, or null to forget a skipped one). Unknown fields are refused.
 pub fn save_choices(choices: &Value) -> Result<()> {
     let fields = choices
         .as_object()
@@ -196,6 +229,12 @@ pub fn save_choices(choices: &Value) -> Result<()> {
             "auto" => {
                 let auto = value.as_bool().context("auto must be true or false")?;
                 saved.insert(AUTO.into(), json!(auto));
+            }
+            "auto_download" => {
+                let enabled = value
+                    .as_bool()
+                    .context("auto_download must be true or false")?;
+                saved.insert(AUTO_DOWNLOAD.into(), json!(enabled));
             }
             "skip" => {
                 if !(value.is_null() || value.as_str().and_then(parts).is_some()) {
@@ -242,6 +281,16 @@ mod tests {
         assert_eq!(parse(&release).unwrap().version, "0.3.1");
         assert_eq!(parse(&release).unwrap().notes, None);
         assert!(parse(&json!({"tag_name": "nightly"})).is_err());
+    }
+
+    #[test]
+    fn downloading_by_itself_is_off_unless_turned_on() {
+        assert!(!auto_download(&json!({})));
+        assert!(!auto_download(&json!({AUTO_DOWNLOAD: false})));
+        assert!(!auto_download(&json!({AUTO_DOWNLOAD: "yes"})));
+        assert!(auto_download(&json!({AUTO_DOWNLOAD: true})));
+        // Checking at start stays on by default, downloading does not.
+        assert!(automatic(&json!({})));
     }
 
     #[test]
