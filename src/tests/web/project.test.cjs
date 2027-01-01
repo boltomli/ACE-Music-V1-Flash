@@ -256,6 +256,28 @@ test('another try takes the place of a clip and keeps its looks', async () => {
   for (const one of near.clips) { assert.equal(one.length, 5 * S); assert.ok(one.speed < 1 && one.length * one.speed <= 4.98 * S); }
 });
 
+test('the editor finds the whole song even when the plan fills a page of events', async () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../web/project.js'), 'utf8');
+  const body = source.match(/async function songSource.*?^}/ms)[0];
+  const plan = Array.from({length: 256}, (_, i) => ({event: 'plan', seq: i + 1}));
+  const complete = {event: 'status', status: 'complete', seq: 257, samples: 2 * S};
+  const songSource = new Function('RATE', 'get', 't', 'song', `${body} return songSource(song);`);
+  const calls = [];
+  function read(song, ...pages) {
+    const get = async (url) => { calls.push(url); return {events: pages.shift()}; };
+    return songSource(S, get, (key) => key, song);
+  }
+  assert.equal((await read({id: 'a'}, plan, [complete])).length, 2 * S);
+  assert.deepEqual(calls, ['/api/sessions/a/events?since=0', '/api/sessions/a/events?since=256']);
+
+  plan[255] = {event: 'status', status: 'paused', seq: 256, samples: S};
+  assert.equal((await read({id: 'a'}, plan, [complete])).length, 2 * S);
+  assert.equal((await read({id: 'a'}, [complete])).length, 2 * S);
+  assert.equal((await read({id: 'a'}, plan, [])).length, S);
+  assert.equal((await read({id: 'a', seconds: 3})).length, 3 * S);
+  await assert.rejects(read({id: 'a'}, []), {message: 'project.song.empty'});
+});
+
 // ---- what the older pages made ----
 
 const convert = (() => {

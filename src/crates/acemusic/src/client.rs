@@ -1,6 +1,7 @@
 //! Client-side workflows and result formatting; all model operations use the HTTP API.
 use crate::{Interrupted, interrupted, score, service::Service, terminal};
 mod cover;
+mod lyrics;
 mod output;
 mod pictures;
 mod profile;
@@ -232,6 +233,7 @@ impl<'a> Client<'a> {
             "list" => self.list(),
             "show" => self.show(),
             "score" => self.score(),
+            "lyrics" => self.timed_lyrics(),
             "separate" => self.separate(),
             "picture" => self.picture(),
             "video" => self.video(),
@@ -280,15 +282,22 @@ impl<'a> Client<'a> {
             return Ok(reference.into());
         }
         let wanted = search_fold(reference);
-        let mut found = Vec::new();
+        let (mut found, mut begun) = (Vec::new(), Vec::new());
         let mut unique = HashSet::new();
         for row in self.library(0)? {
             let key = id(&row)?;
-            if (key.starts_with(reference) || search_fold(string(&row["title"])) == wanted)
-                && unique.insert(key.to_string())
-            {
-                found.push(row);
+            if !unique.insert(key.to_string()) {
+                continue;
             }
+            if search_fold(string(&row["title"])) == wanted {
+                found.push(row);
+            } else if key.starts_with(reference) {
+                begun.push(row);
+            }
+        }
+        // A title such as "2024" can also be how the ids of other songs begin.
+        if found.is_empty() {
+            found = begun;
         }
         match found.len() {
             0 => bail!("No song matches '{reference}'. `acemusic list` shows the library."),
@@ -347,6 +356,11 @@ impl<'a> Client<'a> {
     }
 
     fn follow(&self, key: &str, stop_on_interrupt: bool) -> Result<String> {
+        self.follow_on(key, stop_on_interrupt, 0)
+    }
+
+    /// Follow a song that goes on. What went wrong in the first `before` events is over.
+    fn follow_on(&self, key: &str, stop_on_interrupt: bool, before: usize) -> Result<String> {
         let mut seen = 0;
         let mut plan_shown = false;
         let mut progress = self.interactive().then(terminal::Progress::new);
@@ -368,7 +382,10 @@ impl<'a> Client<'a> {
                 bail!(Interrupted);
             }
             let page = self.get(&format!("/api/sessions/{key}/events?since={seen}"))?;
-            for event in rows(&page["events"])? {
+            for (place, event) in rows(&page["events"])?.iter().enumerate() {
+                if event["event"] == "error" && seen + place < before {
+                    continue;
+                }
                 if let Some(display) = progress.as_mut() {
                     if event["event"] == "error" {
                         bail!("{}", string(&event["message"]));

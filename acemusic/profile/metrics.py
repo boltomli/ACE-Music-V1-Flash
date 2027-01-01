@@ -1,28 +1,18 @@
 """Sample and batch statistics on a common monotonic clock."""
 
-import re
 from statistics import mean, median
 from time import perf_counter
 
+from ..host.failure import MEMORY
 from ..session import Session
 from ..timeline import SAMPLE_RATE
 
 STAGES = ("plan", "abc", "music")
-OOM = re.compile(
-    r"out of (?:device |gpu |system |host )?memory|OutOfMemory|bad_alloc|"
-    r"cannot allocate memory|insufficient memory|MemoryError|"
-    r"no available memory for the cache blocks|less than desired GPU memory utilization|"
-    r"failed to allocate (?:a |compute |backend )?buffer|"
-    r"VK_ERROR_OUT_OF_(?:DEVICE|HOST)_MEMORY|kIOGPUCommandBufferCallbackErrorOutOfMemory",
-    re.IGNORECASE,
-)
-
-
 def failure(stage, message, error_type="", diagnostics=""):
     # A SIGKILL alone can also mean a manual kill. Only an allocator diagnostic proves OOM.
-    lines = [line.strip() for line in diagnostics.splitlines() if OOM.search(line)]
+    lines = [line.strip() for line in diagnostics.splitlines() if MEMORY.search(line)]
     evidence = lines[-1][:1000] if lines else ""
-    oom = bool(OOM.search(message) or OOM.search(error_type) or evidence)
+    oom = bool(MEMORY.search(message) or MEMORY.search(error_type) or evidence)
     return {
         "status": "oom" if oom else "error",
         "stage": stage,

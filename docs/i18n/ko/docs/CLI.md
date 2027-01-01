@@ -19,6 +19,7 @@
 - [일시 중지, 재개, 중지, 다시 생성](#pause-continue-stop-regenerate)
 - [커버](#covers)
 - [스템](#stems)
+- [시간이 표시된 가사](#timed-lyrics)
 - [아트워크](#artwork)
 - [뮤직비디오](#music-videos)
 - [서비스](#the-service)
@@ -292,6 +293,7 @@ acemusic remix 71e7e6b0 "Deep house, warm pads, four on the floor kick" --bpm 12
 - `--bpm`으로 새 템포를 정합니다. 멜로디는 원래와 가장 가까운 빠르기를 유지합니다. 74 BPM 곡을 174 BPM drum and bass로 바꾸면 멜로디는 두 배 넘게 빨라지지 않고 87로 불립니다. 길이는 템포에 따라 바뀝니다.
 - `--speed`는 원곡에 대한 빠르기 배율입니다(0.5~2). `--bpm`과 함께 쓸 수 없습니다. `--speed 1.2`는 20% 빠릅니다.
 - `--melody-only`는 코드를 빼고 모델이 고르게 합니다. 원곡에서 더 멀어집니다.
+- `--instrumental`은 노래 없는 버전을 만듭니다. 노래 멜로디는 악기가 연주합니다.
 - 설명은 그대로 사용됩니다. 드럼, 베이스, 주요 악기와 없애고 싶은 것을 적으세요. 스타일이 얼마나 잘 나오는지는 모델이 그 스타일을 얼마나 아는지에 달려 있습니다.
 - `--lyrics-file`로 다른 가사를 넘길 수 있습니다. 업로드한 곡에는 처음에 가사가 없습니다. 여기나 `acemusic edit`로 추가하지 않으면 리믹스는 가사 없이 만들어집니다.
 - 악보가 없는 곡은 커버처럼 SheetSage2가 필요합니다. 리믹스에는 Flash가 필요합니다.
@@ -337,6 +339,20 @@ acemusic separate 71e7e6b0 --model bs-roformer-sw --again
 ```
 
 설치된 모델이 하나뿐이면 `--model`은 필요 없습니다. 이전에 분리한 곡은 스템을 바로 반환합니다. `--again`을 붙이거나 다른 `--model`을 지정하면 다시 분리합니다. `--cancel`은 실행 중인 분리를 중지하며 이전 스템은 남습니다. `--json`은 스템, 구간, 소요 시간을 출력합니다. 페이지의 [스튜디오](APP.md#the-studio)에서도 같은 스템을 열 수 있습니다.
+
+<a id="timed-lyrics"></a>
+
+## 시간이 표시된 가사
+
+`lyrics`는 라이브러리 곡의 가사에 부르는 시간을 넣어 LRC 파일로 씁니다. Qwen3-ASR 같은 [가사 인식 모델](AUDIOCPP.md)이 필요합니다.
+
+```sh
+acemusic lyrics 71e7e6b0                              # print the lines with their times
+acemusic lyrics 71e7e6b0 -o song.lrc                  # save them
+acemusic lyrics 71e7e6b0 --language Japanese --again  # listen again, in a given language
+```
+
+모델은 곡을 한 번만 들으며, 스템이 있으면 보컬만 듣습니다. 그다음부터는 시간이 바로 나옵니다. 시간이 들어간 줄의 수와 그중 추정한 줄의 수를 알려 줍니다. `--json`은 각 줄과 초 단위 `start`, `end`를 출력합니다. 페이지에서 쓰는 방법은 [노래에 맞춘 가사](APP.md#lyrics-in-time-with-the-song)에 있습니다.
 
 <a id="artwork"></a>
 
@@ -542,6 +558,7 @@ acemusic run "Acoustic folk, soft female vocal, 96 BPM" \
 | `ACEMUSIC_ABC2MIDI`, `ACEMUSIC_ABC2XML` | 악보 변환 도구 |
 | `ACEMUSIC_AUDIOCPP_SERVER` | 직접 준비한 [audio.cpp](AUDIOCPP.md) 서버 프로그램의 절대 경로입니다. 설치된 버전 대신 사용합니다. |
 | `ACEMUSIC_SD_CLI` | [아트워크](SDCPP.md)에 쓸 직접 준비한 `sd-cli` 프로그램의 경로입니다. 설치된 버전 대신 사용합니다. |
+| `ACEMUSIC_PI` | [온라인 언어 모델](APP.md#online-language-models)에 쓸 직접 준비한 [pi](https://github.com/earendil-works/pi) 프로그램의 경로입니다. 설치된 버전 대신 사용합니다. |
 | `ACEMUSIC_ALLOWED_HOSTS` | 리버스 프록시를 위해 서비스가 추가로 응답할 호스트 이름을 쉼표로 구분해 적습니다. 서비스를 시작할 때 읽습니다. |
 | `ACEMUSIC_AUDIO_IPC` | `file`로 설정하면 모델 프로세스 사이에서 공유 메모리 대신 파일로 오디오를 전달합니다. 공유 메모리에 문제가 있는 컴퓨터에서 사용합니다. |
 | `ACEMUSIC_LOG_LEVEL` | 모델 프로세스의 로그 수준: `DEBUG`, `INFO`(기본값), `WARNING`, `ERROR` |
@@ -561,7 +578,7 @@ acemusic run "Acoustic folk, soft female vocal, 96 BPM" \
 | `acemusic: command not found` | 설치 디렉터리(기본값: `~/.local/bin`)가 `PATH`에 없습니다. 추가하거나 프로그램의 전체 경로로 실행합니다. |
 | `ps`가 서비스가 실행 중이 아니라고 표시함 | 첫 곡을 만들기 전이라면 정상입니다. `acemusic service start`로 시작합니다. |
 | 상태가 계속 `warming`임 | 모델을 로드하는 중입니다. 진행이 멈췄다면 `~/.config/acemusic/service.log`를 확인합니다. |
-| 상태가 `failed`임 | `service.log`와 곡 폴더의 `logs/`에 있는 로그를 확인하고, 원인을 해결한 뒤 다시 시작합니다. |
+| 상태가 `failed`임 | `acemusic ps --json`의 `failure`에 원인이 나옵니다. 메모리를 덜 쓰는 설정은 이미 시도했습니다. 원인을 해결한 뒤 다시 시작합니다. 자세한 내용은 `service.log`와 곡 폴더의 `logs/`에 있는 로그에 있습니다. |
 | 모델을 찾을 수 없음 | `acemusic download`를 실행하거나, 이미 모델이 있는 폴더를 `acemusic service start --models DIR`로 지정합니다. |
 | 메모리 부족으로 프로세스가 종료됨 | 모델을 메모리에 유지하는 다른 서비스를 중지하거나, 더 낮은 정밀도를 선택하거나, `--staged`로 시작합니다. |
 | `score` 또는 `--cover`에서 SheetSage2를 요구함 | [COVER.md](COVER.md)의 안내대로 설정하고 `acemusic sheetsage2`로 확인합니다. |

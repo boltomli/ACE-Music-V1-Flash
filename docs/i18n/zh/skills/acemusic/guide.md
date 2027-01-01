@@ -2,7 +2,7 @@
 name: acemusic
 description: 通过 `acemusic` 命令行，根据文字描述和可选的歌词，使用 ACE Music V1 Flash 在本地生成完整歌曲（48 kHz 立体声，最长 10 分钟）。也可翻唱现有歌曲（保留旋律与和弦，改变风格与人声）、从指定位置重新生成歌曲、将歌曲分离为分轨（人声、鼓、贝斯等）、给歌曲换声或用录音克隆人声、为歌曲画封面、制作音乐视频（MP4）、在多条轨道上剪辑影片（歌曲、分轨、视频、图片、文字、声音和代码画面，也可在时间线上生成语音、音效、图片和视频，可由几个 agent 同时进行），以及管理本地曲库（上传、列出、查看、导出、编辑）。当用户要求制作、创作、生成或翻唱歌曲或纯音乐，制作音乐视频，剪辑视频或影片项目，给歌曲换声、克隆人声，或管理 ACE Music 歌曲时使用。不适用于单纯的文本转语音。
 metadata:
-  version: "0.4.3"
+  version: "0.4.4"
   repository: https://github.com/ACE-Music/ACE-Music-V1-Flash
 ---
 
@@ -87,6 +87,12 @@ JSON 包含 `stems`（`name`、`file` 或 `url`、`peak`、`rms`）、`scale`、
 
 工作室的其他任务只能通过 HTTP 使用（见 [HTTP API](references/http-api.md#stems)）：把轨识别为 MIDI（`POST …/stems/{name}/notes`，模型为 `rosvot`、`muscriptor`、`dettato`），给人声换一个音色（`…/convert`，`soulx-svc` 或 `seed-vc`），识别人声的歌词（`…/lyrics`，`qwen3-asr` 或 `qwen3-asr-small`），以及按人声的旋律唱新歌词（`…/sing`，`soulx-svs` 加 `rosvot`）。用 `install.py --backend metal --models MODELS --add NAME` 安装这些模型。每项都作为这首歌的任务运行：轮询 `GET …/stems`，直到 `job.status` 不再是 `running`。`POST …/stems/save` 用选定的轨生成曲库中的一首新歌。每个模型的许可都在 `tools` 中，并适用于它生成的结果。
 
+<a id="time-the-lyrics"></a>
+
+## 给歌词标上时间
+
+`acemusic lyrics ID -o song.lrc --json` 给歌曲自己的歌词标上演唱时间，并保存 LRC 文件。歌词识别模型（`qwen3-asr` 或 `qwen3-asr-small`）把歌听一遍，已分轨时只听人声。JSON 中有 `lines`（`text`、以秒计的 `start` 和 `end`、`estimated`）、`sung`（有多少行要唱）和 `file`；没有人唱的行不在其中。不加 `-o` 时直接输出 LRC 文本。
+
 <a id="change-or-clone-a-voice"></a>
 
 ## 换声与人声克隆
@@ -164,7 +170,8 @@ acemusic project export PROJECT -o film.mp4
 - 其他操作：`swap`（`source`）、`split`、`move`（`to` 或 `by`，以及 `track`）、`trim`（`start`、`end`）、`remove`（`ripple` 会合上空隙）、`gap`（插入或去掉一段时间）、`track`（`add`：text、effect、picture 或 sound；`above` 或 `below` 另一条轨道；或修改 `volume`、`pan`、`mute`、`solo`、`hidden`、`eq`、`squeeze`、`space`）、`project`（`name`、`shape`、`fps`、`volume`）。
 - 轨道从最上层往下排列。`effect` 片段在它的时长内作用于下面的所有图层：grade, blur, mosaic, glow, sharpen, vignette, mono, negative, film, vhs, leak, halftone, split, glitch, shake, pulse, flash, radial, wave, mirror, kaleido。`amount`（0 到 1）是强度；shake、pulse 和 flash 会跟随歌曲节拍，`beat` 设为 false 时匀速。
 - 任何片段或特效都可以加 `mask`：`{"shape": "circle", "x": 0, "y": 0, "w": 0.7, "h": 0.7, "feather": 0.1, "invert": false}`。形状有 linear, band, circle, box, heart, star；`x`、`y` 是相对片段中心的位置，以片段大小为单位；`w`、`h` 以片段短边为单位。`blend` 可选 screen, add, lighten, multiply, darken, overlay, soft, difference。`flipX` 和 `flipY` 翻转画面。
-- `set` 调整画面和声音：`volume`、`fadeIn`、`fadeOut`、`speed`、`x`、`y`、`scale`、`angle`、`opacity`、`fit`、`crop`、`bright`、`contrast`、`color`、`enter` 和 `leave`（片段怎样出现和消失，时长是 `fadeIn` 和 `fadeOut`：fade、soft、grow、shrink、toleft、toright、toup、todown、spin、pop）、`loop`（`id`：sway、breathe、shake、turn、float、blink；`length`），以及做运动用的 `keys`（`{"scale": [[0, 1], [4, 1.3]]}`）。
+- `set` 调整画面和声音：`volume`、`fadeIn`、`fadeOut`、`speed`、`x`、`y`、`scale`、`angle`、`opacity`、`fit`、`crop`、`bright`、`contrast`、`color`、`enter` 和 `leave`（片段怎样出现和消失，时长是 `fadeIn` 和 `fadeOut`：fade、soft、grow、shrink、toleft、toright、toup、todown、spin、pop；文字还可以用 type 或 letters，一个字一个字出现）、`loop`（`id`：sway、breathe、shake、turn、float、blink；`length`），以及做运动用的 `keys`（`{"scale": [[0, 1], [4, 1.3]]}`；蒙版的关键帧只写与它不同的部分：`{"mask": [[0, {"x": -0.3}], [2, {"x": 0.3}]]}`）。
+- 片段的颜色，或用 `grade` 特效调整它下面的所有画面：`bright`、`contrast`、`color`（1 为原样），`warmth`、`tint`、`highlights`、`shadows`、`vignette`（-1 到 1），`sharpen`、`grain`、`faded`（0 到 1），以及一个 `filter`：`{"id": "teal", "amount": 0.8}`。可用的 id：clear、airy、vivid、sunny、cream、rose、cold、forest、teal、dusk、night、neon、cinema、retro、washed、sepia、grey、noir。`chroma` 去掉一种颜色，例如绿幕：`"#1eb442"` 或 `{"color": "#1eb442", "strength": 0.4, "feather": 0.1, "shadow": 0}`。
 - `speed` 从 0.1 到 100。`curve` 是变化的速度：montage, hero, bullet, jump, flashin, flashout，或者一组点 `[[0, 1], [0.5, 4], [1, 1]]`，每个点是［片段中的位置，速度 0.1 到 10］。4 倍以内声音不变调，`pitch: true` 让音高跟着变。`beats` 是歌曲、声音或视频上的节拍点，用影片的秒数表示；`show` 会列出已有的点。
 - 形状为 `pen` 的蒙版用 `points` 给出 3 到 40 个点：`[x, y]`，带弧线时是 `[x, y, 入 x, 入 y, 出 x, 出 y]`，从片段中心算起，以短边为单位。
 - `compound`（`clips`、`name`）把几个片段合成一个，自带轨道，能像视频一样调整。`inside`（`clip`、`ops`）修改里面的内容，时间从复合片段自己的开头算起，所有副本一起改变。`dissolve`（`clip`）把它放回轨道。`show` 在 `inside` 下列出里面的内容。

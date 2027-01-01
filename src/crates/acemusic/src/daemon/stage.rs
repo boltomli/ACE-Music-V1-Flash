@@ -296,8 +296,12 @@ pub(super) fn export(id: &str, saved: &Value, data: &Value) -> Result<Value> {
     }
     let short = data["quality"].as_u64().unwrap_or(1080);
     ensure!(
-        [720, 1080, 2160].contains(&short),
-        "The quality is 720, 1080 or 2160"
+        [480, 720, 1080, 1440, 2160].contains(&short),
+        "The quality is 480, 720, 1080, 1440 or 2160"
+    );
+    ensure!(
+        data["fps"].is_null() || [24, 25, 30, 50, 60].iter().any(|fps| data["fps"] == *fps),
+        "A film has 24, 25, 30, 50 or 60 frames a second"
     );
     ensure!(
         saved["project"]["clips"]
@@ -309,9 +313,16 @@ pub(super) fn export(id: &str, saved: &Value, data: &Value) -> Result<Value> {
     state.exports.insert(id.into(), json!({"done": 0.0}));
     give(
         &mut state,
-        json!({"do": "export", "project": id, "revision": saved["revision"], "short": short, "from": data["from"], "to": data["to"]}),
+        json!({"do": "export", "project": id, "revision": saved["revision"], "short": short, "fps": data["fps"], "from": data["from"], "to": data["to"]}),
     );
     Ok(json!({"done": 0.0}))
+}
+
+/// Whether a film is being written.
+pub(super) fn writes() -> bool {
+    let mut state = STATE.lock().unwrap();
+    state.exports.values().any(|one| one["done"].is_number())
+        && state.browser.as_mut().is_some_and(Hidden::alive)
 }
 
 pub(super) fn exporting(id: &str) -> Value {

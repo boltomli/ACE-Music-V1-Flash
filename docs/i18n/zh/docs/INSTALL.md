@@ -34,6 +34,10 @@
 
 ## 安装
 
+在 Windows 上，可以把托管的 Python 解释器和虚拟环境装到其他盘。桌面应用请在安装向导的 **Python 环境** 处选择文件夹；命令行请在首次安装前将用户环境变量 `ACEMUSIC_RUNTIME_DIR` 设为简短、可写的绝对路径，例如 `D:\ACE\runtime`。然后重新打开 PowerShell。已有文件不会迁移，模型目录也不会改变。
+
+uv 的下载缓存也会放进这个文件夹。如需放到别处，可设置 `UV_CACHE_DIR`。其他继承该变量的 uv 命令也会使用这一设置。
+
 首次安装时，一行命令即可安装 `acemusic` 程序、Python 环境和适合你所用 GPU 的模型。安装路径下已有 CLI 时，脚本仅替换程序，不改动正在运行的服务、设置或模型：
 
 ```sh
@@ -152,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File src/tools/install.ps1 -Rollback
 
 在 Apple 芯片的 Mac 上，Flash、ACE-Step 1.0、1.5 和 YuE2 共用 MLX 环境。从源码安装时，请安装 `mlx` 可选依赖组；下文各模型的 Torch 依赖仅用于 PyTorch 安装。切换后端直接复用原版权重，无需转换或重复下载。SheetSage2 继续使用独立环境。
 
-在 MLX 自动模式下，ACE-Step 1.5 的 0.6B 语言模型使用 8 位投影层；统一内存至少 24 GiB 时，其他语言模型也使用 8 位。统一内存低于 24 GiB 时，1.5 分阶段运行。分阶段运行的 4B 语言模型和 YuE2 在至少 16 GiB 时使用 8 位，小于 16 GiB 则使用 4 位。内存分界为估算值。可用 `--bits 4`、`--bits 8` 或 `--bits 16` 手动指定。量化在内存中完成，音频模型和磁盘文件保持原样。ACE-Step 1.0 没有音乐语言模型。用 `--backend pytorch` 可指定 PyTorch。在 Linux NVIDIA 上，如果已安装 vLLM 环境、可用显存至少 24 GiB，且未手动指定设备或分阶段加载，1.5 可自动使用 vLLM。其余 PyTorch 配置默认使用 Transformers。内置 C++ 后端仅用于 Flash。可选的 [audio.cpp](AUDIOCPP.md) 后端还可运行其他兼容的 GGUF 模型，详见[模型选择指南](MODELS.md)。
+在 MLX 自动模式下，ACE-Step 1.5 的 0.6B 语言模型使用 8 位投影层；统一内存至少 24 GiB 时，其他语言模型也使用 8 位。统一内存低于 24 GiB 时，1.5 分阶段运行。分阶段运行的 4B 语言模型和 YuE2 在至少 16 GiB 时使用 8 位，小于 16 GiB 则使用 4 位。内存分界为估算值。可用 `--bits 4`、`--bits 8` 或 `--bits 16` 手动指定。量化在内存中完成，音频模型和磁盘文件保持原样。ACE-Step 1.0 没有音乐语言模型。用 `--backend pytorch` 可指定 PyTorch。在 NVIDIA 显卡上，ACE-Step 1.5 和 YuE2 的语言模型用 vLLM 运行，安装模型时会一并装好；vLLM 无法运行时改用 Transformers。权重保持 16 位，或改用 8 位，只要这样能和音频模型一起留在显卡上。显卡较小时两者轮流使用，语言模型用 8 位，8 位放不下时用 4 位。这里同样可用 `--bits` 指定位宽，磁盘文件也保持原样。内置 C++ 后端仅用于 Flash。可选的 [audio.cpp](AUDIOCPP.md) 后端还可运行其他兼容的 GGUF 模型，详见[模型选择指南](MODELS.md)。
 
 所有后端共用一个模型目录：优先使用已保存的设置；未设置时，源码目录中使用 `models/`，软件包安装使用 `~/.local/share/acemusic/models/`。`--models` 可覆盖该设置。你也可以在页面的“文件夹”设置中指定该目录。
 
@@ -163,7 +167,7 @@ acemusic download --sheetsage2
 acemusic setup --sheetsage2
 ```
 
-YuE2 整曲生成后即可播放。用显卡运行需要 8 GB 显存。显存不到 12 GB 时，它的两个模型轮流上显卡，等待的那个放在内存里，请留出约 7 GB 空闲内存。创作时可选择旋律与和弦、仅旋律，或跳过 ABC 直接生成。速度、调性和拍号可以写在描述里。
+YuE2 整曲生成后即可播放。用显卡运行需要 8 GB 显存。显存不到 20 GB 时，它的两个模型轮流上显卡，等待的那个放在内存里，请留出约 7 GB 空闲内存。创作时可选择旋律与和弦、仅旋律，或跳过 ABC 直接生成。速度、调性和拍号可以写在描述里。
 
 ```sh
 acemusic setup --model yue2
@@ -236,7 +240,7 @@ MLX 和 PyTorch/vLLM 也支持通过 `--target`、`--drafter`、`--dit` 和 `--d
 | --- | --- | --- |
 | ACE Music V1 Flash | Hugging Face | ModelScope、hf-mirror.com |
 | 其他模型 | Hugging Face | hf-mirror.com |
-| llama.cpp、stable-diffusion.cpp、audio.cpp、uv、Python、应用更新 | GitHub | gh-proxy.com、ghproxy.net |
+| llama.cpp、stable-diffusion.cpp、audio.cpp、pi、uv、Python、应用更新 | GitHub | gh-proxy.com、ghproxy.net |
 | Python 包 | PyPI | 阿里云、清华大学 |
 | Windows 版 PyTorch | download.pytorch.org | 阿里云、南京大学 |
 
@@ -254,7 +258,9 @@ MLX 和 PyTorch/vLLM 也支持通过 `--target`、`--drafter`、`--dit` 和 `--d
 
 ## Flash 预热失败时
 
+内存或显存不够、或者显卡驱动出错导致模型没能启动时，ACE Music 会自动换成占用更少的设置再启动：先不用草稿模型，再让各个模型轮流使用显卡，最后改用已安装的更小的语言模型。能用的设置会一直保留，直到显卡驱动、设置或版本有变化，或者空闲显存变多。点页面上的模型状态，可以查看原因，也可以再试一次推荐的设置。
+
 切换模型失败后，应用会恢复上次选择。可在提示或设置中查看服务日志路径。前台运行服务时，请查看终端输出。
 
-- **Linux、NVIDIA。** 如果 FlashInfer 编译采样模块时报 `nvcc fatal: Unknown option '--compress-mode=size'`，先从日志确认编译器路径，用该路径运行 `--version`。Flash 依次检查 `FLASHINFER_NVCC`、`CUDA_HOME`、`CUDA_PATH` 和 `PATH`。若无法自动判断，可在启动新服务前设置 `VLLM_USE_FLASHINFER_SAMPLER=0`，尝试原生采样。手动设置优先。
+- **Linux、NVIDIA。** 出现 `Failed to find C compiler` 说明没有装 C 编译器：在 Ubuntu 和 Debian 上运行 `sudo apt install gcc`，再试一次。如果 FlashInfer 编译采样模块时报 `nvcc fatal: Unknown option '--compress-mode=size'`，先从日志确认编译器路径，用该路径运行 `--version`。Flash 依次检查 `FLASHINFER_NVCC`、`CUDA_HOME`、`CUDA_PATH` 和 `PATH`。若无法自动判断，可在启动新服务前设置 `VLLM_USE_FLASHINFER_SAMPLER=0`，尝试原生采样。手动设置优先。
 - **Windows。** 报错提到 `libtorchcodec_core5.dll` 和 `av_channel_layout` 时，在启动程序的终端执行 `where.exe ffmpeg` 和 `where.exe avutil-57.dll`，记录返回路径及 `ffmpeg -version` 的输出。若有多个安装目录，另开终端，仅在该终端的 PATH 中保留一套兼容的 FFmpeg，再启动测试。保留原有 DLL 文件。

@@ -42,6 +42,17 @@ class Model:
             self.given[-1] += 1
             yield token
 
+    def write(self, prompt, wanted, publish, cancelled):
+        """The same answers as ``song_lm`` gives them in vLLM."""
+        tokens = []
+        for token in self.sample(prompt, wanted.allowed, wanted.max_tokens, wanted.seed, None, lambda: False):
+            if cancelled():
+                raise InterruptedError
+            tokens.append(token)
+            if publish is not None:
+                publish([token])
+        return tokens
+
 
 def plan(
     caption="A slow folk song with a warm voice, soft guitar and brushes over a quiet double bass, ending on one chord",
@@ -50,8 +61,10 @@ def plan(
 
 
 class WordsTest(unittest.TestCase):
+    backend = "mlx"
+
     def write(self, model, **request):
-        args = SimpleNamespace(backend="mlx", seed=3)
+        args = SimpleNamespace(backend=self.backend, seed=3)
         # Letters of every alphabet are tokens here, below the first audio code.
         return words.write_words(args, Letters(), model, range(70_000, 70_010), request, lambda: False)
 
@@ -100,7 +113,7 @@ class WordsTest(unittest.TestCase):
 
     def test_a_field_the_model_left_out_is_begun_for_it(self):
         model = Model(("bpm: 90\nduration: 120\n", CLOSE), (plan()[0].partition("caption: A")[2], CLOSE))
-        args = SimpleNamespace(backend="mlx", seed=3)
+        args = SimpleNamespace(backend=self.backend, seed=3)
         values, _, _ = plan_text(args, Letters(), model, range(70_000, 70_010), "chat>", {}, lambda: False, every=True)
         self.assertTrue(model.asked[1].endswith("bpm: 90\ncaption: A"))
         self.assertTrue(values["caption"].startswith("A slow folk song"))
@@ -128,7 +141,9 @@ class WordsTest(unittest.TestCase):
         )
         cancelled, said = Event(), []
         host.device_lock.acquire()
-        waiting = Thread(target=lambda: said.append(Executor.write_words(host, {"idea": "rain", "cancelled": cancelled})))
+        waiting = Thread(
+            target=lambda: said.append(Executor.write_words(host, {"idea": "rain", "cancelled": cancelled}))
+        )
         waiting.start()
         cancelled.set()
         waiting.join(5)
@@ -140,6 +155,10 @@ class WordsTest(unittest.TestCase):
         written = Executor.write_words(host, {"idea": "rain", "seed": 7, "cancelled": Event()})
         self.assertEqual((written, asked), ({"caption": "slow folk"}, [{"idea": "rain", "seed": 7}]))
         self.assertTrue(host.device_lock.acquire(blocking=False))
+
+
+class WordsInVllmTest(WordsTest):
+    backend = "vllm"
 
 
 if __name__ == "__main__":

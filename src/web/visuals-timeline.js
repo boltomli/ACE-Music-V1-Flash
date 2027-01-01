@@ -7,7 +7,7 @@ import {clock} from "/visuals-song.js";
 const $ = (id) => document.getElementById(id);
 const CLOSEST = 220;     // pixels a second takes at most
 const REACH = 9;         // pixels within which an edge jumps to a beat
-const exact = (seconds) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
+const exact = (time) => { const seconds = Number(time.toFixed(1)); return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`; };
 
 export class Timeline {
   /**

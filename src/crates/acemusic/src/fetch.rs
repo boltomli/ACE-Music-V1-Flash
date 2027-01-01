@@ -21,6 +21,8 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+mod pieces;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
@@ -604,6 +606,39 @@ pub fn include_installed(folders: &mut Vec<&'static str>, remote: &[RemoteFile],
     }
 }
 
+/// What V1 Flash takes from the hub.
+pub struct Flash {
+    pub hub: Hub,
+    pub folders: Vec<&'static str>,
+    pub files: Vec<RemoteFile>,
+}
+
+impl Flash {
+    /// In the wanted precision, or in the one that suits this computer, with whatever else of the
+    /// model is installed in `root`.
+    pub fn wanted(
+        root: &Path,
+        precision: Option<Precision>,
+        token: Option<String>,
+    ) -> Result<Self> {
+        let hub = Hub::of(None, token);
+        let plan = crate::plan::recommend(&crate::hardware::detect());
+        let runtime = plan.as_ref().map_or(Runtime::Vllm, |plan| plan.runtime);
+        let precision = precision
+            .or(plan.as_ref().map(|plan| plan.precision))
+            .unwrap_or(Precision::Bf16);
+        let remote = hub.list()?;
+        let mut folders = folders(runtime, precision, &remote);
+        include_installed(&mut folders, &remote, root);
+        let files = select(&remote, &folders);
+        Ok(Self {
+            hub,
+            folders,
+            files,
+        })
+    }
+}
+
 /// The files of the chosen folders.
 pub fn select(remote: &[RemoteFile], folders: &[&str]) -> Vec<RemoteFile> {
     remote
@@ -1164,15 +1199,10 @@ pub fn fetch_file(
         ..Progress::default()
     };
     progress(&state);
+    let mut places = mirrors::best_first(mirrors::places(url, None));
+    pieces::ahead(&mut places, &file, target, cancel, &mut state, progress)?;
     bring(
-        mirrors::best_first(mirrors::places(url, None)),
-        name,
-        &file,
-        target,
-        PATIENCE,
-        cancel,
-        &mut state,
-        progress,
+        places, name, &file, target, PATIENCE, cancel, &mut state, progress,
     )?;
     state.files_done = 1;
     progress(&state);
@@ -1386,35 +1416,70 @@ pub(crate) mod testing {
 
     /// Serve one file at every path, with ranges; the server's address.
     pub fn serve_so(body: Vec<u8>, manner: Manner) -> String {
+        serve_with(body, manner, None)
+    }
+
+    /// What some servers do with a request for a part of a file.
+    #[derive(Clone, Copy)]
+    pub enum Oddly {
+        /// They send all of it.
+        WholeFile,
+        /// They close every third connection before the end.
+        EveryThirdDropped,
+    }
+
+    pub fn serve_oddly(body: Vec<u8>, oddly: Oddly) -> String {
+        let manner = Manner {
+            delay: Duration::ZERO,
+            status: 200,
+            pace: None,
+        };
+        serve_with(body, manner, Some(oddly))
+    }
+
+    fn serve_with(body: Vec<u8>, manner: Manner, oddly: Option<Oddly>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         std::thread::spawn(move || {
-            for stream in listener.incoming() {
+            for (count, stream) in listener.incoming().enumerate() {
                 let (Ok(mut stream), body) = (stream, body.clone()) else {
                     continue;
                 };
                 std::thread::spawn(move || {
-                    let mut from = 0usize;
+                    let (mut from, mut to) = (0usize, body.len());
                     let mut line = String::new();
                     let mut reader = BufReader::new(stream.try_clone().unwrap());
                     while reader.read_line(&mut line).is_ok_and(|read| read > 2) {
                         if let Some(range) = line.to_ascii_lowercase().strip_prefix("range: bytes=")
                         {
-                            from = range.split('-').next().unwrap().trim().parse().unwrap_or(0);
+                            let (first, last) = range.trim().split_once('-').unwrap();
+                            from = first.parse().unwrap_or(0);
+                            to = last.parse().map_or(to, |last: usize| to.min(last + 1));
                         }
                         line.clear();
                     }
+                    if matches!(oddly, Some(Oddly::WholeFile)) {
+                        (from, to) = (0, body.len());
+                    }
                     std::thread::sleep(manner.delay);
                     let status = match manner.status {
-                        200 if from > 0 => 206,
+                        200 if (from, to) != (0, body.len()) => 206,
                         status => status,
                     };
-                    let rest = if status < 300 { &body[from..] } else { &[] };
+                    let mut rest = if status < 300 { &body[from..to] } else { &[] };
                     let _ = write!(
                         stream,
-                        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n",
                         rest.len()
                     );
+                    if status == 206 {
+                        let (last, all) = (to - 1, body.len());
+                        let _ = write!(stream, "Content-Range: bytes {from}-{last}/{all}\r\n");
+                    }
+                    let _ = stream.write_all(b"\r\n");
+                    if matches!(oddly, Some(Oddly::EveryThirdDropped)) && count % 3 == 2 {
+                        rest = &rest[..rest.len() / 2];
+                    }
                     match manner.pace {
                         None => {
                             let _ = stream.write_all(rest);

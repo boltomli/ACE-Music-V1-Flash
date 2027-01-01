@@ -26,7 +26,7 @@ ACE Music V1 Flash は、多くの方々の成果に支えられています。�
 
 ## サードパーティのコード
 
-C++ バックエンドは、[llama.cpp](https://github.com/ggml-org/llama.cpp) とその ggml ライブラリ（MIT）を基盤としています。これらはビルド時に固定のリビジョンでダウンロードされます。`src/cpp/src` の一部は、[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)（MIT、`src/cpp/src/acestep.cpp.LICENSE` を参照）をもとに改変しています。Web ページでは、[abcjs](https://github.com/paulrosen/abcjs)（MIT）で楽譜を表示します。カバーの生成には、利用者自身でインストールする [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)（CC BY-NC 4.0）を使用します。アートワークの描画には [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)（MIT）を使用し、画像モデルのインストール時に固定のリリースをダウンロードします。作詞モデルは固定のリリースの llama.cpp で動き、作詞モデルのインストール時にダウンロードします。編集画面では、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0、`src/web/vendor/mediabunny.LICENSE` を参照）でメディアファイルを読み込みます。
+C++ バックエンドは、[llama.cpp](https://github.com/ggml-org/llama.cpp) とその ggml ライブラリ（MIT）を基盤としています。これらはビルド時に固定のリビジョンでダウンロードされます。`src/cpp/src` の一部は、[acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)（MIT、`src/cpp/src/acestep.cpp.LICENSE` を参照）をもとに改変しています。Web ページでは、[abcjs](https://github.com/paulrosen/abcjs)（MIT）で楽譜を表示します。カバーの生成には、利用者自身でインストールする [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)（CC BY-NC 4.0）を使用します。アートワークの描画には [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)（MIT）を使用し、画像モデルのインストール時に固定のリリースをダウンロードします。作詞モデルは固定のリリースの llama.cpp で動き、作詞モデルのインストール時にダウンロードします。オンラインの言語モデルへの接続には Earendil Works の [pi](https://github.com/earendil-works/pi)（MIT）を使用し、設定でインストールするときに固定のリリースをダウンロードします。編集画面では、[Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0、`src/web/vendor/mediabunny.LICENSE` を参照）でメディアファイルを読み込みます。
 
 <a id="composer-examples"></a>
 

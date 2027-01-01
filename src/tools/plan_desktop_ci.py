@@ -46,9 +46,16 @@ def affected_tasks(paths, platform):
             tasks.add("check-desktop")
         elif path.startswith(("src/desktop/", "src/tools/audiocpp/")) or path == "src/tools/build_desktop.py":
             tasks.update({"check-desktop", "package-desktop"})
+        elif path in {"src/cpp/ci/linux-x64-vulkan.sh", "src/cpp/ci/windows-x64-vulkan.ps1"}:
+            # The SDK that the engine for graphics cards is built with.
+            if path.startswith(f"src/cpp/ci/{platform}-"):
+                tasks.add("package-desktop")
         elif path.startswith("src/tests/cli/") or path in {
             "src/tools/write_cli_reference.py",
             "src/tests/test_runtime_install.py",
+            "src/tests/test_pi_service.py",
+            "src/tests/assistant_service.py",
+            "src/tests/fake_pi.mjs",
         }:
             tasks.add("check-cli")
         elif path.startswith(("src/crates/", "acemusic/", "src/web/", ".cargo/")) or path in {

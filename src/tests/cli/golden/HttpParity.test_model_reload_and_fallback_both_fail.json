@@ -39,14 +39,18 @@
    "current": null,
    "running": [],
    "queued": [],
-   "dit_window_frames": 768
+   "dit_window_frames": 768,
+   "failure": {
+    "cause": "Fixture cannot load 4-bit",
+    "kind": "other"
+   }
   }
  },
  {
   "path": "/api/sessions",
   "status": 503,
   "body": {
-   "error": "Model warmup failed; check the service log and restart"
+   "error": "Model warmup failed: Fixture cannot load 4-bit"
   }
  }
 ]

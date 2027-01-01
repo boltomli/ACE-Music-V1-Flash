@@ -113,6 +113,28 @@ test('the player shows the play bar and asks the music page', async () => {
   assert.deepEqual([...new Set(asked)].sort(), ['/__desktop/main', '/__desktop/mini?look=pet', '/__desktop/mini?look=player']);
 });
 
+test('the line that is sung is under the title and said by the pet, after its own words', async () => {
+  const player = await small(364);
+  player.say({ ...song, line: 'The rain is over' });
+  assert.equal(player.at('state').textContent, 'The rain is over');
+  player.say({ ...song, line: '' });
+  assert.equal(player.at('state').textContent, 'Playing');
+
+  const { say, at, later } = await small(176);
+  say(song);
+  assert.equal(at('bubble').hidden, true);
+  say({ ...song, line: 'The rain is over' });
+  assert.deepEqual([at('bubble').hidden, at('bubble').textContent], [false, 'The rain is over']);
+  // A song that is ready is told first.
+  say({ ...song, playing: false, status: 'running' });
+  say({ ...song, line: 'The rain is over' });
+  assert.equal(at('bubble').textContent, 'mini.ready Night Train');
+  later(6000);
+  assert.equal(at('bubble').textContent, 'The rain is over');
+  say({ ...song, line: '' });
+  assert.equal(at('bubble').hidden, true);
+});
+
 test('the pet plays, works, cheers and falls asleep', async () => {
   const { say, body, at, later, ctx } = (await small(176));
   assert.equal(body.dataset.mood, 'idle');
@@ -363,7 +385,7 @@ test('a pet comes out of its egg once, on a card that says what it is', async ()
 test('every word on a card is there in every language', async () => {
   const { LOOKS } = await pets, words = read('i18n.js');
   for (const [kind, all] of Object.entries(LOOKS)) for (const name of [...Object.keys(all).map((one) => `pet.${kind}.${one}`), `pet.card.${kind}`]) {
-    assert.equal(words.split(`"${name}":`).length - 1, 11, name);
+    assert.equal(words.split(`"${name}":`).length - 1, 13, name);
   }
 });
 
@@ -371,7 +393,7 @@ test('every pet has a moment of its own, with a movement and words', async () =>
   const { PET_IDS, MOMENTS } = await pets, words = read('i18n.js'), styles = read('pets.css');
   assert.deepEqual(Object.keys(MOMENTS).sort(), [...PET_IDS].sort());
   for (const id of PET_IDS) {
-    assert.equal(words.split(`"pet.say.${id}":`).length - 1, 11, id);
+    assert.equal(words.split(`"pet.say.${id}":`).length - 1, 13, id);
     assert.ok(styles.includes(`.own [data-pet=${id}]`), id);
   }
   for (const [, name] of styles.matchAll(/animation:\s*(own-[a-z]+)/g)) assert.ok(styles.includes(`@keyframes ${name} `), name);

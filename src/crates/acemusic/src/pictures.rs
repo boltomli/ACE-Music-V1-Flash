@@ -7,7 +7,7 @@
 //! `<name>.json` recipe adds a model of the user's own. Engine versions stay side by side in
 //! a private folder of this program. A request only names a model or an installed version,
 //! never a path or a program.
-use crate::engine_archive::{Archive, fetch_archive, try_start};
+use crate::engine_archive::{Archive, START, fetch_archive, try_start};
 use crate::fetch::{self, Hub, Progress, RemoteFile, Source};
 use crate::settings::valid_audiocpp_id as valid_id;
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -876,13 +876,12 @@ impl Selection {
 }
 
 /// Bytes an installation of `id` downloads, engine included.
-pub fn download_bytes(id: &str, models: &Path) -> Result<u64> {
-    let engine = if engine().is_some() {
-        0
-    } else {
-        archive().map_or(0, |archive| archive.size)
-    };
-    Ok(engine + model(id)?.remaining(models))
+/// Bytes of the engine while it is missing.
+pub fn engine_bytes() -> u64 {
+    match engine() {
+        Some(_) => 0,
+        None => archive().map_or(0, |archive| archive.size),
+    }
 }
 
 pub fn install(
@@ -925,7 +924,7 @@ fn install_engine(
             "The picture engine's archive holds no {EXECUTABLE}"
         );
         // Before gigabytes of weights are fetched for it.
-        try_start(ENGINE, &folder.join(EXECUTABLE))?;
+        try_start(ENGINE, &folder.join(EXECUTABLE), START, cancel)?;
         let target = root.join(tag);
         if target.exists() {
             // Left without its program, or it would have been used.
@@ -1421,14 +1420,24 @@ mod tests {
             fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         };
+        let within = |patience, cancel| {
+            let patience = std::time::Duration::from_secs(patience);
+            try_start(ENGINE, &path, patience, &AtomicBool::new(cancel))
+        };
+        let try_start = |cancel| within(60, cancel);
         write("echo version 1");
-        try_start(ENGINE, &path).unwrap();
+        try_start(false).unwrap();
         write("echo \"$0: error while loading shared libraries: libgomp.so.1\" >&2; exit 127");
-        let error = try_start(ENGINE, &path).unwrap_err().to_string();
+        let error = try_start(false).unwrap_err().to_string();
         assert!(
             error.ends_with("computer: error while loading shared libraries: libgomp.so.1"),
             "{error}"
         );
+        // One that hangs is ended, and so is one that nobody waits for any more.
+        write("exec sleep 60");
+        let error = within(1, false).unwrap_err().to_string();
+        assert!(error.ends_with("it does not answer"), "{error}");
+        assert!(try_start(true).unwrap_err().is::<Cancelled>());
         fs::remove_file(path).unwrap();
     }
 

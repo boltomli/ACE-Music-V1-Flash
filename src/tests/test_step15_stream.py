@@ -2,7 +2,6 @@
 
 import importlib.util
 from queue import SimpleQueue
-import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -10,7 +9,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from acemusic.timeline import FRAME_RATE, SAMPLE_RATE, SAMPLES_PER_FRAME
-from acemusic.backend.step15 import FORMAT, RATE, sample, stream_vllm
+from acemusic.backend.step15 import FORMAT, RATE, sample
 from acemusic.backend.step15.streaming import Decoder
 from src.tools.dev.step15_stream import FRAMES_PER_CODE, StepTimeline, live_codes, parse_request, stream
 from src.tools.dev.step15_stream_lm import MusicEvents
@@ -178,43 +177,20 @@ class StepStreamTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "worker exited"):
             list(live_codes(worker, {}, []))
 
-    def test_vllm_cumulative_results_deliver_each_new_id_once(self):
-        engine = Mock()
-        model = SimpleNamespace(llm_engine=engine)
-        args = SimpleNamespace(backend="vllm", seed=123)
-        vllm = SimpleNamespace(SamplingParams=Mock())
+    def test_codes_of_the_shared_layer_become_music_events(self):
         events = MusicEvents([42], range(100, 103))
-        engine.has_unfinished_requests.side_effect = [True, True, True, False, False]
-        updates = iter([[101], [101], [101, 102, 100]])
 
-        def step():
-            request_id = engine.add_request.call_args.args[0]
-            output = SimpleNamespace(token_ids=next(updates))
-            return [SimpleNamespace(request_id=request_id, outputs=[output])]
+        def write(prompt, wanted, publish, cancelled):
+            for ids in ([101], [102, 100]):
+                publish(ids)
+            return [101, 102, 100]
 
-        engine.step.side_effect = step
-        with patch.dict(sys.modules, vllm=vllm), patch("src.tools.dev.step15_stream_lm.emit") as emit:
-            ids = sample(args, [42], events.allowed, 3, model=model, streamer=events)
+        args = SimpleNamespace(backend="vllm", seed=123)
+        with patch("src.tools.dev.step15_stream_lm.emit") as emit:
+            ids = sample(args, [42], events.allowed, 3, model=Mock(write=write), streamer=events)
         self.assertEqual(ids, [101, 102, 100])
         self.assertEqual(events.tokens, ids)
-        self.assertEqual(engine.add_request.call_args.args[1], {"prompt_token_ids": [42]})
-        self.assertEqual(vllm.SamplingParams.call_args.kwargs["max_tokens"], 3)
         self.assertEqual([item.kwargs.get("music_tokens") for item in emit.call_args_list], [[1], [2, 0], None])
-        engine.abort_request.assert_not_called()
-
-    def test_vllm_aborts_on_rewritten_prefix(self):
-        engine = Mock()
-        engine.has_unfinished_requests.return_value = True
-        outputs = iter([[100], [101, 102]])
-
-        def step():
-            request_id = engine.add_request.call_args.args[0]
-            return [SimpleNamespace(request_id=request_id, outputs=[SimpleNamespace(token_ids=next(outputs))])]
-
-        engine.step.side_effect = step
-        with self.assertRaisesRegex(ValueError, "prefix"):
-            stream_vllm(engine, {}, Mock(), Mock())
-        engine.abort_request.assert_called_once_with([engine.add_request.call_args.args[0]])
 
     def test_reject_missing_extra_and_invalid_music_codes(self):
         for codes in ([2], [1, 3, 4], [True], [-1], [64000], [4.5]):

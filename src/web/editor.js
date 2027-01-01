@@ -123,7 +123,7 @@ export class RegionPicker {
     if (!duration) return;
     const x = (seconds) => seconds / duration * width;
     // The part that will be new, or gone.
-    const picked = this.region ? [start, end] : mode === "continue" ? [start, duration] : [start, start];
+    const picked = this.region || mode === "passage" ? [start, end] : mode === "continue" ? [start, duration] : [start, start];
     const color = mode === "cut" ? "#ff6b5e" : "#6f8dff";
     if (picked[1] > picked[0]) {
       ctx.fillStyle = mode === "cut" ? "rgb(255 107 94 / .16)" : "rgb(47 91 255 / .24)";
@@ -147,7 +147,9 @@ export class RegionPicker {
       ctx.fill();
     };
     if (this.region) { if (end > start) { edge(start); edge(end); } }
-    else if (mode !== "vary") edge(start);
+    else if (!["vary", "passage"].includes(mode)) edge(start);
+    // A passage shows where it plays only while it does.
+    if (mode === "passage" && !position) return;
     ctx.fillStyle = "#f6f6f6";
     ctx.fillRect(Math.min(x(position), width - ratio), 0, Math.max(1, ratio), height);
   }

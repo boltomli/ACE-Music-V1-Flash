@@ -102,8 +102,8 @@ pub fn inputs_export(url: &url::Url, origin: &url::Origin) -> Option<(Source, St
 pub const SCORE_PATH: &str = "/__desktop/score";
 const SCORE_LIMIT: usize = 1_000_000;
 
-/// A score the page saves as ABC text or as the drawn staff (SVG). Like the inputs, the
-/// text travels in the fragment, and only its name comes from the page.
+/// A score the page saves as ABC text or as the drawn staff (SVG), or timed lyrics (LRC).
+/// Like the inputs, the text travels in the fragment, and only its name comes from the page.
 pub fn score_export(url: &url::Url, origin: &url::Origin) -> Option<(Source, String)> {
     if &url.origin() != origin || url.path() != SCORE_PATH || url.query().is_some() {
         return None;
@@ -120,9 +120,13 @@ pub fn score_export(url: &url::Url, origin: &url::Origin) -> Option<(Source, Str
     let format = match fields.get("format")?.as_ref() {
         "abc" => "abc",
         "svg" if text.starts_with("<?xml") || text.starts_with("<svg") => "svg",
+        "lrc" if text.starts_with('[') => "lrc",
         _ => return None,
     };
-    let title = fields.get("title").map(|title| title.as_ref()).unwrap_or("");
+    let title = fields
+        .get("title")
+        .map(|title| title.as_ref())
+        .unwrap_or("");
     Some((
         Source::Text(text.clone().into_owned()),
         suggested_name(title, "score", format),
@@ -134,10 +138,7 @@ pub fn save(app: tauri::AppHandle, source: Source, suggested: String) {
         let labels = app.state::<Current>().0.lock().unwrap().clone();
         if let Err(error) = save_file(&app, &source, &suggested, &labels) {
             let text = labels["save_failed"].replace("{error}", &format!("{error:#}"));
-            app.dialog()
-                .message(text)
-                .title("ACE Music")
-                .blocking_show();
+            crate::question::tell(&app, text);
         }
     });
 }
@@ -375,6 +376,8 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), abc);
         url.set_fragment(Some("title=&format=svg&text=%3Csvg%3E%3C%2Fsvg%3E"));
         assert_eq!(score_export(&url, &origin).unwrap().1, "score.svg");
+        url.set_fragment(Some("title=Song&format=lrc&text=%5B00:01.00%5DWords"));
+        assert_eq!(score_export(&url, &origin).unwrap().1, "Song.lrc");
         url.set_port(Some(8901)).unwrap();
         assert!(score_export(&url, &origin).is_none());
         url.set_port(Some(8900)).unwrap();

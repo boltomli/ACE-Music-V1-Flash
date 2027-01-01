@@ -7,7 +7,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '../../..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
-const locales = ['ar', 'de', 'en', 'es', 'fr', 'hi', 'ja', 'ko', 'pt-BR', 'ru', 'zh'];
+const locales = ['ar', 'de', 'en', 'es', 'fr', 'hi', 'ja', 'ko', 'pt-BR', 'ru', 'tr', 'vi', 'zh'];
 const helper = read('src/desktop/launcher/locale.js');
 
 function context(saved, languages) {
@@ -79,6 +79,14 @@ test('each surface includes every label and substitution field in all supported 
   for (const locale of locales.filter(code => code !== 'en')) checkCatalog(server.zh, server[locale], locale);
 });
 
+test('a sentence of the service is translated also after the name it is about', () => {
+  const said = message => vm.runInContext(`serverText(${JSON.stringify(message)})`, web('zh', ['zh']));
+  const gone = 'The provider found nothing there (error 404). Check its address and the model ID in Settings';
+  assert.ok(said(gone) !== gone);
+  assert.equal(said('a/b · Mine: ' + gone), 'a/b · Mine: ' + said(gone));
+  assert.equal(said('a/b · Mine: something else'), 'a/b · Mine: something else');
+});
+
 // The text of every source file under the given folders, with Rust's line continuations joined
 // the way the compiler joins them.
 function sources(folders, extensions) {
@@ -129,6 +137,13 @@ test('messages with variable parts are translated with their values', () => {
     'Initialisez le modèle à 8-bit avant de reprendre cette version');
   assert.equal(text('The audio samples are not continuous'), 'Les échantillons audio ne sont pas continus');
   assert.equal(text('Something new'), 'Something new');
+  // A reason inside that has variable parts too.
+  const checksum = 'pi · 1.12.0 did not match its checksum';
+  const damaged = Object.keys(vm.runInContext('SERVER_TEXT.fr', ctx)).find(line => line.startsWith('{file} did not match its checksum'))
+    .replace('{file}', 'pi · 1.12.0');
+  assert.ok(damaged.startsWith(checksum));
+  assert.equal(text(`pi could not be downloaded: ${damaged}`), text('pi could not be downloaded: X').replace('X', () => text(damaged)));
+  assert.notEqual(text(damaged), damaged);
   assert.equal(vm.runInContext('serverText("Missing a, b")', web('en', [])), 'Missing a, b');
 
   const launcher = vm.createContext({});

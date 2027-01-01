@@ -24,9 +24,9 @@
 .project-shelf, .project-facts { min-height:0; overflow-y:auto; scrollbar-width:thin; padding:14px 16px 20px }
 .project-shelf { grid-area:2 / 1; border-inline-end:1px solid var(--line) }
 .project-facts { grid-area:2 / 3; display:flex; flex-direction:column; gap:18px; border-inline-start:1px solid var(--line) }
-.project-tabs { position:sticky; top:-14px; z-index:2; display:flex; gap:0; margin:-14px -16px 12px; padding:12px 12px 8px; background:var(--base) }
-.project-tabs button { flex:1 1 auto; display:grid; justify-items:center; gap:4px; min-width:0; height:46px; padding:6px 0 4px; background:none; color:var(--dim); font-size:11.5px; font-weight:500; white-space:nowrap }
-.project-tabs button span { max-width:100%; overflow:hidden; text-overflow:ellipsis }
+.project-tabs { position:sticky; top:-14px; z-index:2; display:flex; gap:0; margin:-14px -16px 12px; padding:12px 10px 8px; background:var(--base); overflow-x:auto; scrollbar-width:none }
+.project-tabs button { flex:1 0 auto; display:grid; justify-items:center; gap:4px; height:46px; padding:6px 3px 4px; background:none; color:var(--dim); font-size:11.5px; font-weight:500; white-space:nowrap }
+.project-tabs[data-more] { mask-image:linear-gradient(to right,#000 calc(100% - 44px),transparent) } [dir=rtl] .project-tabs[data-more] { mask-image:linear-gradient(to left,#000 calc(100% - 44px),transparent) }
 .project-tabs button:hover { color:var(--text) }
 .project-tabs button[aria-selected=true] { background:none; color:var(--flash) }
 .project-list { display:grid; gap:12px }
@@ -53,6 +53,22 @@
 .project-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
 .project-item.theme { display:grid; gap:5px; padding:0 0 4px }
 .project-item.theme i { display:block; aspect-ratio:16 / 9; border-radius:10px; background:url("/visuals-themes.jpg") 0 0 / 800% 600% }
+/* A file: its whole picture, how long it is, and whether it is on the timeline. */
+.project-item.media { display:grid; gap:5px; padding:0 0 4px }
+.project-item.media:hover { background:none }
+.project-item.media > i { position:relative; font-style:normal; display:grid; place-items:center; aspect-ratio:16 / 9; overflow:hidden; border-radius:10px; background:var(--surface) }
+.project-item.media > i > :is(img,video,.swatch) { width:100%; height:100%; min-height:0; border-radius:0; background-color:transparent; object-fit:contain }
+.project-item.media > i > .swatch { display:grid; place-items:center; background:color-mix(in srgb,var(--hue) 34%,#101114) }
+#project .project-item.media .swatch svg { width:22px; height:22px; opacity:.7 }
+.project-item.media .figures, .project-item.media small { position:absolute; bottom:5px; padding:1px 5px; border-radius:5px; background:rgb(0 0 0 / .62); color:#fff; font-size:10.5px; font-weight:500; line-height:15px }
+.project-item.media .figures { inset-inline-start:5px }
+.project-item.media small { display:none; top:5px; bottom:auto; inset-inline-start:5px }
+.project-tile[data-used] .project-item.media small { display:block }
+.project-item.media progress { width:70% }
+.project-item.media > b, .project-item.media > span b { padding:0 3px; color:var(--dim); font-size:11.5px }
+.project-item.media:hover b { color:var(--text) }
+.project-tile[data-picked] .project-item.media > i { box-shadow:0 0 0 2px var(--signal) }
+.tl-body[data-hint]::before { content:attr(data-hint); position:sticky; left:calc(var(--side) + 8px); display:grid; align-items:center; width:max-content; height:100%; padding:0 14px; color:var(--dim); font-size:12.5px; pointer-events:none }
 .project-item.effect i { overflow:hidden; background:var(--surface) }
 .project-item.effect canvas { display:block; width:100%; height:100%; object-fit:cover }
 .project-item.theme b { padding:0 3px; color:var(--dim); font-size:11.5px }
@@ -61,7 +77,7 @@
 .project-item.style { display:grid; justify-items:center; gap:4px; padding:12px 4px 8px; background:var(--surface) }
 .project-item.style:hover { background:var(--raised) }
 .project-item.style[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--signal) }
-.project-item.style em { display:grid; place-items:center; height:30px; font:700 22px/1 inherit; font-family:inherit }
+.project-item.style em { display:grid; place-items:center; height:30px; font-style:normal }
 .project-item.style b { color:var(--dim); font-size:11.5px }
 .style.caption em { height:24px; margin:3px 0; padding:0 8px; border-radius:5px; background:#000; font-size:16px }
 .style.outline em { -webkit-text-stroke:3px #000; paint-order:stroke fill }
@@ -83,7 +99,13 @@
 .project-ratio { height:24px; padding:0 9px; border:1px solid var(--line); border-radius:6px; background:none; color:var(--dim); font-size:11.5px; font-variant-numeric:tabular-nums }
 .project-ratio:hover { color:var(--text) }
 .project-stage { position:relative; display:grid; place-items:center; min-width:0; min-height:0; overflow:hidden; background:#0b0b0b }
+/* Larger than its place, it is moved to be seen: the frames and handles move along. */
+.project-stage[data-zoomed] { place-items:start; overflow:auto; scrollbar-width:thin }
+.project-stage[data-zoomed] canvas { margin:auto }
 .project-stage canvas { display:block; border-radius:6px; background:#000; touch-action:none; cursor:default }
+/* The field over a text that is written on the picture: the picture shows the letters, the field the cursor. */
+#project .project-type { position:absolute; z-index:2; min-height:0; margin:0; border:0; border-radius:0; background:none; box-shadow:none; outline:none; color:transparent; caret-color:var(--signal); overflow:hidden; resize:none; white-space:pre-wrap; overflow-wrap:anywhere; box-sizing:border-box }
+.project-type::selection { background:color-mix(in srgb,var(--signal) 45%,transparent); color:transparent }
 .project-frame { position:absolute; border:1.5px solid var(--signal); border-radius:2px; box-shadow:0 0 0 1px rgb(0 0 0 / .4); pointer-events:none }
 /* The handles of the selected clip, and those of its mask, which is drawn with a broken line. */
 .project-frame b, .project-veil b { position:absolute; width:12px; height:12px; margin:-6px; border:1.5px solid var(--signal); border-radius:3px; background:#fff; pointer-events:auto; touch-action:none }
@@ -116,12 +138,15 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 #project .project-pen [data-first] { cursor:pointer; stroke-width:3 }
 #project .project-pen[data-still] * { pointer-events:none }
 .project-veil:is([data-shape=linear],[data-shape=band]) b[data-hand=w], .project-veil[data-shape=linear] b[data-hand=h] { display:none }
+/* The color under the pointer while one is taken from the picture. */
+.project-drop { position:absolute; width:30px; height:30px; margin:14px; border:2px solid #fff; border-radius:50%; box-shadow:0 0 0 1px rgb(0 0 0 / .5); pointer-events:none }
 .project-toast { position:absolute; left:50%; bottom:16px; max-width:88%; transform:translateX(-50%); padding:8px 16px; border-radius:999px; background:rgb(24 24 24 / .94); font-size:13px }
 .project-toast:empty { display:none }
 
 .project-facts > * { flex:none }
 .project-facts section { display:grid; grid-template-columns:minmax(0,1fr); gap:10px }
 .project-facts h3 { margin:0; color:var(--dim); font-size:12px; font-weight:600 }
+.project-facts h3:has(.project-key) { display:flex; align-items:center; justify-content:space-between }
 .project-facts .project-what { overflow:hidden; color:var(--text); font-size:15px; font-weight:700; text-overflow:ellipsis; white-space:nowrap }
 .project-facts textarea { height:auto; padding:10px 12px; font-size:14px; line-height:1.4; resize:vertical }
 .project-facts input[type=text] { height:var(--h-tool); font-size:13px }
@@ -136,16 +161,16 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 #project .project-key:disabled { opacity:.35 }
 #project .project-key[data-moves] { color:var(--flash) }
 #project .project-key[aria-pressed=true] svg { fill:currentColor }
-.project-masks { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px }
+.project-masks { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:4px }
 .project-masks button { display:grid; place-items:center; height:32px; padding:0; border-radius:8px; background:var(--surface); color:var(--dim) }
 .project-masks button:hover { background:var(--raised); color:var(--text) }
 .project-masks button[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--signal); color:var(--text) }
-:is(.project-facts,.project-record,.project-captions) .check { display:flex; align-items:center; gap:8px; margin:0; font-size:12.5px }
+:is(.project-facts,.project-record,.project-captions,.project-export) .check { display:flex; align-items:center; gap:8px; margin:0; font-size:12.5px }
 .project-facts .hint { margin:0 }
 .project-choice select { width:auto; max-width:62%; height:30px; font-size:12.5px }
 .project-choice input[type=color] { width:44px; height:28px; padding:2px; border-radius:8px; background:var(--surface); cursor:pointer }
 .project-choice .tool[aria-pressed=true] { color:var(--signal) }
-.project-more[open] { display:grid; gap:10px }
+.project-more[open], .project-more[open]::details-content { display:grid; gap:10px }
 .project-more summary { display:flex; align-items:center; gap:6px; color:var(--dim); font-size:12px; font-weight:600; cursor:pointer; list-style:none }
 .project-more summary::-webkit-details-marker { display:none }
 .project-more summary::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg) }
@@ -163,6 +188,16 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 .project-palettes button[aria-pressed=true] { border-color:var(--flash) }
 .project-row.end { justify-content:flex-end }
 .project-row .quiet { height:32px; padding:0 13px; background:var(--surface); color:var(--text); font-size:12.5px }
+
+/* Captions as a list. */
+.project-lines { display:grid; gap:1px; margin:0 -6px }
+.project-lines > div { display:flex; align-items:flex-start; gap:2px; border-radius:8px }
+.project-lines > div:hover { background:var(--surface) }
+.project-lines > div[data-on] { background:var(--raised) }
+.project-lines button { flex:none; width:52px; height:31px; padding:0 6px; background:none; color:var(--dim); font-size:11px; font-weight:400; text-align:start }
+.project-lines button:hover { color:var(--text) }
+#project .project-lines textarea { flex:1; min-width:0; min-height:0; padding:6px 8px 6px 0; border:0; background:none; box-shadow:none; outline:none; font-size:13px; line-height:19px; resize:none; overflow:hidden; field-sizing:content }
+.project-lines > div[data-found] textarea { text-decoration:underline; text-decoration-color:var(--flash); text-decoration-thickness:2px; text-underline-offset:3px }
 
 .project-deck { position:relative; grid-area:3 / 1 / 4 / -1; display:grid; grid-template-rows:auto minmax(0,1fr); min-width:0; min-height:0; border-top:1px solid var(--line) }
 .project-bar { display:flex; align-items:center; gap:2px; min-width:0; padding:5px 12px; overflow-x:auto; scrollbar-width:none }
@@ -224,6 +259,7 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 .piece:is([data-kind=text],[data-kind=effect]) > span { top:6px }
 .piece:hover { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hue) 60%,transparent) }
 .piece[aria-pressed=true] { box-shadow:inset 0 0 0 2px #fff }
+.piece[data-taking] { box-shadow:inset 0 0 0 2px var(--flash) }
 .piece:focus-visible { box-shadow:inset 0 0 0 2px var(--signal) }
 .piece > i { position:absolute; top:0; bottom:0; width:8px; cursor:ew-resize }
 .piece > i[data-side=start] { left:0 } .piece > i[data-side=end] { right:0 }
@@ -240,11 +276,15 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 .project-export { width:min(440px,calc(100vw - 32px)); padding:20px; border:1px solid var(--line); border-radius:var(--r-panel); background:var(--surface); color:var(--text) }
 .project-export::backdrop { background:rgb(0 0 0 / .72) }
 .project-export h2 { margin:0; font-size:18px }
-.project-export[open] { display:grid; align-content:start; gap:18px }
-.project-choices { display:grid; gap:12px }
+.project-export[open] { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:18px }
+.project-choices { display:grid; grid-template-columns:minmax(0,1fr); gap:12px }
+@media (max-width:440px) { .project-export .segment button { padding-inline:7px } }
 .project-export progress { width:100% }
+.project-export .hint { margin:0 } .project-export .hint:empty { display:none }
 
 @media (max-width:1100px) { #project { grid-template-columns:min(var(--shelf,240px),240px) minmax(0,1fr) min(var(--facts,248px),248px) } }
+/* The same beside the assistant, which takes 372 px of the window. */
+@media (min-width:1100px) and (max-width:1472px) { .helper-open #project { grid-template-columns:min(var(--shelf,240px),240px) minmax(0,1fr) min(var(--facts,248px),248px) } }
 /* The lines between the areas: seen when the pointer or the keyboard is on them. */
 .project-grip { z-index:6; position:relative; outline:none; touch-action:none }
 .project-grip::after { content:""; position:absolute; background:var(--signal); opacity:0; transition:opacity .15s .05s }
@@ -338,8 +378,8 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
   #project .project-bar :is(.tool-main, .tool-magnet, .tool-link, .tool-axis, .tool-mode, .project-zoom, .rule) { display:none }
   #project[data-sheet] .project-bar :is(.tool-minus, .tool-fit, .tool-plus) { display:none }
   #project[data-sheet] .project-bar .tool-down { display:grid }
-  .project-dock { grid-column:1; grid-row:4; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); padding:4px 4px calc(4px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--base) }
-  .project-dock button { display:grid; justify-items:center; align-content:center; gap:4px; height:50px; padding:0; border-radius:var(--r-field); background:none; color:var(--dim); font-size:11px }
+  .project-dock { grid-column:1; grid-row:4; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(max-content,1fr); overflow-x:auto; scrollbar-width:none; padding:4px 4px calc(4px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--base) }
+  .project-dock button { display:grid; justify-items:center; align-content:center; gap:4px; height:50px; padding:0 4px; border-radius:var(--r-field); background:none; color:var(--dim); font-size:11px }
   #project .project-dock svg { width:18px; height:18px }
   .project-dock button[aria-pressed=true] { background:var(--raised); color:var(--text) }
   .project-dock button[data-on] { color:var(--flash) }
@@ -446,8 +486,11 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 .project-card-open:hover > :first-child { filter:brightness(1.15) }
 .project-card b { overflow:hidden; font-size:13.5px; font-weight:600; text-overflow:ellipsis }
 .project-card small { color:var(--dim); font-size:12px; font-weight:400; font-variant-numeric:tabular-nums }
-.project-card > .quiet { position:absolute; top:6px; inset-inline-end:6px; height:28px; padding:0 11px; background:rgb(0 0 0 / .7); font-size:12px; opacity:0 }
-.project-card:hover > .quiet, .project-card > .quiet:focus-visible, .project-card > .quiet[data-sure] { opacity:1 }
+.project-card > .quiet { position:absolute; top:6px; inset-inline-end:6px; display:grid; place-items:center; min-width:28px; height:28px; padding:0 6px; background:rgb(0 0 0 / .7); font-size:12px; opacity:0 }
+.project-card > .quiet svg { width:16px; height:16px; fill:currentColor }
+.project-card:hover > .quiet, .project-card > .quiet:focus-visible, .project-card > .quiet[aria-expanded=true], .project-card > .quiet[data-sure] { opacity:1 }
+.project-card > .quiet[data-sure] { padding:0 11px }
+.project-card > input { position:absolute; inset-inline:0; top:calc(100% - 48px); height:30px; padding:0 8px; font-size:13.5px; font-weight:600 }
 .project-card > .quiet[data-sure] { background:var(--alarm); color:#000 }
 @media (hover:none) { .project-card > .quiet { opacity:1 } }
 @media (max-width:560px) { .project-model-main small { display:none } .project-window[open] { padding:16px } .project-cards { grid-template-columns:repeat(2,minmax(0,1fr)) } }
@@ -604,7 +647,7 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 [dir=rtl] .project-record-meter i { transform-origin:right }
 .project-record-shield { position:fixed; inset:0; z-index:61; display:grid; place-items:center }
 .project-record-shield b { font-size:min(30vh, 200px); font-weight:700; color:#fff; text-shadow:0 4px 40px rgb(0 0 0 / .7); font-variant-numeric:tabular-nums }
-:is(.project-record,.project-captions) .check input { flex:none; width:16px; height:16px; margin:0 }
+:is(.project-record,.project-captions,.project-export) .check input { flex:none; width:16px; height:16px; margin:0 }
 
 /* The way back out of a compound clip, over the timeline. */
 .project-trail { display:flex; align-items:center; gap:4px; min-width:0; padding:2px 12px 6px; overflow-x:auto; scrollbar-width:none; white-space:nowrap; font-size:12.5px }

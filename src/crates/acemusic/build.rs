@@ -54,7 +54,7 @@ fn fingerprint(hash: &mut Sha256, root: &Path, path: &Path) {
         }
     } else if matches!(
         path.extension().and_then(|s| s.to_str()),
-        Some("rs" | "html" | "css" | "js")
+        Some("rs" | "html" | "css" | "js" | "mjs")
     ) {
         println!("cargo:rerun-if-changed={}", path.display());
         let name = path.strip_prefix(root).unwrap().to_string_lossy();

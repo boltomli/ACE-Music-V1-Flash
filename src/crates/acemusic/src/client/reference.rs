@@ -153,7 +153,11 @@ impl Client<'_> {
         Ok(())
     }
 
-    fn wait_for_stems(&self, route: &str, running: impl Fn(&Value) -> bool) -> Result<Value> {
+    pub(super) fn wait_for_stems(
+        &self,
+        route: &str,
+        running: impl Fn(&Value) -> bool,
+    ) -> Result<Value> {
         let started = Instant::now();
         let mut reported = 0;
         loop {

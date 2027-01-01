@@ -10,6 +10,7 @@ from threading import Lock, Thread
 from time import perf_counter
 
 from .host.encoding import child_environment
+from .host.failure import cause_in
 from .host.logging_setup import get_logger
 
 log = get_logger("worker")
@@ -33,6 +34,8 @@ class Worker:
         self.name = name
         log.debug("spawning the {} worker: {}", name, subprocess.list2cmdline(command))
         self.log = logfile.open("ab")
+        # The log also holds what earlier processes wrote.
+        self.began = self.log.seek(0, 2)
         try:
             self.process = subprocess.Popen(
                 command,
@@ -114,10 +117,16 @@ class Worker:
             pass
         code = self.process.poll()
         reason = " (ended by the system, usually when memory runs out)" if code == -9 else ""
+        if cause := self.cause():
+            reason += f": {cause}"
         log.error(
             "the {} worker exited: {}{} (see {}); the next song starts it again", self.name, code, reason, self.log.name
         )
         raise RuntimeError(f"model worker exited: {code}{reason} (see {self.log.name}); the next song starts it again")
+
+    def cause(self):
+        """Why this process failed, by its own log, or None."""
+        return cause_in(self.log.name, self.began)
 
     def report_load(self, event):
         """Show each model's loading and measured load time while the worker starts."""
@@ -133,7 +142,7 @@ class Worker:
             reply = self.read()
             while reply.get("event") != "ready" and "ready" not in reply:
                 if "error" in reply or reply.get("event") == "error":
-                    raise RuntimeError(f"worker startup failed: {reply}")
+                    raise RuntimeError(f"worker startup failed: {reply.get('message') or reply.get('error') or reply}")
                 reply = self.read()
             self.ready = reply
             details = {

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::{
     fs,
     io::{Read, Seek, SeekFrom},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 /// Lines the page shows, and how much of each file is read for them.
@@ -32,7 +32,12 @@ fn tail(path: &Path) -> Option<String> {
 
 /// A graphics library names every program it compiles: hundreds of lines that say nothing.
 fn noise(line: &str) -> bool {
-    line.trim().is_empty() || line.starts_with("ggml_metal_library_compile_pipeline")
+    line.trim().is_empty() || line.starts_with("ggml_metal_library_compile_pipeline") || bar(line)
+}
+
+/// A progress bar, drawn many times over itself. A message may stand behind it.
+fn bar(line: &str) -> bool {
+    (line.contains("%|") || line.contains("% Completed")) && line.trim_end().ends_with(']')
 }
 
 fn faulty(line: &str) -> bool {
@@ -48,6 +53,59 @@ fn faulty(line: &str) -> bool {
     ]
     .iter()
     .any(|word| lower.contains(word))
+}
+
+/// The reason a program wrote before it ended: the line of an error, without what stands before it.
+fn fault(line: &str) -> Option<&str> {
+    let line = line.trim();
+    // Only what follows from another one.
+    if ["CancelledError", "BrokenPipeError", "ConnectionResetError"]
+        .iter()
+        .any(|name| line.starts_with(name))
+    {
+        return None;
+    }
+    if let Some(at) = line.find("memory allocation of ")
+        && line.contains("bytes failed")
+    {
+        return Some(&line[at..]);
+    }
+    for start in ["Fatal Python error: ", "Windows fatal exception: "] {
+        if line.starts_with(start) {
+            return Some(line);
+        }
+    }
+    if let Some(message) = line.strip_prefix("what():") {
+        return Some(message.trim());
+    }
+    let name = line.split_once(": ").map_or(line, |(name, _)| name);
+    let error = ["Error", "Exception"].iter().any(|end| name.ends_with(end));
+    (error
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.')))
+    .then_some(line)
+}
+
+/// The last such line of this service's log since `from`, when the model program could not say
+/// itself why it ended.
+pub(super) fn last_fault(from: u64) -> Option<String> {
+    last_fault_in(&service_log()?, from)
+}
+
+fn last_fault_in(path: &Path, from: u64) -> Option<String> {
+    let mut file = fs::File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
+    let from = if from > length { 0 } else { from };
+    file.seek(SeekFrom::Start(from.max(length.saturating_sub(TAIL))))
+        .ok()?;
+    let mut bytes = Vec::new();
+    file.take(TAIL).read_to_end(&mut bytes).ok()?;
+    let text = String::from_utf8_lossy(&bytes);
+    text.lines()
+        .rev()
+        .find_map(fault)
+        .map(|line| line.chars().take(400).collect())
 }
 
 fn ends_path(c: char) -> bool {
@@ -208,9 +266,15 @@ fn mail(word: &str) -> bool {
         .is_some_and(|(name, host)| !name.is_empty() && host.contains('.') && !host.contains('/'))
 }
 
+/// A message without names, private folders and keys.
+pub(super) fn clean(app: &App, text: &str) -> String {
+    Private::of(app).clean(text)
+}
+
 fn lines(app: &App, text: &str) -> Vec<String> {
     let private = Private::of(app);
     text.lines()
+        .map(|line| line.trim_end().rsplit('\r').next().unwrap_or_default())
         .filter(|line| !noise(line))
         .map(|line| private.clean(line))
         .collect()
@@ -252,13 +316,78 @@ fn system(app: &App) -> Value {
     add("Audio", &info["audio_backend"]);
     add("Precision", &info["flash_precision"]);
     add("Models are", &info["readiness"]);
+    let private = Private::of(app);
+    add(
+        "Cause",
+        &json!(info["failure"]["cause"].as_str().map(|c| private.clean(c))),
+    );
+    if let Some(one) = &app.smaller {
+        let steps = json!(one.steps);
+        let given_up: Vec<_> = ["no_drafter", "staged", "precision"]
+            .into_iter()
+            .filter(|step| steps[step] == true)
+            .collect();
+        add(
+            "Reduced after a failed start",
+            &json!(format!(
+                "{} ({})",
+                given_up.join(", "),
+                private.clean(&one.cause)
+            )),
+        );
+    }
     json!(rows)
+}
+
+/// The logs of the model processes.
+fn process_logs(app: &App) -> Vec<PathBuf> {
+    let mut own: Vec<_> = fs::read_dir(app.root.join("logs"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|kind| kind == "log"))
+        .collect();
+    own.sort();
+    own
+}
+
+/// Lines before the reason of a failure that a report shows of a model process's log.
+const BEFORE: usize = 12;
+
+/// Where `cause` stands in a log, with what was written before it.
+fn around<'a>(lines: &'a [String], cause: &str) -> &'a [String] {
+    let start: String = cause.trim_end_matches('…').chars().take(80).collect();
+    lines
+        .iter()
+        .rposition(|line| line.contains(&start))
+        .map_or(&[], |at| &lines[at.saturating_sub(BEFORE)..=at])
+}
+
+/// What the model process wrote before it failed: the service's log has only the reason.
+fn failed_process(app: &App) -> Vec<String> {
+    let info = app.info.lock().unwrap().clone();
+    let Some(cause) = info["failure"]["cause"].as_str() else {
+        return Vec::new();
+    };
+    let cause = Private::of(app).clean(cause);
+    for path in process_logs(app) {
+        let Some(text) = tail(&path) else { continue };
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let lines = lines(app, &text);
+        let found = around(&lines, &cause);
+        if !found.is_empty() {
+            return [&[format!("===== {name} =====")], found].concat();
+        }
+    }
+    Vec::new()
 }
 
 /// `GET /api/logs`: the last lines, for the page and for a report.
 pub(super) fn recent(app: &App, errors: bool) -> Result<Value> {
     let text = service_log().and_then(|path| tail(&path));
     let mut found = lines(app, text.as_deref().unwrap_or(""));
+    found.extend(failed_process(app));
     if errors {
         found.retain(|line| faulty(line));
     }
@@ -286,15 +415,7 @@ pub(super) fn export(app: &App) -> Result<String> {
         files.push(log.with_file_name("setup.log"));
         files.push(log);
     }
-    if let Ok(folder) = fs::read_dir(app.root.join("logs")) {
-        let mut own: Vec<_> = folder
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|kind| kind == "log"))
-            .collect();
-        own.sort();
-        files.extend(own);
-    }
+    files.extend(process_logs(app));
     for path in files {
         let Some(text) = tail(&path) else { continue };
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -352,6 +473,55 @@ mod tests {
         assert!(!faulty("12:32 | INFO | pipeline | decoder window 0-768"));
         assert!(noise("ggml_metal_library_compile_pipeline: loaded x"));
         assert!(!noise("Warmup dit: warmed"));
+        assert!(noise(
+            "Capturing CUDA graphs:  50%|█████     | 2/4 [00:01<00:01,  1.62it/s]"
+        ));
+        assert!(!noise(
+            "Loading: 100%|███| 1/1 [00:01<00:00]ValueError: no kernel image"
+        ));
+    }
+
+    #[test]
+    fn a_report_shows_what_came_before_the_reason() {
+        let lines: Vec<_> = (0..30)
+            .map(|n| format!("line {n}"))
+            .chain(["RuntimeError: CUDA error".into(), "after".into()])
+            .collect();
+        let found = around(&lines, "RuntimeError: CUDA error");
+        assert_eq!(found.len(), BEFORE + 1);
+        assert_eq!(found[0], "line 18");
+        assert!(around(&lines, "something else").is_empty());
+    }
+
+    #[test]
+    fn the_reason_of_a_program_that_ended_is_its_last_error() {
+        let path = std::env::temp_dir().join(format!("acemusic-fault-{}", std::process::id()));
+        let earlier = "RuntimeError: of an earlier start\n";
+        let write = |text: &str| fs::write(&path, format!("{earlier}{text}")).unwrap();
+        let from = earlier.len() as u64;
+        for (text, expected) in [
+            (
+                "Traceback (most recent call last):\n  File \"x.py\", line 1\ntorch.OutOfMemoryError: CUDA out of memory.\n",
+                Some("torch.OutOfMemoryError: CUDA out of memory."),
+            ),
+            // Issue 352: the allocator of a library ends the program by itself.
+            (
+                "12:01 | INFO | loading\nmemory allocation of 49807360 bytes failed\nBrokenPipeError: [Errno 32]\n",
+                Some("memory allocation of 49807360 bytes failed"),
+            ),
+            (
+                "Windows fatal exception: access violation\n\nCurrent thread:\n",
+                Some("Windows fatal exception: access violation"),
+            ),
+            ("12:01 | INFO | no Error here: fine\n", None),
+        ] {
+            write(text);
+            assert_eq!(last_fault_in(&path, from).as_deref(), expected, "{text}");
+        }
+        // The file was begun anew since then.
+        fs::write(&path, "ValueError: x\n").unwrap();
+        assert_eq!(last_fault_in(&path, 9999).as_deref(), Some("ValueError: x"));
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

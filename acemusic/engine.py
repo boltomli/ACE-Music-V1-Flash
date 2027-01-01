@@ -6,6 +6,7 @@ files and reports facts only after the corresponding write has completed.
 """
 
 import argparse
+from contextlib import contextmanager
 from copy import copy
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -25,6 +26,7 @@ import numpy as np
 from . import reference
 from .backend import add_model_arguments, worker_commands
 from .host.encoding import child_environment, utf8_streams
+from .host.failure import told
 from .host.logging_setup import configure, get_logger
 from .host.worker_startup import noninteractive_dll_errors
 from .lm.conditions import dit_language
@@ -253,15 +255,13 @@ class Executor:
         self.words_cancelled = Event()
         self.encoder = None  # the running encoder process
         self.encoding = False  # set for all of an encode, with any unloading and reloading of the models
-        # One separation at a time, apart from exports and transcriptions.
+        # One Studio task or clip of the editor at a time, apart from exports and transcriptions:
+        # its ID, its audio.cpp server, and the IDs of those given up.
         self.separation_lock = Lock()
-        self.separation_server = None
-        # Speech and sounds for the editor: the model, the clip being made, clips given up.
-        self.voice = None
-        self.speaking = None
+        self.working = self.separation_server = None
         self.unwanted = set()
-        # Set by a cancel: stops the running server and any later piece from starting one.
-        self.tool_cancelled = Event()
+        # Speech and sounds for the editor.
+        self.voice = None
         # One playback worker owns the scalar gains. Never cache a mapped file.
         self.playback_gains = {}
         self.warmup_started = perf_counter()
@@ -365,14 +365,13 @@ class Executor:
                 self.info.update(
                     readiness="ready",
                     model=MODEL,
-                    lm_backend=None if self.step10 else self.pipeline.backend,
                     audio_backend="mlx" if mlx else "pytorch",
                     audio_device=self.pipeline.device,
                     # The web client uses mode="live" for a connected service.
                     streaming=bool(self.step_dit),
-                    staged=self.pipeline.staged,
                     dit_window_frames=None,
                 )
+                self.refresh_info()
                 return
             commands = (
                 json.loads(self.args.commands.read_text(encoding="utf-8"))
@@ -416,6 +415,7 @@ class Executor:
             else:
                 log.opt(exception=error).error("model warm-up failed: {}", error)
             self.info["readiness"] = "failed"
+            self.info["cause"] = getattr(self.pipeline, "why", told)(error)
             if getattr(self.args, "lora", None) or getattr(self.args, "dit_lora", None):
                 self.info["lora_error"] = str(error)[:500]
         finally:
@@ -469,11 +469,10 @@ class Executor:
             and actual[-1][0] < actual[-1][1] <= expected[-1][1]
         )
         if session.status != "complete" or not same:
-            detail = next(
-                (event["message"] for event in session.events if event["event"] == "error"),
-                actual,
-            )
-            raise RuntimeError(f"warmup {session.status}, expected {expected}, got {detail}")
+            for event in session.events:
+                if event["event"] == "error":
+                    raise RuntimeError(event["message"])
+            raise RuntimeError(f"warmup {session.status}, expected {expected}, got {actual}")
 
     def capabilities(self):
         """Read current worker metadata without owning HTTP or service task state."""
@@ -490,6 +489,11 @@ class Executor:
 
     def refresh_info(self):
         if self.whole_song:
+            # Where vLLM turns out not to run, PyTorch goes on in its place.
+            backend = None if self.step10 else self.pipeline.backend
+            self.info.update(lm_backend=backend, staged=self.pipeline.staged)
+            if backend not in (None, "mlx") and not (self.audiocpp or self.api_model):
+                self.info["lm_precision"] = f"{self.pipeline.bits}-bit"
             return
         lm = self.pipeline.workers.get("lm")
         audio = self.pipeline.workers.get("dit")
@@ -717,29 +721,24 @@ class Executor:
             # Each range reads committed samples and has its own destination file.
             # An export or transcription can hold media_lock for minutes.
             return self.media(op, data)
-        if op == "separate_cancel":
-            return {"cancelled": self.cancel_tool()}
+        if op in ("separate_cancel", "speak_cancel"):
+            return {"cancelled": self.cancel_tool(data["job"])}
         if op == "separate":
-            with self.separation_lock:
-                self.tool_cancelled.clear()
+            with self.tool(data["job"]):
                 return self.separate(data)
         if op == "write_words_cancel":
             self.words_cancelled.set()
             return {}
         if op == "write_words":
             return self.write_words(data)
-        if op == "speak_cancel":
-            return {"cancelled": self.cancel_speech(data["job"])}
         if op == "speak":
-            with self.separation_lock:
+            with self.tool(data["job"], speaks=True):
                 return self.speak(data)
         if op == "listen":
-            with self.separation_lock:
+            with self.tool(data["job"]):
                 return self.listen(data)
         if op == "track_task":
-            # One audio.cpp model process at a time, the same lock as separation.
-            with self.separation_lock:
-                self.tool_cancelled.clear()
+            with self.tool(data["job"]):
                 return self.track_task(data)
         with self.media_lock:
             return self.media(op, data)
@@ -752,14 +751,33 @@ class Executor:
             if self.info["readiness"] != "ready":
                 raise ValueError("Models are not ready")
             log.info("starting an assignment of {} song(s)", len(data["jobs"]))
-            sessions = [self.computation(spec) for spec in data["jobs"]]
-            for session, spec in zip(sessions, data["jobs"]):
+            self.rest_voice()
+            sessions, unreadable = [], []
+            for spec in data["jobs"]:
+                session = self.computation(dict(spec, checkpoint=None))
+                try:
+                    if spec.get("checkpoint"):
+                        session.load(spec["checkpoint"])
+                except Exception as error:
+                    unreadable.append((session, error))
+                    continue
                 session.cancelled.clear()
                 if spec.get("cancel"):
                     session.cancelled.set()
-            self.executions = {s.id: s for s in sessions}
-            self.thread = Thread(target=self.execute, args=(sessions,))
-            self.thread.start()
+                sessions.append(session)
+            # Only the song whose saved files cannot be read fails; refusing the assignment would
+            # leave the service without work until it is started again.
+            for session, error in unreadable:
+                log.opt(exception=error).error("song {} cannot be continued: {}", session.id, error)
+                session.status = "failed"
+                session.fact("progress", data={"event": "error", "message": str(error)})
+                session.fact("finished", outcome="failed")
+            if sessions:
+                self.executions = {s.id: s for s in sessions}
+                self.thread = Thread(target=self.execute, args=(sessions,))
+                self.thread.start()
+            else:
+                self.publish(dict(version=PROTOCOL, kind="idle"))
         return {"accepted": True}
 
     def cancel_assignment(self, data):
@@ -1101,8 +1119,9 @@ class Executor:
                 self.pipeline.workers["lm"] = self.warm_lm(previous_bits)
             self.refresh_info()
             self.info["readiness"] = "ready"
-        except Exception:
+        except Exception as error:
             self.info["readiness"] = "failed"
+            self.info["cause"] = getattr(self.pipeline, "why", told)(error)
             raise
         finally:
             self.warmup_finished = perf_counter()
@@ -1214,28 +1233,47 @@ class Executor:
             self.playback_gains[key] = gain
         return self.playback_gains[key]
 
+    @contextmanager
+    def tool(self, job, speaks=False):
+        """One Studio task or clip of the editor, when its turn comes."""
+        with self.separation_lock:
+            self.working = job
+            try:
+                self.check_tool()
+                if not speaks:
+                    self.rest_voice()
+                yield
+            finally:
+                self.working = self.separation_server = None
+                self.unwanted.discard(job)
+
+    def check_tool(self):
+        if self.shutting_down.is_set() or self.working in self.unwanted:
+            raise RuntimeError("Cancelled")
+
     def remember_tool(self, server):
         """Called with each audio.cpp server of a Studio task before it starts."""
-        if self.tool_cancelled.is_set():
-            # A cancel between two pieces: start no more servers.
-            raise RuntimeError("Cancelled")
         self.separation_server = server
+        # A cancel between two pieces: start no more servers.
+        self.check_tool()
 
-    def cancel_tool(self):
-        """Stop the running Studio task now: kill its audio.cpp server mid-chunk."""
-        self.tool_cancelled.set()
+    def cancel_tool(self, job=None):
+        """Stop this task now, killing its audio.cpp server mid-chunk, or keep it from beginning.
+
+        Without a name it is the one that runs. Whether a server was stopped."""
+        if job is not None:
+            self.unwanted.add(job)
+        # Read before the name: a server found here never belongs to a later task.
         server = self.separation_server
-        if server is not None:
-            server.interrupt()
-        return server is not None
+        if server is None or job not in (None, self.working):
+            return False
+        server.interrupt()
+        return True
 
-    def cancel_speech(self, job):
-        """Stop one clip of the editor, whether it is being made or still waits."""
-        self.unwanted.add(job)
-        if self.speaking == job and self.separation_server is not None:
-            self.separation_server.interrupt()
-            return True
-        return False
+    def rest_voice(self):
+        """A speech model that waits for another line leaves the memory to what begins now."""
+        if self.voice is not None:
+            self.voice.leave()
 
     def speak(self, data):
         """One line of speech or one sound for the editor, written as a file of its project."""
@@ -1243,34 +1281,21 @@ class Executor:
 
         from .backend import audiocpp as cpp
 
-        job = data["job"]
         output = Path(data["output"]).resolve()
         if self.root.resolve().parent / "projects" not in output.parents:
             raise ValueError("Output outside the projects")
         started = perf_counter()
-        self.tool_cancelled.clear()
-        self.speaking = job
-
-        def remember(server):
-            if job in self.unwanted:
-                raise RuntimeError("Cancelled")
-            self.remember_tool(server)
-
-        try:
-            self.voice = self.voice or cpp.Voice()
-            pcm = self.voice.make(
-                data["recipe"], data["server"], data["text"], data.get("options") or {}, data.get("seconds"), remember
-            )
-            if data["recipe"]["kind"] == "tts":
-                pcm = cpp.quiet_ends(pcm)
-            if not len(pcm) or not float(np.abs(pcm).max()) > 0:
-                raise RuntimeError("The model returned silence")
-            output.parent.mkdir(parents=True, exist_ok=True)
-            sf.write(str(output), np.clip(pcm, -1, 1), 48000, subtype="PCM_16", format="WAV")
-        finally:
-            self.speaking = None
-            self.separation_server = None
-            self.unwanted.discard(job)
+        self.voice = self.voice or cpp.Voice()
+        pcm = self.voice.make(
+            data["recipe"], data["server"], data["text"], data.get("options") or {}, data.get("seconds"),
+            self.remember_tool,
+        )
+        if data["recipe"]["kind"] == "tts":
+            pcm = cpp.quiet_ends(pcm)
+        if not len(pcm) or not float(np.abs(pcm).max()) > 0:
+            raise RuntimeError("The model returned silence")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        sf.write(str(output), np.clip(pcm, -1, 1), 48000, subtype="PCM_16", format="WAV")
         return {"samples": len(pcm), "seconds": round(perf_counter() - started, 2)}
 
     def listen(self, data):
@@ -1280,31 +1305,18 @@ class Executor:
         from .backend import audiocpp as cpp
         from .captions import captions
 
-        job, source = data["job"], Path(data["file"]).resolve()
+        source = Path(data["file"]).resolve()
         if self.root.resolve().parent / "projects" not in source.parents:
             raise ValueError("File outside the projects")
         started = perf_counter()
-        self.tool_cancelled.clear()
-        self.speaking = job
-
-        def remember(server):
-            if job in self.unwanted:
-                raise RuntimeError("Cancelled")
-            self.remember_tool(server)
-
-        try:
-            audio, rate = sf.read(str(source), dtype="float32", always_2d=True)
-            heard = {"text": "", "words": [], "language": None}
-            if len(audio) and float(np.abs(audio).max()) > 1e-3:
-                with TemporaryDirectory(prefix="ace-listen-") as temp:
-                    heard = cpp.lyrics(
-                        data["recipe"], data["server"], audio, temp, remember, data["recipe"].get("vad"),
-                        data.get("language"), rate,
-                    )
-        finally:
-            self.speaking = None
-            self.separation_server = None
-            self.unwanted.discard(job)
+        audio, rate = sf.read(str(source), dtype="float32", always_2d=True)
+        heard = {"text": "", "words": [], "language": None}
+        if len(audio) and float(np.abs(audio).max()) > 1e-3:
+            with TemporaryDirectory(prefix="ace-listen-") as temp:
+                heard = cpp.lyrics(
+                    data["recipe"], data["server"], audio, temp, self.remember_tool, data["recipe"].get("vad"),
+                    data.get("language"), rate,
+                )
         return {
             "lines": captions(heard["text"], heard["words"]), "language": heard["language"],
             "seconds": round(perf_counter() - started, 2),
@@ -1541,6 +1553,7 @@ class Executor:
         # These are computations over Rust-selected files, with no library/settings writes.
         from .audio_output import (
             committed_pcm,
+            convert,
             write_audio,
             write_pcm_range,
         )
@@ -1558,6 +1571,10 @@ class Executor:
             except (ValueError, RuntimeError, OSError) as error:
                 result.update(ready=False, error=str(error))
             return result
+        if op == "convert":
+            # The mix of a project, which the page has made, in the format somebody asked for.
+            convert(data["source"], data["file"], data["format"])
+            return {"file": data["file"]}
         directory = self.root / data["id"]
         if op == "upload":
             content = (directory / "upload").read_bytes()
@@ -1830,6 +1847,7 @@ def main():
                 "upload",
                 "export",
                 "track_export",
+                "convert",
                 "reference",
                 "mixdown",
                 "cover",
@@ -1856,10 +1874,9 @@ def main():
         encoder = executor.encoder
         if encoder is not None:
             encoder.terminate()
-        tools.shutdown(wait=True)
-        words.shutdown(wait=True)
-        playback.shutdown(wait=True)
-        slow.shutdown(wait=True)
+        # What still waits is not begun.
+        for pool in (tools, words, playback, slow):
+            pool.shutdown(wait=True, cancel_futures=True)
         executor.close()
 
 

@@ -16,7 +16,7 @@ use std::{
     env, fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
-    sync::LazyLock,
+    sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -130,13 +130,21 @@ fn keyed() -> Vec<&'static Provider> {
 impl Model {
     /// Who runs it now: the first provider with a key that has it.
     fn provider(&self) -> Option<&'static Provider> {
-        keyed()
-            .into_iter()
-            .find(|provider| self.at.contains_key(&provider.id))
+        self.among(&keyed())
+    }
+
+    fn among(&self, keyed: &[&'static Provider]) -> Option<&'static Provider> {
+        let mut keyed = keyed.iter().copied();
+        keyed.find(|provider| self.at.contains_key(&provider.id))
     }
 
     pub fn ready(&self) -> bool {
         self.provider().is_some()
+    }
+
+    /// The name of the provider that is paid for it now.
+    pub fn paid_to(&self) -> Option<&'static str> {
+        self.provider().map(|provider| provider.name.as_str())
     }
 
     /// Refuse without a key, in words that say what to do.
@@ -147,7 +155,11 @@ impl Model {
 
     /// Whether a clip can end with a picture, at the provider that would run it.
     pub fn last(&self) -> bool {
-        let offer = match self.provider() {
+        self.last_at(self.provider())
+    }
+
+    fn last_at(&self, provider: Option<&Provider>) -> bool {
+        let offer = match provider {
             Some(provider) => self.at.get(&provider.id),
             None => CATALOG
                 .providers
@@ -210,19 +222,48 @@ fn key(provider: &Provider) -> Option<String> {
 /// Keep a provider's key; an empty one removes it.
 pub fn save_key(id: &str, key: &str) -> Result<()> {
     ensure!(provider(id).is_some(), "Unknown provider: {id}");
-    let key = key.trim();
+    keep_key(id, key)
+}
+
+/// The key saved under an id, for the providers of language models (`language_providers.rs`).
+pub(crate) fn saved_key(id: &str) -> Option<String> {
+    let key = saved_keys()[id].as_str()?.trim().to_owned();
+    (!key.is_empty()).then_some(key)
+}
+
+/// Whether a provider of videos or songs has its key under this id.
+pub(crate) fn uses_key(id: &str) -> bool {
+    provider(id).is_some()
+}
+
+/// Refuse what cannot be a key. Some providers sign theirs, which makes them long.
+pub(crate) fn check_form(key: &str) -> Result<()> {
     ensure!(
-        key.len() <= 500 && key.bytes().all(|b| b.is_ascii_graphic()),
+        key.len() <= 4096 && key.bytes().all(|b| b.is_ascii_graphic()),
         "This is not an API key"
     );
-    let mut keys = saved_keys();
+    Ok(())
+}
+
+/// Keep a key under an id; an empty one removes it.
+pub(crate) fn keep_key(id: &str, key: &str) -> Result<()> {
+    keep_key_in(&keys_path(), id, key)
+}
+
+fn keep_key_in(path: &Path, id: &str, key: &str) -> Result<()> {
+    // Two pages may save at the same time, and the file holds the keys of all.
+    static WRITE: Mutex<()> = Mutex::new(());
+    let _write = WRITE.lock().unwrap();
+    let key = key.trim();
+    check_form(key)?;
+    let mut keys = settings::to_change(path).context("The key could not be saved")?;
     let entries = keys.as_object_mut().expect("the keys are an object");
     if key.is_empty() {
         entries.remove(id);
     } else {
         entries.insert(id.into(), json!(key));
     }
-    write_private(&keys_path(), &serde_json::to_vec(&keys)?).context("The key could not be saved")
+    write_private(path, &serde_json::to_vec(&keys)?).context("The key could not be saved")
 }
 
 /// Ask the ACE Music API whether it knows a key, which costs nothing, so that a mistyped one is
@@ -305,19 +346,21 @@ pub fn providers() -> Value {
 
 /// The models beside those of this computer; one that a key opens counts as installed.
 pub fn cards() -> Vec<Value> {
+    // The keys are read once for all of them.
+    let keyed = keyed();
     CATALOG
         .models
         .iter()
         .map(|model| {
             let (width, height) = model.fit(1).expect("every model makes wide video");
-            let provider = model.provider();
+            let provider = model.among(&keyed);
             json!({
                 "id": model.id, "family": model.id, "title": model.title, "name": model.title,
                 "license": "", "tags": [], "recommended": model.recommended,
                 "download": 0, "installed": provider.is_some(), "online": true,
                 "provider": provider.map(|provider| &provider.id),
                 "square": model.square,
-                "last": model.last(),
+                "last": model.last_at(provider),
                 "video": {"seconds": model.seconds, "lengths": model.lengths, "width": width, "height": height},
             })
         })
@@ -348,8 +391,45 @@ fn duration(usual: &Value, seconds: u32) -> Value {
     }
 }
 
-/// Why a service refused, in its own words where it gives any.
-fn reason(reply: &Value) -> Option<String> {
+/// Why there was no answer, without the words of programmers where it can be told.
+pub(crate) fn no_answer(error: &ureq::Error) -> String {
+    use io::ErrorKind;
+    // What the layers below have to say is not in their types.
+    let told = error.to_string();
+    let known = match error {
+        ureq::Error::Timeout(_) => "no answer in time",
+        ureq::Error::HostNotFound => "the server was not found",
+        ureq::Error::ConnectionFailed | ureq::Error::ConnectProxyFailed(_) => "no connection",
+        _ if told.contains("invalid peer certificate") => "its certificate is not valid",
+        _ if told.contains("corrupt message") => "it does not speak https",
+        // Unix says it in words, Windows in numbers.
+        _ if told.contains("failed to lookup address") => "the server was not found",
+        ureq::Error::Io(error) => match (error.kind(), error.raw_os_error()) {
+            (_, Some(11001..=11004)) if cfg!(windows) => "the server was not found",
+            (ErrorKind::TimedOut | ErrorKind::WouldBlock, _) => "no answer in time",
+            (
+                ErrorKind::ConnectionRefused
+                | ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::NotConnected
+                | ErrorKind::HostUnreachable
+                | ErrorKind::NetworkUnreachable
+                | ErrorKind::NetworkDown
+                | ErrorKind::AddrNotAvailable
+                | ErrorKind::BrokenPipe
+                | ErrorKind::UnexpectedEof,
+                _,
+            ) => "no connection",
+            _ => return told,
+        },
+        _ => return told,
+    };
+    known.into()
+}
+
+/// Why a service refused, in its own words where it gives any. Some repeat the key they refuse,
+/// which is taken out before the text is cut: a part of it would not be found any more.
+pub(crate) fn reason(reply: &Value, key: &str) -> Option<String> {
     let said = |value: &Value| value.as_str().map(String::from);
     said(&reply["error"]["message"])
         .or_else(|| said(&reply["error"]))
@@ -358,6 +438,10 @@ fn reason(reply: &Value) -> Option<String> {
         .or_else(|| said(&reply["detail"][0]["msg"]))
         .or_else(|| said(&reply["message"]))
         .filter(|text| !text.trim().is_empty())
+        .map(|text| match key {
+            "" => text,
+            key => text.replace(key, "…"),
+        })
         .map(|text| text.chars().take(300).collect())
 }
 
@@ -393,7 +477,8 @@ impl Service {
             None => self.agent.run(request.body(())?),
         };
         let mut reply = sent.map_err(|error| {
-            anyhow::anyhow!("{} could not be reached: {error}", self.provider.name)
+            let why = no_answer(&error);
+            anyhow::anyhow!("{} could not be reached: {why}", self.provider.name)
         })?;
         let status = reply.status().as_u16();
         let value: Value = reply.body_mut().read_json().unwrap_or(Value::Null);
@@ -404,7 +489,7 @@ impl Service {
         Ok(if (200..300).contains(&status) {
             Ok(value)
         } else {
-            let said = reason(&value).unwrap_or_else(|| format!("error {status}"));
+            let said = reason(&value, &self.key).unwrap_or_else(|| format!("error {status}"));
             Err(match status {
                 401 => anyhow::anyhow!("{} did not accept the API key", self.provider.name),
                 _ => self.fault(&said),
@@ -412,9 +497,9 @@ impl Service {
         })
     }
 
-    /// What a service said; some repeat the key they refused.
+    /// What a service said, as `reason` gives it.
     fn fault(&self, said: &str) -> anyhow::Error {
-        anyhow::anyhow!("{}: {}", self.provider.name, said.replace(&self.key, "…"))
+        anyhow::anyhow!("{}: {said}", self.provider.name)
     }
 
     /// WaveSpeedAI takes pictures by address: put one where it keeps files for its models. The
@@ -562,10 +647,11 @@ impl Service {
             }
             "wavespeed" => {
                 let reply = post(name, &body)?;
-                let task = id(&reply["data"]["id"]).map_err(|error| match reason(&reply) {
-                    Some(said) if reply["code"] != 200 => self.fault(&said),
-                    _ => error,
-                })?;
+                let task =
+                    id(&reply["data"]["id"]).map_err(|error| match reason(&reply, &self.key) {
+                        Some(said) if reply["code"] != 200 => self.fault(&said),
+                        _ => error,
+                    })?;
                 Ok(Job::at(&format!("{base}/predictions/{task}/result"), None))
             }
             _ => {
@@ -613,7 +699,8 @@ impl Service {
             .unwrap_or_default(),
             "completed" | "failed" | "cancelled" | "canceled" | "aborted" | "expired"
             | "timeout" | "deleted" => {
-                let said = reason(inner).unwrap_or_else(|| "the clip was not made".into());
+                let said =
+                    reason(inner, &self.key).unwrap_or_else(|| "the clip was not made".into());
                 return Err(self.fault(&said));
             }
             _ => return Ok(None),
@@ -867,9 +954,34 @@ mod tests {
                 "Timed out",
             ),
         ] {
-            assert_eq!(reason(&reply).as_deref(), Some(said));
+            assert_eq!(reason(&reply, "").as_deref(), Some(said));
         }
-        assert_eq!(reason(&Value::Null), None);
+        assert_eq!(reason(&Value::Null, ""), None);
+        // The end of the text would cut the key in two.
+        let long = json!({"error": format!("{} secret-key", "x".repeat(295))});
+        let said = reason(&long, "secret-key").unwrap();
+        assert!(said.ends_with(" …") && !said.contains("sec"), "{said}");
+    }
+
+    #[test]
+    fn a_damaged_file_of_keys_is_not_written_over() {
+        let folder = env::temp_dir().join(format!("acemusic-keys-{}", uuid::Uuid::new_v4()));
+        let path = folder.join("keys.json");
+        keep_key_in(&path, "one", "first").unwrap();
+        keep_key_in(&path, "two", "second").unwrap();
+        let whole = fs::read_to_string(&path).unwrap();
+        let damaged = &whole[..whole.len() - 1];
+        fs::write(&path, damaged).unwrap();
+        keep_key_in(&path, "three", "third").unwrap();
+        let aside = folder.join("keys-damaged-1.json");
+        assert_eq!(fs::read_to_string(aside).unwrap(), damaged);
+        assert_eq!(fs::read_to_string(&path).unwrap(), r#"{"three":"third"}"#);
+        // One that cannot be read at all is left as it is.
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(keep_key_in(&path, "four", "fourth").is_err());
+        assert!(path.is_dir());
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[cfg(unix)]

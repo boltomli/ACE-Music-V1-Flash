@@ -14,9 +14,24 @@ The app keeps drafts separate by task. The library and export formats are shared
 
 ## Desktop setup
 
-Setup offers Metal on Apple silicon and a portable CPU engine on Windows and Linux. Install a separate compatible build for CUDA. The app checks the engine against the SHA-256 in its distribution. The engine and model weights have separate licenses. [Model packages and licenses](catalog/models.md)
+Setup offers Metal on Apple silicon and a portable CPU engine on Windows and Linux, with a second engine for [graphics cards](#graphics-cards). The app checks the engine against the SHA-256 in its distribution. The engine and model weights have separate licenses. [Model packages and licenses](catalog/models.md)
 
 Follow the [model guide](MODELS.md#install-and-switch) to install a model from its card. Setup shows the combined size when known. For other repositories it checks the files when you start the download. If a lookup fails, check access to Hugging Face and click **Retry**. The source build below is optional.
+
+## Graphics cards
+
+On Windows and Linux, the desktop app runs audio.cpp models on the graphics card by itself: any NVIDIA, AMD or Intel card with at least 3 GB of its own memory. Setup adds a second engine for it, about 50 MB, next to the CPU engine. It uses Vulkan, which comes with the normal graphics driver. An app that already has the CPU engine fetches the second one in the background after an update.
+
+If the engine crashes on the card, the app tries once more without the driver's matrix extensions, and then uses the processor until it is started again. A task that needs more graphics memory than is free runs on the processor. Speech models and computers whose graphics are part of the processor use the CPU engine.
+
+Recipes do not change: `"backend": "cpu"` stands for the engines of the app. Add `"graphics": false` to a recipe to keep its model on the processor. The first task of a model takes longer, because the driver prepares its programs once.
+
+| Model | Task | Processor | Card, first time | Card, afterwards | Graphics memory |
+| --- | --- | --- | --- | --- | --- |
+| HTDemucs | 60 s of a song | 77.8 s | 11.6 s | 4.3 s | 0.5 GB |
+| MOSS-SoundEffect | a sound of 5 s | more than 30 min | 28.9 s | 17.0 s | 5.2 GB |
+
+Measured on 2026-12-29 on Linux with an NVIDIA H100 (driver 580.196) and four threads of a Xeon Platinum 8468. AMD and Intel cards, and Windows with any card, have not been measured. A model that does not finish within 30 minutes is stopped with a message that says so.
 
 ## Install from the project checkout
 

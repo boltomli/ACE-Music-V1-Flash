@@ -39,7 +39,8 @@ const modelLicenses = (() => {
     writers: ['llama.cpp · MIT', 'https://github.com/ggml-org/llama.cpp/blob/master/LICENSE'],
   };
   function beside(name, cards) {
-    return [link(...engines[name]), ...cards.map(card => link(`${card.name} · ${card.license}`, card.page))];
+    // pi has no engine beside it.
+    return [...(engines[name] ? [link(...engines[name])] : []), ...cards.map(card => link(`${card.name} · ${card.license}`, card.page))];
   }
 
   function running(info, title) {

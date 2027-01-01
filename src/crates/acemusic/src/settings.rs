@@ -2,7 +2,12 @@
 //! the model and song folders, the launch choices and whether setup has been completed.
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::{fs, io, path::PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
 
 /// A recipe is selected by local ID only. Never accept a path or executable from HTTP.
 pub fn valid_audiocpp_id(id: &str) -> bool {
@@ -16,17 +21,45 @@ pub fn path() -> PathBuf {
     crate::address::config_dir().join("settings.json")
 }
 
-fn read_file(path: &std::path::Path) -> Option<Value> {
-    serde_json::from_slice(&fs::read(path).ok()?).ok()
-}
-
 /// The saved settings; an empty object when none were saved.
 pub fn read() -> Value {
-    let mut saved = read_file(&path())
-        .filter(Value::is_object)
-        .unwrap_or_else(|| json!({}));
+    parsed(&fs::read(path()).unwrap_or_default())
+}
+
+fn parsed(bytes: &[u8]) -> Value {
+    let mut saved = object(bytes).unwrap_or_else(|| json!({}));
     retain_launch_fields(&mut saved);
     saved
+}
+
+fn object(bytes: &[u8]) -> Option<Value> {
+    serde_json::from_slice(bytes).ok().filter(Value::is_object)
+}
+
+/// What a file holds that is about to be written again with a change. A damaged one is set aside
+/// under another name first: what it held cannot be read here, but it must not be gone.
+pub(crate) fn to_change(path: &Path) -> io::Result<Value> {
+    let bytes = match fs::read(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(json!({})),
+        bytes => bytes?,
+    };
+    if let Some(saved) = object(&bytes) {
+        return Ok(saved);
+    }
+    if !bytes.trim_ascii().is_empty() {
+        let name = path.file_stem().unwrap_or_default().to_string_lossy();
+        let aside = (1..)
+            .map(|n| path.with_file_name(format!("{name}-damaged-{n}.json")))
+            .find(|aside| !aside.exists())
+            .expect("a free name");
+        fs::rename(path, &aside)?;
+        eprintln!(
+            "{} is damaged; it was kept as {}",
+            path.display(),
+            aside.display()
+        );
+    }
+    Ok(json!({}))
 }
 
 /// What stands on the desktop while the desktop client's window is minimized: a pet, a mini
@@ -154,9 +187,21 @@ fn retain_launch_fields(saved: &mut Value) {
 
 /// Replace the given top-level fields and keep the others; a null removes a field.
 pub fn merge(values: &Value) -> io::Result<()> {
-    let path = path();
+    merge_into(&path(), values)
+}
+
+fn merge_into(path: &Path, values: &Value) -> io::Result<()> {
+    // The file is read, changed and written back. Requests do that at the same time, and so do
+    // other programs of ours: one at a time, or the change of one undoes that of another.
+    static CHANGE: Mutex<()> = Mutex::new(());
+    let _change = CHANGE.lock().unwrap_or_else(|error| error.into_inner());
     fs::create_dir_all(path.parent().expect("the settings file has a folder"))?;
-    let mut saved = read();
+    let lock = fs::File::create(path.with_extension("lock"))?;
+    // Not every network drive has locks; there it goes on without.
+    let _ = fs2::FileExt::lock_exclusive(&lock);
+    // Settings that are there but cannot be read now must not be replaced by these fields alone.
+    let mut saved = to_change(path)?;
+    retain_launch_fields(&mut saved);
     for (key, value) in values.as_object().into_iter().flatten() {
         if value.is_null() {
             saved
@@ -169,7 +214,25 @@ pub fn merge(values: &Value) -> io::Result<()> {
     }
     let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
     fs::write(&temporary, serde_json::to_vec_pretty(&saved)?)?;
-    fs::rename(temporary, path)
+    // Windows refuses while another program, a virus scanner for example, has the file open.
+    let mut attempts = 0;
+    let moved = loop {
+        match fs::rename(&temporary, path) {
+            Err(error)
+                if cfg!(windows)
+                    && attempts < 20
+                    && (error.kind() == io::ErrorKind::PermissionDenied
+                        || error.raw_os_error() == Some(32)) =>
+            {
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            result => break result,
+        }
+    };
+    moved.inspect_err(|_| {
+        let _ = fs::remove_file(&temporary);
+    })
 }
 
 /// Keep the last working selection until the new executor reports ready.
@@ -400,6 +463,75 @@ mod tests {
         assert_eq!(saved["pending_model"]["requested"]["launch"], launch);
         assert_eq!(saved["models"], "music");
         assert_eq!(saved["unrelated"], true);
+    }
+
+    #[test]
+    fn changes_made_at_the_same_time_all_stay() {
+        let folder =
+            std::env::temp_dir().join(format!("acemusic-settings-{}", uuid::Uuid::new_v4()));
+        let path = folder.join("settings.json");
+        std::thread::scope(|scope| {
+            for writer in 0..8 {
+                let path = &path;
+                scope.spawn(move || {
+                    for turn in 0..20 {
+                        merge_into(path, &json!({format!("{writer}-{turn}"): turn})).unwrap();
+                    }
+                });
+            }
+        });
+        let saved = parsed(&fs::read(&path).unwrap());
+        assert_eq!(saved.as_object().unwrap().len(), 160);
+        merge_into(&path, &json!({"0-0": null})).unwrap();
+        assert_eq!(
+            parsed(&fs::read(&path).unwrap()).as_object().unwrap().len(),
+            159
+        );
+        // Settings that cannot be read are not replaced.
+        let folder_there = folder.join("other.json");
+        fs::create_dir(&folder_there).unwrap();
+        assert!(merge_into(&folder_there, &json!({"a": 1})).is_err());
+        let mut left: Vec<_> = fs::read_dir(&folder)
+            .unwrap()
+            .map(|one| one.unwrap().file_name())
+            .collect();
+        left.sort();
+        assert_eq!(
+            left,
+            ["other.json", "other.lock", "settings.json", "settings.lock"]
+        );
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_beside_the_new_one() {
+        let folder =
+            std::env::temp_dir().join(format!("acemusic-settings-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("settings.json");
+        let kept = || -> Vec<String> {
+            let mut names: Vec<_> = fs::read_dir(&folder)
+                .unwrap()
+                .map(|one| one.unwrap().path())
+                .filter(|one| one.to_string_lossy().contains("damaged"))
+                .map(|one| fs::read_to_string(one).unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        for text in ["{\"models\": \"/music\", \"lang", "[1, 2]"] {
+            fs::write(&path, text).unwrap();
+            merge_into(&path, &json!({"a": 1})).unwrap();
+            assert_eq!(parsed(&fs::read(&path).unwrap()), json!({"a": 1}));
+        }
+        assert_eq!(kept(), ["[1, 2]", "{\"models\": \"/music\", \"lang"]);
+        // There is nothing to keep of an empty file, and a good one is changed in place.
+        fs::write(&path, "").unwrap();
+        merge_into(&path, &json!({"a": 1})).unwrap();
+        merge_into(&path, &json!({"b": 2})).unwrap();
+        assert_eq!(parsed(&fs::read(&path).unwrap()), json!({"a": 1, "b": 2}));
+        assert_eq!(kept().len(), 2);
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

@@ -298,12 +298,12 @@ impl Addons {
             }
             let profile = profile.preferred();
             if !prepared.contains(&profile) {
-                profile.prepare(&mut log)?;
+                profile.prepare_until(cancel, &mut log)?;
                 prepared.push(profile);
             }
         }
         if self.sheetsage2 && !cancel.load(Ordering::Relaxed) {
-            install_sheetsage2(root, &mut log)?;
+            install_sheetsage2(root, cancel, &mut log)?;
         }
         if cancel.load(Ordering::Relaxed) {
             return Err(fetch::Cancelled.into());
@@ -360,7 +360,11 @@ pub fn sheet_ready(models: &Path) -> bool {
         && sheet.files_present(models)
 }
 
-fn install_sheetsage2(models: &Path, progress: &mut impl FnMut(&str)) -> Result<()> {
+fn install_sheetsage2(
+    models: &Path,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(&str),
+) -> Result<()> {
     let root = models.join("sheetsage2");
     fs::create_dir_all(&root)?;
     let lock = fs::OpenOptions::new()
@@ -396,7 +400,7 @@ fn install_sheetsage2(models: &Path, progress: &mut impl FnMut(&str)) -> Result<
         }
         create.arg(&venv);
         runtime::python_mirror(&mut create, 0);
-        runtime::run(&mut create, progress)?;
+        runtime::run_until(&mut create, cancel, progress)?;
     }
     let mut pip = Command::new(&uv);
     runtime::isolate(&mut pip);
@@ -413,7 +417,7 @@ fn install_sheetsage2(models: &Path, progress: &mut impl FnMut(&str)) -> Result<
         pip.args(["--torch-backend", "auto"]);
     }
     runtime::package_mirror(&mut pip);
-    runtime::run(&mut pip, progress)?;
+    runtime::run_until(&mut pip, cancel, progress)?;
     probe(progress)?;
     fs::write(marker, "ready")?;
     Ok(())

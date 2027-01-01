@@ -26,7 +26,7 @@ ACE Music V1 Flash 建立在前人的工作之上。感谢以下项目的贡献�
 
 ## 第三方代码
 
-C++ 后端基于 [llama.cpp](https://github.com/ggml-org/llama.cpp) 及其 ggml 库（MIT），构建时会下载固定版本。`src/cpp/src` 中的部分代码改编自 [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)（MIT，参见 `src/cpp/src/acestep.cpp.LICENSE`）。网页使用 [abcjs](https://github.com/paulrosen/abcjs)（MIT）渲染乐谱。翻唱使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)（CC BY-NC 4.0），需要你自行安装。画封面使用 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)（MIT），安装画图模型时会下载固定版本。写词的模型在固定版本的 llama.cpp 上运行，安装写词模型时会下载。剪辑页面使用 [Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，参见 `src/web/vendor/mediabunny.LICENSE`）读取媒体文件。
+C++ 后端基于 [llama.cpp](https://github.com/ggml-org/llama.cpp) 及其 ggml 库（MIT），构建时会下载固定版本。`src/cpp/src` 中的部分代码改编自 [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)（MIT，参见 `src/cpp/src/acestep.cpp.LICENSE`）。网页使用 [abcjs](https://github.com/paulrosen/abcjs)（MIT）渲染乐谱。翻唱使用 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)（CC BY-NC 4.0），需要你自行安装。画封面使用 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)（MIT），安装画图模型时会下载固定版本。写词的模型在固定版本的 llama.cpp 上运行，安装写词模型时会下载。连接在线语言模型使用 Earendil Works 的 [pi](https://github.com/earendil-works/pi)（MIT），在设置里安装时会下载固定版本。剪辑页面使用 [Mediabunny](https://github.com/Vanilagy/mediabunny)（MPL-2.0，参见 `src/web/vendor/mediabunny.LICENSE`）读取媒体文件。
 
 <a id="composer-examples"></a>
 

@@ -11,9 +11,11 @@ The silent demos use sample data in the English interface and shorten the wait f
 - [The screen](#the-screen)
 - [Make a song](#make-a-song)
 - [Write lyrics and descriptions](#write-lyrics-and-descriptions)
+- [Online language models](#online-language-models)
 - [Spin: new songs one after another](#spin-new-songs-one-after-another)
 - [Start from an example](#start-from-an-example)
 - [Listen and download](#listen-and-download)
+- [Lyrics in time with the song](#lyrics-in-time-with-the-song)
 - [Pause, stop and regenerate](#pause-stop-and-regenerate)
 - [The score](#the-score)
 - [Cover a song](#cover-a-song)
@@ -39,7 +41,7 @@ Use the desktop app, or open the same page in a browser on this computer.
 | The desktop app | Open **ACE Music**. It starts the service and shows the page when the models are ready. |
 | The command only | Run `acemusic service start`, then open `http://127.0.0.1:23765` in a browser. `acemusic ps` prints the address if it is another one. |
 
-The page is available in English, German, Chinese, Japanese, Korean, Spanish, French, Brazilian Portuguese, Russian, Arabic (laid out from right to left) and Hindi. It follows your preferred browser language. Switch languages under **Settings** › **General**. Your browser remembers the choice. A link can also set it: `?lang=ja` opens the page in Japanese and saves that choice.
+The page is available in English, German, Chinese, Japanese, Korean, Spanish, French, Brazilian Portuguese, Russian, Arabic (laid out from right to left), Hindi, Turkish and Vietnamese. It follows your preferred browser language. Switch languages under **Settings** › **General**. Your browser remembers the choice. A link can also set it: `?lang=ja` opens the page in Japanese and saves that choice.
 
 ## The first start of the desktop app
 
@@ -49,7 +51,7 @@ The first time, the app goes through four steps:
 
 1. **This computer.** The graphics card, its memory and the system memory.
 2. **How the models will run.** The configuration chosen for that card. **Choose my own** opens the choices; **Back to the recommendation** drops yours.
-3. **Model files.** Choose a folder and [select models](MODELS.md). Setup shows the download size when available. You can stop and resume downloads. To make songs without a model, press **Use online** at the top, which is there while the folder has no music model: Setup goes on to the start, and the page asks for your [ACE Music API key](#songs-made-online).
+3. **Model files.** Choose a folder and [select models](MODELS.md). Setup shows the download size when available. You can stop and resume downloads. **Python environment** says where the program's Python packages go, several gigabytes; **Change** puts them on another drive. To make songs without a model, press **Use online** at the top, which is there while the folder has no music model: Setup goes on to the start, and the page asks for your [ACE Music API key](#songs-made-online).
 4. **Start.** The app prepares its Python environment and starts the service, showing the time taken and the log. If a step fails, the message says why and **Retry** runs it again.
 
 On the page, choose **Songs**, **Speech** or **Sounds** above the editor. Each task keeps its draft. Open the model menu for license links. In **Settings**, turn on **Reduce motion and disable smooth scrolling** to scroll immediately and stop the player glow.
@@ -128,7 +130,7 @@ Models for speech and sound effects have their voice, tone and speed in the form
 
 ## Write lyrics and descriptions
 
-A language model on your computer turns one sentence into a whole song, expands a description, and writes or changes lyrics, without the internet.
+A language model turns one sentence into a whole song, expands a description, and writes or changes lyrics. It runs on your computer, without the internet, or online with your own API key.
 
 <p align="center"><img src="images/app-write.jpg" width="900" alt="The song form in Simple, with one sentence, and in Advanced, with tags under the description and suggestions under the lyrics"></p>
 
@@ -156,13 +158,44 @@ Click **Choose a model** and then **Download and set up models**: the desktop ap
 | Qwen3.8 27B | 16.6 GB | More detailed lyrics, for computers with more memory |
 | Qwen4 35B-A3B | 35.2 GB | The best lyrics in our trials, for computers with a lot of memory |
 
-ACE Music runs them with [llama.cpp](https://github.com/ggml-org/llama.cpp), which it downloads with the first one. The model is loaded when there is something to write and leaves the memory before a song is made. On a computer without a llama.cpp build, `ACEMUSIC_LLAMA_SERVER` names a `llama-server` of your own.
+ACE Music runs them with [llama.cpp](https://github.com/ggml-org/llama.cpp), which it downloads with the first one. The model is loaded when there is something to write and leaves the memory before a song is made; the song waits for the reply that is being written. While the graphics card has no room left, the model writes on the processor. On a computer without a llama.cpp build, `ACEMUSIC_LLAMA_SERVER` names a `llama-server` of your own.
 
-You can also write with a model you already have:
+You can also write with another model:
 
 - **ACE-Step 1.5** writes the words of its songs itself while it is the chosen song model. It cannot change lyrics that are there.
 - Models of [Ollama](https://ollama.com) and [LM Studio](https://lmstudio.ai) are listed while those programs run. Models of Ollama that run in its cloud are not.
-- llama.cpp, vLLM and other programs with the OpenAI protocol are entered in **Settings** › **AI assistants** › **Another address**. If that address is another computer, what you write goes there.
+- llama.cpp, vLLM and other programs with the OpenAI protocol are entered as [a provider that is not in the list](#a-provider-that-is-not-in-the-list). An address that you entered under **On this computer** in an earlier version stays there until you empty it.
+- [Online language models](#online-language-models) run at a provider such as OpenAI or DeepSeek, with your own API key.
+
+## Online language models
+
+A language model of a provider such as OpenAI, Anthropic, Google or DeepSeek can write lyrics for you and run the [assistant](#the-assistant) of ACE Music, with your own API key. It needs no graphics card and no large download.
+
+1. Open **Settings** › **AI assistants** and go to **Online language models**.
+2. Press **Install** beside **pi**. [pi](https://github.com/earendil-works/pi) is a small program under the MIT license that connects to these models. ACE Music downloads its official release, about 62 MB on Windows, and checks the file. If the installation breaks off, simply start it again. You can go on with the next step while it runs.
+3. Under **Add a provider**, choose yours, enter its key and press **Save**. If you have no key yet, **Get an API key** leads to the page where you make one. If your key is already in an environment variable, such as `DEEPSEEK_API_KEY`, the page says so and you only press **Save**.
+4. Tick the models you want to choose from; when there are only a few, all are ticked already. **Test** asks a model for one short reply and shows whether the key and the model work.
+5. Choose one under **Language model**, at the top of the page. Later you can change it here, or beside **Writer** in **Simple**.
+
+The help with [lyrics and descriptions](#write-lyrics-and-descriptions) and the [assistant](#the-assistant) then use this model. An online model is used only when you choose it yourself. The models on this computer work as before; to go back to one, choose it in the same place. If the online model you chose is no longer available, the page names it and asks for another one; it never takes one by itself.
+
+### A provider that is not in the list
+
+Choose **Another address** and enter a name, the protocol, the address and the key. The provider's documentation says which protocol it has: **OpenAI Chat Completions**, as most do, **OpenAI Responses**, **Anthropic Messages** or **Google Gemini**.
+
+Leave the key empty to keep the saved one, also when you correct the address; it is then sent to the new address. When you save, ACE Music asks the provider for its models. **Fetch the list** saves what you typed and asks again. If there is no list, type the ID of a model into the search field and press **Add**; to take it away again, untick it and press **Remove**. A program on your own computer or network, such as llama.cpp or vLLM, can do without a key.
+
+**OpenCode Go** is in the list. It wants to know which requests belong together, so each conversation is sent with an ID of its own (`x-opencode-session`), also when you enter an address at opencode.ai yourself.
+
+### What is sent and what it costs
+
+- **What is sent.** What you write, and the description and lyrics in the form. The assistant also tells the model what you have open and which models are installed; in the editor, that includes the texts of the project, the names of its files and, if the model can see, pictures of it. Pictures you attach go to a model that can see, and so do the names and descriptions of your skills and what the assistant reads of them. When you change to an online model in the middle of a conversation, what was said before goes there too. When the assistant looks something up in your library, the titles, descriptions and lyrics of those songs go there too. Recordings are never sent. Like most programs, pi also names itself with its version and your operating system.
+- **What it costs.** Whatever the provider charges goes to your account there, also for **Test**. The assistant often needs several replies for one request.
+- **Your key** is kept in `keys.json` beside the settings, readable by your user account only, and is sent only to its own provider. It is never shown again and is not in the log.
+- **What the model can do.** It has the tools of ACE Music and no others: it cannot open the files on your computer, except the skills you added, or run commands. Before a song or clip that is charged to your account, and before a download, the assistant asks you.
+- **To stop using it.** The switch beside a provider takes its models out of the choice and keeps the key. **Remove pi**, below the list, removes the program.
+
+We tested this against stand-ins, not yet with a paid account.
 
 ## Spin: new songs one after another
 
@@ -243,7 +276,7 @@ Three buttons at the top of **Songs**:
 
 | Button | What it does |
 | --- | --- |
-| Dice | Fills in a random example |
+| Dice | Fills in a random example: a short idea in **Simple**, a description with its lyrics in **Advanced** |
 | Book | Opens the prompt library: **Examples** that come with ACE Music, and **Mine**, the ones you saved |
 | Bookmark | Saves the description and lyrics you have typed as a prompt of your own |
 
@@ -274,11 +307,27 @@ In **Current song**:
 | **Video** | Makes a [music video](#music-videos) |
 | **Stems** | Opens the song in [the Studio](#the-studio) |
 | **Copy** | Copies the description or the lyrics |
+| **Sync lyrics** | Times the lyrics to the singing; see [below](#lyrics-in-time-with-the-song) |
 | **More** › **Reuse inputs** | Puts this song's description, lyrics and settings back into **Songs** |
 | **More** › **Spin** | Starts [Spin](#spin-new-songs-one-after-another) from this song |
 | **More** › **Save this song's description and lyrics as a prompt** | Saves this song's description and lyrics as a prompt |
 | **More** › **Change artwork** | Replaces the cover with a picture of yours, or [draws new ones](#artwork) on this computer |
 | **Stage timings** | How long the language model, the DiT and the decoder took, and the log |
+
+## Lyrics in time with the song
+
+See which line is being sung, go to any line with a click, and save the lyrics with their times as an LRC file, which many music players show while the song plays.
+
+1. Open a finished song. In **Current song**, click **Sync lyrics** beside its lyrics. A recognition model on this computer listens to the song once. If none is installed, the page says so, and the desktop app leads you to the download.
+2. Play the song. The line being sung is lit, and a click on a line goes there. The lyrics of an uploaded song can be edited, so there a click places the cursor instead.
+3. **Save LRC** saves the file.
+
+- **Your lyrics stay as you wrote them.** The model supplies only the times. A line it did not hear between two others gets an estimated time, and lines nobody sang are left out of the file.
+- **The voice alone is heard better than the whole song.** Once the song has stems from [the Studio](#the-studio), **Sync lyrics** is offered again and listens to the vocal. If you already transcribed the vocal there, the times are there at once.
+- **While the window is minimized,** the mini player shows the line being sung, and [the desktop pet](#the-desktop-pet) says it.
+- Each line has one time; single words have none.
+
+From a terminal: `acemusic lyrics SONG -o song.lrc` ([command line](CLI.md#timed-lyrics)).
 
 ## Pause, stop and regenerate
 
@@ -322,8 +371,9 @@ The [CLI guide](CLI.md) lists the limits.
 
 **Remix**, under **More** in **Current song**, makes a song again in another style. The song goes into **Reference song** with its score, and its words fill the lyrics if that field is empty. Write the new style in the description and press **Generate**.
 
-- **Speed** plays the song from 50% to 150% of its own tempo. Beside the slider are the tempo read from the score and the new one.
+- **Speed** plays the song from 50% to 150% of its own tempo. Beside the slider are the tempo read from the score and the new one. A tempo in the description, such as "124 BPM", or in the plan's **BPM** field, counts as well while the slider is at 100%: the melody then keeps the nearest pace, so a song at 74 BPM becomes one at 148 without being sung twice as fast.
 - **Keep** is the melody and chords, or the melody only, which leaves the chords to the model.
+- **Instrumental: an instrument plays the melody** makes a version without singing. In **Simple**, the **Instrumental** switch does the same.
 - **Follow my description word for word** is on for a remix. Without it, the model writes its own version of the description, which can drift to another style.
 
 The [CLI guide](CLI.md#remixes) has more on what to expect.
@@ -334,6 +384,7 @@ The [CLI guide](CLI.md#remixes) has more on what to expect.
 
 - **Singer** needs lyrics for the new song. The first time a song is chosen, its vocal is separated and its words are read, which takes a minute or more without a GPU build of audio.cpp. If no recognizer is installed, the page asks for the words of the clip. It's off while a reference song is set, because a voice can't follow a given score.
 - **Style** has two switches, **In the reference slot** and **As an earlier chat turn**. Use either or both.
+- **Passage** shows which 20 seconds are taken: the program's choice until you open it and drag the window over the waveform. Press play to hear them. A voice ends where the singing pauses, so it can be a little shorter. **Choose automatically** goes back.
 
 Both need Flash and the audio encoder. The [CLI guide](CLI.md#voice-and-style-references) has more on what to expect.
 
@@ -499,11 +550,13 @@ Songs come first. While one is being made, pictures wait; a picture that is bein
 
 <p align="center"><img src="images/editor.jpg" width="900" alt="The editor: a title over a theme, with the vocals and the instrumental of the song on tracks of their own"></p>
 
-1. Put things on the timeline. On the left, **Media** takes your own videos, pictures and sounds, **Audio** has your library, **Text** has styles for titles and lyrics, and **Themes** has the pictures drawn from the sound. A click plays a thing in the player. Drag it to its place, or press **+** on it to put it at the playhead.
+1. Put things on the timeline. On the left, **Media** takes your own videos, pictures and sounds, many at once, and keeps them there until you need them, **Audio** has your library, **Text** has styles for titles and lyrics, and **Themes** has the pictures drawn from the sound. A click plays a thing in the player. Drag it to its place, or press **+** on it to put it at the playhead.
 2. Arrange them. The first video track is the main track: its clips lie one after another without gaps, and a clip dragged elsewhere makes the others move over. Drag the ends of a clip to trim it. Clips catch on each other, on markers and on the beats; hold ⌘ or Ctrl to switch that off.
 3. Select a clip to change it on the right, under **Video**, **Audio**, **Speed**, **Animation** and **Adjust**. A video keeps its sound; **Extract audio** in its right-click menu makes it a clip of its own.
 4. Select nothing to set the picture's shape (16:9, 9:16, 1:1, 4:5, 3:4, 4:3 or 21:9), its background color, the frames per second and the master volume. Select the name of a track for its volume, pan, tone, compression and reverb.
-5. **Export** writes an MP4 at 720p, 1080p or 4K, a WAV of the sound alone, or puts the sound into your library as a **New song**. With a range selected (I and O), it can write just that part.
+5. **Export** writes an MP4 from 480p to 4K at 24 to 60 frames per second, with the bitrate and the codec you choose. It also writes the sound alone, the captions, or the picture at the playhead, or puts the sound into your library as a **New song**. With a range selected (I and O), it can write just that part.
+
+The list of projects has a menu on every card to rename, duplicate or delete it.
 
 | Key | What it does |
 | --- | --- |
@@ -537,23 +590,28 @@ There are 19: dissolves and fades, camera moves, slides and wipes, and glitches.
 ### Cut and arrange
 
 - **Main track magnet** keeps the main track without gaps, and **Linkage** moves texts and sounds along with the clip they lie over. Both are switches at the right of the toolbar.
+- The button beside the shape under the picture sets the **Preview zoom**; ⌘ or Ctrl with the wheel does the same.
 - **Reverse**, **Mirror**, **Rotate**, **Crop** and **Freeze** are in the toolbar. A freeze frame takes three seconds.
+- **Split by shot**, under **Basic** in the right-click menu of a video, cuts it where one shot ends and the next begins.
 - Right-click a clip to **Replace** its file, group it, extract its audio, turn it off without removing it, or copy its look to other clips.
 - **Speed** goes from 0.1 to 100 times, or changes along a **Curve** with six ready ones. A voice keeps its pitch up to four times the speed, unless you turn on **Pitch follows speed**.
 - **Auto beats** in the toolbar marks the beats of a sound or video, and clips catch on them. **M** adds or removes a mark on the selected sound.
 - **New compound clip** (⌥G, or Alt+G) makes one clip of the selected ones, with their pictures and sounds. Double-click it to edit what is inside; the names above the timeline lead back out. Copies of it change together. ⌥⇧G takes it apart.
 - The microphone in the toolbar records your voice at the playhead, after a countdown of three.
 - **Marker** keeps a place on the ruler. Drag it, name it on the right, and clips catch on it.
-- Drag the line on a selected sound to change its volume; a double click adds a point to it.
+- Drag the line on a selected sound to change its volume; a double click adds a point to it. **Normalize loudness** makes the selected clips equally loud.
 - Drag the diamonds of a clip to move its keyframes. Right-click one to choose how the value goes on: smooth, even, slow start, slow end or hold.
-- Texts have size, spacing, line height, bold, italic, underline, outline, plate and shadow.
+- Texts have size, spacing, line height, bold, italic, underline, outline, plate and shadow. Double-click a text on the picture to write there. Under **Animation**, **Typewriter** and **By letter** bring it in one letter after the other.
+- Select several clips to change what they have in common at once.
 
 ### Captions
 
 **Auto captions** at the top of **Text** writes down what is said on the timeline, or what is sung in a song, and puts each line at its time. A recognition model runs on this computer for it; nothing is sent anywhere.
 
 1. Open **Text** and press **Start** under **Recognize speech** or **Recognize lyrics**. The first time, get a recognition model there.
-2. The captions lie on a track of their own. Select one to correct its words or change its style; **Apply to all captions** gives the others the same look.
+2. The captions lie on a track of their own. Select one and open **Captions** on the right for the list of all of them: correct the words, press Enter to split a line and Backspace at its start to join it, or find and replace. **Apply to all captions** gives the others the same look.
+
+**Import a caption file** takes SRT, VTT, LRC and ASS files.
 
 To listen to one clip alone, right-click it and choose **Recognize speech**.
 
@@ -564,9 +622,11 @@ A higher track lies over a lower one: pictures, videos, texts and effects in any
 - **Add track** above the names of the tracks adds one for video or pictures, text, effects or sound. A clip dropped between two tracks gets a new one there. Right-click a track or a clip for everything else.
 - Drag a track by its name to move it up or down, or press Alt and ↑ or ↓ on its name.
 - **Effects** on the left has 21, such as blur, glow, old film and glitch. An effect changes everything under it for as long as its clip lasts. **Shake**, **Zoom pulse** and **Flash** move to the beat of the song.
+- **Filters** on the left has 18 looks. The plus lays one over the film; dragged onto a clip, it changes that clip alone. **Adjust** on the right has temperature, tint, highlights, shadows, sharpening, grain and more, and **Apply to all** gives every clip the same.
+- **Chroma key** takes a color such as a green screen out of a clip: press **Pick a color**, then the color in the picture.
 - Every clip and every effect can have a **Mask**: linear, band, circle, rectangle, heart, star or a shape you draw with the **Pen**, with a soft edge, or inverted. Drag its handles on the picture. With the pen, click to set points and drag to bend the line; a click on the first point closes the shape.
 - On the picture, pull a corner of the selected clip to scale it and the round handle to turn it. The right side also has **Blend mode**, **Flip** and **Crop**.
-- The diamond beside a value adds a keyframe at the playhead. Move the playhead, change the value, and it moves from one to the other. Masks have no keyframes yet.
+- The diamond beside a value adds a keyframe at the playhead. Move the playhead, change the value, and it moves from one to the other. Masks have keyframes too.
 
 ### Make clips on the timeline
 
@@ -718,7 +778,7 @@ Open **Settings** at the top right. The groups on the left hold one subject each
 | **Providers** | The API keys of the [ACE Music API](#songs-made-online) and of the [online video models](#video-models-of-an-online-service), and which provider is used first |
 | **Storage** | Where the model files are, and where songs are kept |
 | **Updates** | **Check for a new version at start**, **Check now** and, in the desktop app, **Download updates automatically** |
-| **AI assistants** | [Connect ChatGPT, Claude](#ai-assistants) and others |
+| **AI assistants** | The [language model](#the-model-that-writes) that writes lyrics and runs the [assistant](#the-assistant), on this computer or [online](#online-language-models) with your own key; [connect ChatGPT, Claude](#ai-assistants) and others |
 | **Logs and feedback** | [Report a problem](#report-a-problem); read, copy and export the log |
 | **Advanced** | **Performance profile** measures how fast this computer makes songs ([PROFILE.md](PROFILE.md)). **Runtime & hardware** shows the graphics card, its memory, the backend, the precision and the start-up time. In a browser, **Stop the service** is here. |
 | **About** | The version, and links to the website, the guide, GitHub, Hugging Face and Discord |
@@ -737,13 +797,47 @@ ChatGPT, Claude, Cursor and Gemini CLI can use ACE Music for you: they write son
 
 In the Claude app this works in **Code**, where Claude can run programs on your computer. An assistant may ask before it runs a command. **Disconnect** takes the skill out again. For an assistant that supports MCP instead, the page shows the command to enter.
 
-### On this computer, without the internet
+### The assistant
 
-The [editor](#the-editor) has an assistant of its own that works on the project you have open, with the same language model that [writes lyrics](#the-model-that-writes).
+ACE Music has an assistant of its own. Press **Assistant** at the top of the page, or in the [editor](#the-editor), and say what you want:
 
-Press **Assistant** in the editor and say what you want, for example *Add a 3-second title at the start*. Every step is shown and can be undone like your own changes. Before a clip that is charged to your account, the assistant asks you.
+- *Write a song about summer at the sea, something light.*
+- *Turn this song into a jazz version, sung by a man.*
+- *Draw a cover for my latest song and make a music video from it.*
+- *Add a 3-second title at the start.*
+- *What can I install to make video clips on this computer?*
 
-Some models of other programs can write but not edit; the list says so. Small models make mistakes, so look at what they did.
+It does the work with the models you have. Every step is shown, and a finished song, picture, film or project appears in the conversation, where you can play or open it. The assistant knows what you have open, so "this song" and "this clip" are enough. With **+** below the text, or by dropping files, you give it songs, recordings or up to four pictures to work with, and choose [skills](#skills-for-the-assistant).
+
+- **It works with the language model you choose** below the text: one [on this computer](#the-model-that-writes), without the internet, or an [online one](#online-language-models). You can change it in the middle of a conversation.
+- **It can install models.** Before a download it names the model, the size and the license, and asks you. Models that need an account or a token of their own are still set up in **Settings** or Setup.
+- **It can use models you already have.** Write where the folder is, such as `D:\Models`. It asks you, and the service starts again with that folder. You can also enter it in **Settings** › **Storage**.
+- **It works with your pictures.** It can make one the cover of a song or put it into your project. A model that can see also looks at it; for one that cannot, the panel says so.
+- **It asks before anything is charged to your account**, and says what it would order.
+- **It can change the model that makes the songs.** The service then starts again by itself, and the conversation goes on when the model is ready. This has to wait while something is being made or downloaded.
+- **Go on writing while it works.** It reads your message at its next step. **Stop** ends its work.
+- **Your conversations are kept** on this computer, in the folder `assistant` beside your songs. The list at the top of the panel opens, renames and deletes them.
+
+It never deletes a song, a project or a model, and it cannot open files on your computer, except what you attach and the skills you add, or run other programs. What it changes in a project can be undone like your own changes.
+
+#### Skills for the assistant
+
+A skill teaches the assistant a way of working, such as your own style of lyrics or the steps of a series of videos. It is a folder with a file `SKILL.md` that begins with a name and a description, in the format of [Agent Skills](https://agentskills.io/specification):
+
+```markdown
+---
+name: city-pop-lyrics
+description: Lyrics for city pop. Use when a song should sound like Tokyo in the 1980s.
+---
+
+Write short lines with pictures of the city at night…
+```
+
+Press **+** › **Add a skill** and choose the folder. A folder that holds several skills adds all of them. The assistant always knows the name and description of each skill and reads the rest only when a wish calls for it. To make sure that it uses one, choose it under **+**; it then goes with your next message.
+
+ACE Music keeps a copy in the folder `skills` beside its settings, and adding a skill with the same name replaces it. The bin beside a skill removes the copy. Scripts in a skill are not run. A skill is an instruction to the assistant, so add only those you trust; it still asks before downloads and before anything is charged.
+
+Some models of other programs can write but not use tools; the list says so. Small models make mistakes, so look at what they did.
 
 ### With the ACE Music API or the online MCP
 
@@ -772,7 +866,7 @@ You have one pet at a time. It is shown under **Settings** › **General**; clic
 
 | You | The pet |
 | --- | --- |
-| Play a song | Dances on the beat, and gets excited when the music does |
+| Play a song | Dances on the beat, gets excited when the music does, and says each line of [synced lyrics](#lyrics-in-time-with-the-song) |
 | Make a song | Waits with you, and cheers when the song is ready |
 | Leave it alone for three minutes | Falls asleep |
 | Click, stroke, carry or shake it | Tells you what is playing, likes it, dangles, gets dizzy |
@@ -827,7 +921,7 @@ Find the message or the symptom on the left and what to do on the right.
 | What you see | What to do |
 | --- | --- |
 | **Warming up** for a long time | The models are loading; the first load after a download is the slowest. If it does not finish, read `~/.config/acemusic/service.log`. |
-| **Warm-up failed** | Read the log under **Settings** › **Logs and feedback**. Check under **Storage** that the model folder is the right one, then stop and start ACE Music. |
+| **Warm-up failed** | Click the state to read the cause. ACE Music has already tried settings that need less memory. Close other programs that use the graphics card and press **Try again**, or check under **Storage** that the model folder is the right one. |
 | **Generate** is greyed out | The models are not ready yet; wait for **Ready** in the top bar |
 | "The local service was updated; this page is still the older version" | Press **Reload page** |
 | The browser cannot open the page | The service is not running. Open the desktop app or run `acemusic service start`. `acemusic ps` prints the address. |

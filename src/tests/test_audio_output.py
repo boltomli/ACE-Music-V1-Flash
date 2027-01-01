@@ -12,6 +12,22 @@ from acemusic import audio_output as output
 
 
 class ListeningOutput(unittest.TestCase):
+    def test_a_finished_mix_keeps_its_level_in_every_format(self):
+        rate = output.RATE
+        wave = 0.05 * np.sin(2 * np.pi * 440 * np.arange(rate) / rate)
+        with TemporaryDirectory() as folder:
+            mix = Path(folder) / "mix.wav"
+            soundfile.write(mix, np.column_stack((wave, -wave)), rate)
+            for kind in ("flac", "mp3", "ogg"):
+                with self.subTest(kind=kind):
+                    path = Path(folder) / f"mix.{kind}"
+                    output.convert(mix, path, kind)
+                    result, actual_rate = soundfile.read(path)
+                    self.assertEqual((actual_rate, result.shape[1]), (rate, 2))
+                    middle = result[rate // 4 : rate // 2]
+                    self.assertAlmostEqual(float(np.abs(middle).max()), 0.05, delta=0.004)
+                    self.assertLess(float(np.abs(middle.sum(axis=1)).max()), 0.004)
+
     def test_outlier_does_not_silence_playback_or_exports(self):
         rate = output.RATE
         wave = 0.25 * np.sin(2 * np.pi * 440 * np.arange(3 * rate) / rate)

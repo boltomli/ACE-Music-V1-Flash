@@ -9,6 +9,10 @@ import numpy as np
 import yaml
 
 from ...lm.contract import cot_retry_seed, usable_caption
+from ..fp16 import fit, number_format
+from ..song_checkpoint import Checkpoint
+from ..song_lm import SongLM
+from ..song_worker import Sampling
 
 
 FORMAT = "ace-step-1.5-5hz-v1"
@@ -178,66 +182,43 @@ class AudioOnly:
 
 
 def load_lm(path, device_name):
-    """Use the same causal LM for both offline sampling and streaming."""
-    import torch
+    """The causal LM for PyTorch, used where vLLM does not run."""
     from transformers import AutoModelForCausalLM
 
     from acemusic.backend.pytorch.worker import select_device
 
     device = select_device(device_name)
-    dtype = torch.float32 if device.type == "cpu" else torch.bfloat16
-    return AutoModelForCausalLM.from_pretrained(path, local_files_only=True, dtype=dtype).eval().to(device)
+    model = AutoModelForCausalLM.from_pretrained(path, local_files_only=True, dtype=number_format(device))
+    fit(model.model, model.model.embed_tokens)
+    return model.eval().to(device)
 
 
-def load_vllm(path, context, **options):
-    """A single causal request, with no Flash loop or CFG branch."""
-    import os
+# With 4-bit weights in the first layers the codes of this LM have little to do with the prompt: on
+# MLX the 4B LM gave its own 16-bit codes a loss of 10.0 to 12.5 instead of 3.5 to 8.4, where
+# chance is 11.1. With 8 bits in six layers the loss is within 0.2 of 16-bit, for 0.3 GB.
+CAREFUL = 6
 
-    os.environ.setdefault("VLLM_USE_V2_MODEL_RUNNER", "1")
-    from vllm import LLM
 
-    return LLM(
-        model=str(path),
-        skip_tokenizer_init=True,
-        max_model_len=context,
-        max_num_seqs=1,
-        logits_processors=[f"{__package__}.vocab:AudioCodebook"],
-        **options,
+def language_model(path, device, *, audio=0, **options):
+    """The LM on the layer that every song model shares; ``audio`` is what the DiT takes on the card."""
+    checkpoint = Checkpoint(
+        "ace-step-1.5",
+        path,
+        # Ten minutes are 3,000 codes, after a plan and at most 4,096 characters of text.
+        longest=12_288,
+        shortest=6_144,
+        audio=audio,
+        careful=CAREFUL,
+        pytorch=lambda: load_lm(path, device),
     )
+    return SongLM(checkpoint, device, **options)
 
 
-def stream_vllm(engine, prompt, params, streamer, cancelled=None):
-    """Read cumulative IDs with the same synchronous engine API as Flash's vLLM worker."""
-    from uuid import uuid4
+def sample(args, prompt, allowed, count, *, model, streamer=None, cancelled=None, stop=None, settings=LM_SAMPLING):
+    """Sample ``count`` tokens of ``allowed``, or fewer when one of them is ``stop``.
 
-    request_id = uuid4().hex
-    tokens = []
-    engine.add_request(request_id, prompt, params)
-    try:
-        while engine.has_unfinished_requests():
-            if cancelled is not None and cancelled():
-                return tokens
-            for result in engine.step():
-                if result.request_id != request_id or not result.outputs:
-                    continue
-                ids = list(result.outputs[0].token_ids)
-                if ids[: len(tokens)] != tokens:
-                    raise ValueError("vLLM changed the published music prefix")
-                if len(ids) > len(tokens):
-                    if streamer is not None:
-                        streamer.put_tokens(ids[len(tokens) :])
-                    tokens = ids
-        if streamer is not None:
-            streamer.end()
-        return tokens
-    finally:
-        if engine.has_unfinished_requests():
-            # vLLM iterates request IDs. A bare string would cancel one character at a time.
-            engine.abort_request([request_id])
-
-
-def sample(args, prompt, allowed, count, *, model=None, streamer=None, cancelled=None, stop=None, settings=LM_SAMPLING):
-    """Sample ``count`` tokens of ``allowed``, or fewer when one of them is ``stop``."""
+    Once ``cancelled`` says so it returns what there is, on every runtime.
+    """
     if args.backend == "mlx":
         tokens = []
         for token in model.sample(prompt, allowed, count, args.seed, settings, cancelled):
@@ -249,31 +230,28 @@ def sample(args, prompt, allowed, count, *, model=None, streamer=None, cancelled
         if streamer is not None:
             streamer.end()
         return tokens
-    if args.backend == "vllm":
-        from vllm import SamplingParams
+    wanted = Sampling(allowed, count, args.seed, end=stop, **settings)
+    written = []
 
-        if model is None:
-            model = load_vllm(args.lm, len(prompt) + count)
-        params = SamplingParams(
-            **dict(settings, top_k=settings["top_k"] or -1),
-            # The runner limits explicit lists to 1,024 IDs. All 64,000
-            # audio codes are contiguous, so send the half-open range.
-            extra_args={"ace_audio_range": [allowed.start, allowed.stop]},
-            seed=args.seed,
-            max_tokens=count,
-            stop_token_ids=[stop] if stop is not None else None,
-            detokenize=False,
-        )
-        inputs = {"prompt_token_ids": prompt}
-        if streamer is not None or cancelled is not None:
-            return stream_vllm(model.llm_engine, inputs, params, streamer, cancelled)
-        result = model.generate([inputs], params, use_tqdm=False)
-        return result[0].outputs[0].token_ids
+    def publish(ids):
+        written.extend(ids)
+        if streamer is not None:
+            streamer.put_tokens(ids)
+
+    try:
+        ids = model.write(prompt, wanted, publish, cancelled)
+    except InterruptedError:
+        if cancelled is None or not cancelled():
+            raise
+        return written
+    if ids is not None:
+        if streamer is not None:
+            streamer.end()
+        return ids
 
     import torch
 
-    if model is None:
-        model = load_lm(args.lm, args.device)
+    model = model.pytorch()
     torch.manual_seed(args.seed)
     output = model.generate(
         torch.tensor([prompt], device=model.device),

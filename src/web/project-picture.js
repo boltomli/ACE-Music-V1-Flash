@@ -2,8 +2,9 @@
 // other, from the lowest to the topmost. An effect changes everything under it. Watching it and writing the file draw with the same
 // code; the file waits for the exact frame of every video, the screen shows the last one read.
 import {inside, isCompound, placeIn} from "/project-compound.js";
-import {RATE, endOf, onTrack, sourceAt, valueAt} from "/project-edit.js";
+import {RATE, WRITES, endOf, maskAt, onTrack, sourceAt, valueAt} from "/project-edit.js";
 import {paintText, textKey} from "/project-text.js";
+import {CHROMA, CHROMA_NAMES, GRADE, GRADE_NAMES, gradeOf, setChroma, setGrade} from "/project-color.js";
 import {BLENDS, Below, Effects, MASK, MASK_NAMES, effectOf, programOf, setMask} from "/project-effects.js";
 import {Joins} from "/project-joins.js";
 
@@ -18,6 +19,8 @@ export const LOOK = {x: 0, y: 0, scale: 1, angle: 0, opacity: 1};
 const TAU = Math.PI * 2, out = (x) => 1 - (1 - x) ** 3;
 /** How far a clip is from its place while it comes in or goes out, at `x` from 0 (away) to 1 (there). `way` is -1 when it goes. */
 function coming(kind, x, way) {
+  // A text writes these itself.
+  if (WRITES.includes(kind)) return {};
   const e = out(x), rest = 1 - e;
   if (kind === "soft") return {shown: x, scale: 0.88 + 0.12 * e};
   if (kind === "grow") return {shown: Math.min(1, x * 3), scale: Math.max(0.001, e)};
@@ -282,9 +285,11 @@ void main() {
 }`;
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D uPicture, uBelow; uniform float uOpacity; uniform vec2 uFrame; uniform vec3 uLight; uniform float uBlur; uniform int uBlend; uniform bool uSoft;
+uniform sampler2D uPicture, uBelow; uniform float uOpacity; uniform vec2 uFrame; uniform float uBlur, uRatio; uniform int uBlend; uniform bool uSoft;
 in vec2 vAt; in vec2 vPlace; in vec2 vIn; out vec4 color;
 ${MASK}
+${GRADE}
+${CHROMA}
 vec3 mixed(vec3 b, vec3 s) {
   if (uBlend == 1) return 1. - (1. - b) * (1. - s);
   if (uBlend == 2) return min(b + s, 1.);
@@ -298,9 +303,14 @@ vec3 mixed(vec3 b, vec3 s) {
 void main() {
   vec4 c = uBlur > 0. ? textureLod(uPicture, vAt, uBlur) : texture(uPicture, vAt);
   vec3 rgb = c.a > 0. ? c.rgb / c.a : c.rgb;
-  rgb = (rgb * uLight.x - .5) * uLight.y + .5;
-  rgb = mix(vec3(dot(rgb, vec3(.2126, .7152, .0722))), rgb, uLight.z);
-  rgb = clamp(rgb, 0., 1.);
+  float unit = uFrame.y / 1080.;
+  if (uFinish.x > 0.) {
+    vec2 x = dFdx(vAt) * max(1., 1.4 * unit), y = dFdy(vAt) * max(1., 1.4 * unit);
+    vec4 around = texture(uPicture, vAt + x) + texture(uPicture, vAt - x) + texture(uPicture, vAt + y) + texture(uPicture, vAt - y);
+    rgb = clamp(rgb + (rgb * around.a - around.rgb) * uFinish.x * 1.2, 0., 1.);
+  }
+  if (uKey.w > 0.) c.a *= keyed(rgb);
+  rgb = graded(rgb, vIn, uRatio, vPlace * uFrame, unit);
   // Inside a compound clip there may be nothing below: there it is seen as it is.
   if (uBlend > 0) { vec4 b = textureLod(uBelow, vec2(vPlace.x, 1. - vPlace.y), 0.); rgb = mix(rgb, mixed(b.a > 0. ? b.rgb / b.a : b.rgb, rgb), b.a); }
   color = vec4(rgb * c.a, c.a) * uOpacity * masked(vPlace * uFrame);
@@ -320,7 +330,7 @@ export class Screen {
   prepare() {
     const gl = this.gl = this.canvas.getContext("webgl2", {alpha: false, antialias: true, preserveDrawingBuffer: true, powerPreference: "high-performance"});
     if (!gl) throw new Error("WebGL 2");
-    Object.assign(this, programOf(gl, VERTEX, FRAGMENT, ["uBox", "uFrame", "uAngle", "uCrop", "uTurn", "uOpacity", "uLight", "uBlur", "uPicture", "uBelow", "uBlend", "uSoft", ...MASK_NAMES]));
+    Object.assign(this, programOf(gl, VERTEX, FRAGMENT, ["uBox", "uFrame", "uAngle", "uCrop", "uTurn", "uOpacity", "uBlur", "uRatio", "uPicture", "uBelow", "uBlend", "uSoft", ...GRADE_NAMES, ...CHROMA_NAMES, ...MASK_NAMES]));
     // What reads the picture below is made when the first effect or blend needs it.
     this.below = this.effects = this.joins = null;
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -397,11 +407,11 @@ export class Screen {
     this.below.take(frame.width, frame.height, ["blur", "glow"].includes(source.id), Boolean(this.page));
     // It gives the picture anew, with what was there already in it.
     gl.disable(gl.BLEND);
-    this.effects.draw({id: source.id, amount: valueAt(clip, "amount", at, 0.6), shown: shown * opacity, seconds: at / RATE, beat: sound ? sound.beat : null, light: this.light(clip, at), mask: clip.mask}, frame.width, frame.height);
+    this.effects.draw({id: source.id, amount: valueAt(clip, "amount", at, 0.6), shown: shown * opacity, seconds: at / RATE, beat: sound ? sound.beat : null, grade: this.grade(clip, at), mask: maskAt(clip, at)}, frame.width, frame.height);
     gl.enable(gl.BLEND);
     return sound !== null;
   }
-  light(clip, at) { return ["bright", "contrast", "color"].map((name) => valueAt(clip, name, at, 1)); }
+  grade(clip, at) { return gradeOf(clip, (name, usual) => valueAt(clip, name, at, usual)); }
 
   /** Draw the project at `time`. Returns whether everything on screen was there. */
   draw(project, time, {playing = false, exact = null} = {}) {
@@ -483,9 +493,11 @@ export class Screen {
     gl.uniform1i(to.uPicture, 0); gl.uniform1i(to.uBelow, 1); gl.uniform1i(to.uBlend, blend); gl.uniform1i(to.uSoft, Boolean(this.page));
     const still = boxOf(clip, at, source.width, source.height, frame);
     const box = {...still, x: still.x + move.x * frame.width, y: still.y + move.y * frame.height, width: still.width * move.scale, height: still.height * move.scale, angle: still.angle + move.angle};
-    this.boxes.push({id: clip.id, ...box});
-    setMask(gl, to, clip.mask, box);
-    const light = this.light(clip, at);
+    this.boxes.push({id: clip.id, ...box, ...clip.source.kind === "text" && {own: source.width}});
+    setMask(gl, to, maskAt(clip, at), box);
+    setChroma(gl, to, clip.chroma);
+    gl.uniform1f(to.uRatio, box.width / Math.max(1, box.height));
+    const grade = this.grade(clip, at);
     // A picture that is shown whole can lie on a soft, enlarged copy of itself.
     const quads = clip.behind && clip.fit === "whole" && !clip.keys ? [{...boxOf({...clip, fit: "fill", scale: 1.12, x: 0, y: 0, angle: 0}, at, source.width, source.height, frame), soft: true}, box] : [box];
     for (const quad of quads) {
@@ -498,8 +510,7 @@ export class Screen {
       gl.uniform1i(to.uTurn, source.turn || 0);
       gl.uniform1f(to.uOpacity, quad.opacity * layer.shown);
       gl.uniform1f(to.uBlur, quad.soft ? 5.5 : 0);
-      const dim = quad.soft ? 0.55 : 1;
-      gl.uniform3f(to.uLight, light[0] * dim, light[1], light[2]);
+      setGrade(gl, to, grade, at / RATE, quad.soft ? 0.55 : 1);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
     return true;

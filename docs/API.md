@@ -120,6 +120,8 @@ What the service has loaded and what it is doing.
 | Field | Meaning |
 | --- | --- |
 | `readiness` | `warming` while the models load, `ready`, `failed`, or `cold` when the service was started for a profile and has not loaded the models yet |
+| `failure` | Only while `readiness` is `failed`: `cause`, the line of the log that says why, and `kind`: `graphics` (graphics memory), `memory`, `crash` (the graphics driver) or `other` |
+| `smaller` | Only when the recommended configuration did not start here: its `cause` and `kind`, the `steps` that were given up (`no_drafter`, `staged`, `precision`), and `retrying` while the models are being started again |
 | `busy` | A song is being generated |
 | `current`, `running` | ID of the first song being generated, and the IDs of all of them |
 | `queued` | IDs of the songs waiting |
@@ -150,6 +152,10 @@ After a failed model switch, the restored service includes `model_restored: true
   "notes": []
 }
 ```
+
+### `POST /api/launch`
+
+`{"recommended": true}` starts the service again with the recommended configuration after it had to use less, or after a failed start (202, `{"restarting": true}`).
 
 ### `GET /api/logs`
 
@@ -231,6 +237,7 @@ curl -s -X POST $ACE/api/sessions -d '{
 | `score_speed` | 0.5 to 2 | Play `score` this many times faster, instead of `score_bpm`. `duration` changes with it in the same way. |
 | `score_bpm` | 30 to 300 | Play `score` at another tempo. The melody keeps the pace nearest to its own: the tempo given, half or double. `duration` is then the original song's length and changes with the tempo. |
 | `score_chords` | boolean | `false`: take the chord names out of `score`, so that the model chooses the chords |
+| `score_instrumental` | boolean | `true`: give the sung melody of `score` to an instrument and make the song without words, whatever `lyrics` holds |
 | `voice` | song ID | Flash only. Sing the song with the voice of this song, whose voice clip must exist (see [References](#post-apisessionsidreference)). Needs `lyrics` and `music`, refuses `score`, and turns `abc` on. |
 | `style` | song ID | Flash only. Follow the style of this song, whose style clip must exist |
 | `style_slot`, `style_turn` | boolean | Give the style clip in the prompt's reference slot (default `true`), in an earlier chat turn (default `false`), or both |
@@ -471,10 +478,12 @@ The projects of [the editor](APP.md#the-editor). Times in `ops` are seconds; ins
 | `GET /api/projects/{id}/make` | What can be made here (`speech`, `sound`, `music`, `picture`, `video`, with their models) and the `jobs` |
 | `POST /api/projects/{id}/make` `{"items", "by", "paid"}` | Makes 1 to 40 clips and puts them in their places. Returns `clips` (ids) at once; follow `making`. Without `paid`, online models are refused. `{"cancel": CLIP}` stops one |
 | `GET /api/projects/{id}/look?at=1,2.5` | Frames of the film in one JPEG, at the times `at` (up to 48), or `count` of them between `from` and `to`; `width` is that of each frame |
-| `POST /api/projects/{id}/export` `{"quality", "from", "to"}` | Writes the film; `quality` is 720, 1080 or 2160. `GET` tells how far it is: `done` from 0 to 1, `finished` (bytes) or `error` |
+| `POST /api/projects/{id}/export` `{"quality", "fps", "from", "to"}` | Writes the film; `quality` is 480, 720, 1080, 1440 or 2160, `fps` 24, 25, 30, 50 or 60 (default: those of the project). `GET` tells how far it is: `done` from 0 to 1, `finished` (bytes) or `error` |
 | `GET /api/projects/{id}/film` | The exported MP4 |
 | `POST /api/projects/{id}/media?file=NAME&at=N` | Stores a file in pieces of up to 16 MiB; `finish=N` ends it. NAME is 32 hexadecimal digits and the ending of the file. `GET` returns it |
 | `POST /api/projects/{id}/files` `{"file", "name"}` | Makes a stored file known to the project, under its own `name`. `GET` lists the files |
+| `POST /api/projects/{id}/copy` `{"name"}` | Makes a second project of it, with files of its own, under `name`. Returns `id` and `revision` |
+| `POST /api/projects/{id}/sound?at=N` | Takes a finished mix as a WAV file in pieces, as `media` does; `format=flac`, `mp3`, `m4a`, `opus` or `ogg` writes it in that format, and `GET` returns it once |
 | `POST /api/projects/{id}/delete` `{}` | Deletes the project and its files |
 
 The operations of `edits` and the fields of `make` are described in [the agent skill](../skills/acemusic/SKILL.md#edit-a-film-on-many-tracks). `look`, `export` and adding a video or a sound need Chrome, Edge, Chromium or Brave on the computer of the service.
@@ -518,6 +527,9 @@ A track with `derived` was made in the Studio from the track `from`: `kind` `svc
 | `GET …/stems/{name}/notes.mid` | The same transcription as a standard MIDI file |
 | `POST …/stems/{name}/lyrics` `{"model": "qwen3-asr"}` | Transcribes the lyrics of a vocal track with an audio.cpp model from `tools.asr`; an optional `language` (for example `"Chinese"`) skips language detection. Returns the running state; poll the GET until `job.status` changes |
 | `GET …/stems/{name}/lyrics` | The kept lyrics: `model`, `family`, `license`, `seconds`, `language`, `text`, `lines` (`start`, `end` in seconds, `text`) and `words` (`word`, `start`, `end`) |
+| `GET /api/sessions/{id}/timed-lyrics` | The song's own lyrics with their times: `lines` (`row`: the line of `lyrics` from 0, `text`, `start`, `end` in seconds, `estimated`), `sung` (how many lines have words to sing), `track` (`vocals` or `mix`, where the words were heard; `null` before), `source` (the track that would be listened to now; `null` without audio), `model`, `language` and `job` (as in the stems) |
+| `POST /api/sessions/{id}/timed-lyrics` `{"model": "qwen3-asr"}` | Listens to the song with a model from `tools.asr`, to the voice alone when it is separated; both fields are optional. Poll the GET until `job.status` is not `running`; `stems/cancel` stops it |
+| `GET /api/sessions/{id}/timed-lyrics.lrc` | The timed lyrics as an LRC file; status 400 before there are times |
 | `POST …/stems/{name}/convert` | Gives a vocal track another voice and keeps the melody, words and timing; see below. The result is a new track `{name}-{family}` |
 | `POST …/stems/{name}/sing` | Sings the lyrics again on the vocal's melody in another voice; see below. The result is a new track `{name}-sung` |
 | `POST …/stems/references` | The body is an audio file (at most 50 MB, shorter than 10 minutes). Returns `{"upload": "ref-…"}` to use as a voice reference |
@@ -660,8 +672,14 @@ Whether a newer release of ACE Music is published. `GET` reports what is known w
 | Request | Result |
 | --- | --- |
 | `GET /api/assistants` | The assistants found on this computer: `id`, `name`, `connected`. `POST {"id": "claude", "connect": true}` gives one the skill, `false` takes it out |
-| `GET /api/language` | Language models on this computer: `servers` with their `models`, the `chosen` one, the `library` of writing models that can be downloaded and a running `pull`. `POST {"server", "model"}` chooses, `{"address"}` adds a server with the OpenAI protocol, `{"pull"}` downloads a model of the library by its ID, `{"stop": true}` ends that |
-| `GET /api/assistant?place=` | The conversation with the page's own assistant: `state`, `messages`, `draft`, `error`, `revision`. `place` is empty for the page, a project's ID for the editor, `write` for the song form; `since=REVISION` returns the state alone while nothing is new. `POST {"place", "text"}` says something, `{"agree"}` answers a question about payment, `{"stop": true}` and `{"clear": true}` end or empty it. For `write`, `want` is `caption`, `description` (in English) or `lyrics`, and without it the answer is a description, a line `---` and lyrics; `caption`, `lyrics` and `instrumental` tell what the form holds |
+| `GET /api/language` | Language models on this computer, and [online ones](APP.md#online-language-models) with the server `pi`: `servers` with their `models`, the `chosen` one, the `library` of writing models that can be downloaded and a running `pull`. While `starting` is true, more online models may follow; `missing` names the chosen online model when it is gone. `POST {"server", "model"}` chooses, `{"address"}` adds a server with the OpenAI protocol, `{"pull"}` downloads a model of the library by its ID, `{"stop": true}` ends that |
+| `GET /api/language/providers` | What online language models need: `pi`, the program that speaks with them (`installed`, `pin`: the version this release installs, `size`, `job` with `done` and `total` during a download, `error`: why it did not start), the `protocols` and `presets` to begin with, and the user's `providers` with their `models`. Of a key only `key` is told: whether there is one. `POST` answers the same and does one of: `{"install": true}`, `{"stop": true}`, `{"uninstall": true}` and `{"retry": true}`, which starts it again after an error, for pi; `{"save": {"id", "preset", "name", "protocol", "url", "key", "on", "models", "chosen"}}` changes a provider, or adds one without `id` (fields left out stay as they are, so a key goes along to a new `url`, an empty `key` removes it; `saved` is its ID); `{"remove": ID}`; `{"find": ID}` asks the provider for its models (`found`); `{"test": {"id", "model"}}` asks a model for one short reply, which the provider may charge (`tested`) |
+| `GET /api/assistant/talks` | The conversations with the page's own assistant, newest first: `talks` with `id`, `title`, `changed` (seconds since 1970) and `state` |
+| `GET /api/assistant?talk=ID` | One conversation: `title`, `state`, `messages`, `draft` (the reply being written), `progress` (`text`, `done`, `total`), `queued`, `error`, `revision`. `state` is empty when it is the user's turn, otherwise `waiting`, `thinking`, `writing`, `working`, `shortening`, `asking` or `leaving` (the service starts again with another music model, and the conversation goes on). With `since=REVISION` the answer has `messages` only when they changed. A message has the `role` `user`, `assistant`, `step` (a tool with its `name`, `state`, `about` and a `card` of what it made) or `note`. `asking` is a question that only the user answers: its number `ask`, `kind` (`pay`, `install` or `folder`, a folder with models), `name`, `bytes` and `license`. `POST {"text", "talk", "sight", "songs"}` says something, or begins a conversation without `talk`; `sight` is what is open (`project`, `at`, `selected`, `song`) and `songs` are IDs to go with it, `pictures` up to four JPEG files (`title`, `data` in base64) and `skills` names of added skills. With `talk`, `{"agree": true, "ask": NUMBER}` answers the question, `{"stop": true}` ends the work and returns what was not said yet as `unsaid`, `{"again": true}` tries again after an error, `{"title"}` renames and `{"delete": true}` deletes. |
+| `GET /api/assistant/picture?talk=ID&name=NAME` | A picture that was attached in a conversation, as JPEG. The messages name them in `pictures` |
+| `GET /api/assistant/skills` | The skills the user has added: `skills` with `name` and `about`. `POST {"files": [{"path", "data"}]}` adds every skill in a folder, with paths inside it and base64 data, and returns their names as `added`; `{"remove": NAME}` removes one |
+| `GET /api/assistant?place=write` | The help with lyrics in the song form, with the same `state`, `messages`, `draft`, `error` and `revision`. `POST {"place": "write", "text", "want"}` asks for `caption`, `description` (in English) or `lyrics`, and without `want` the answer is a description, a line `---` and lyrics; `caption`, `lyrics` and `instrumental` tell what the form holds. `{"stop": true}` and `{"clear": true}` end or empty it |
+| `GET /api/models` | Every model the program can use: `models` with `id`, `name`, `kind`, `about`, `installed`, `used`, `recommended`, `download` in bytes, `license`, `commercial`, `gated`, `online` and `reason`, which says why one cannot run here, and `installs`, the downloads. `POST {"install": ID}` downloads a model, `{"cancel": ID}` ends that and `{"use": ID}` takes an installed one into use; another music model starts the service again (`restarting`) |
 
 ## Performance profile
 

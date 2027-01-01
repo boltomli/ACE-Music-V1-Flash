@@ -7,7 +7,7 @@ const test = require('node:test');
 const web = path.resolve(__dirname, '../../web');
 const url = (name, uses = {}) => 'data:text/javascript;base64,' + Buffer.from(fs.readFileSync(path.join(web, name), 'utf8').replace(/from "\/([\w-]+\.js)"/g, (_, other) => `from ${JSON.stringify(uses[other])}`)).toString('base64');
 const edit = url('project-edit.js'), words = url('project-text.js', {'project-edit.js': edit}), compound = url('project-compound.js', {'project-edit.js': edit});
-const model = import(edit), text = import(words), effects = url('project-effects.js'), joins = url('project-joins.js', {'project-effects.js': effects}), picture = import(url('project-picture.js', {'project-compound.js': compound, 'project-edit.js': edit, 'project-text.js': words, 'project-effects.js': effects, 'project-joins.js': joins}));
+const model = import(edit), text = import(words), colors = url('project-color.js'), effects = url('project-effects.js', {'project-color.js': colors}), joins = url('project-joins.js', {'project-effects.js': effects}), picture = import(url('project-picture.js', {'project-compound.js': compound, 'project-edit.js': edit, 'project-text.js': words, 'project-color.js': colors, 'project-effects.js': effects, 'project-joins.js': joins}));
 const S = 48000, video = {kind: 'video', url: '/api/projects/a/media?file=b.mp4', length: 10 * S};
 
 test('higher tracks and texts lie over lower ones', async () => {
@@ -113,4 +113,42 @@ test('after a transition is mixed neither of its pictures is bound, or the next 
     joins.end('dissolve', 0.5, 16, 9);
   }
   assert.deepEqual([drawn, clashes, bound], [9, 0, [null, null]]);
+});
+
+test('the colors of a clip change over time, and a filter goes with them', async () => {
+  const m = await model, {gradeOf, FILTERS, ADJUST, ADJUSTED, setGrade} = await import(colors);
+  assert.deepEqual(Object.values(ADJUST).flat().sort(), Object.keys(ADJUSTED).sort());
+  for (const name of Object.keys(ADJUSTED)) assert.ok(m.LOOKS.includes(name), name);
+  let {project, clip} = m.place(m.newProject(), video, {filter: {id: 'teal', amount: 0.5}});
+  project = m.toggleKey(project, clip.id, 'warmth', 0, 0);
+  project = m.setAt(project, new Set([clip.id]), {warmth: 1, bright: 1.5}, 2 * S);
+  const grade = (at) => gradeOf(m.clipOf(project, clip.id), (name, usual) => m.valueAt(m.clipOf(project, clip.id), name, at, usual));
+  assert.deepEqual([grade(0).tone[0], grade(S).tone[0], grade(2 * S).tone[0], grade(0).light], [0, 0.5, 1, [1.5, 1, 1]]);
+  // Every filter gives the shader whole numbers of values, and none leaves the picture as it is.
+  for (const id of ['', ...Object.keys(FILTERS)]) {
+    const told = {}, gl = new Proxy({}, {get: (_, name) => (at, ...values) => { told[at] = values; assert.equal(values.length, Number(name.match(/\d/)[0]), name); assert.ok(values.every(Number.isFinite), id); }});
+    setGrade(gl, Object.fromEntries(['uLight', 'uTone', 'uFinish', 'uGain', 'uLift', 'uBend', 'uTick'].map((name) => [name, name])), {filter: id ? {id} : null});
+    assert.equal(told.uGain[3], id ? 0.8 : 0);
+  }
+});
+
+test('a mask moves from key to key with its points, and another shape begins anew', async () => {
+  const m = await model;
+  let {project, clip: {id}} = m.place(m.newProject(), video, {mask: {shape: 'circle', x: 0, y: 0, w: 0.5, h: 0.5, angle: 0, feather: 0, round: 0, invert: true}});
+  const now = () => m.clipOf(project, id), mask = (at) => m.maskAt(now(), at), set = (change, time) => { project = m.setAt(project, new Set([id]), {mask: {...mask(time), ...change}}, time); };
+  assert.equal(m.toggleKey(m.setClips(project, new Set([id]), {mask: undefined}), id, 'mask', 0).clips[0].keys, undefined);
+  project = m.toggleKey(project, id, 'mask', 0);
+  set({x: 0.4, w: 1}, 2 * S);
+  assert.deepEqual([mask(S).x, mask(S).w, mask(S).shape, mask(S).invert, now().keys.mask.length], [0.2, 0.75, 'circle', true, 2]);
+  project = m.toggleKey(m.toggleKey(project, id, 'mask', 0), id, 'mask', 2 * S);
+  assert.deepEqual([now().keys, now().mask.x, now().mask.shape], [undefined, 0.4, 'circle']);
+  project = m.toggleKey(project, id, 'mask', 0);
+  set({shape: 'box'}, S);
+  assert.deepEqual([now().keys, now().mask.shape], [undefined, 'box']);
+  const pen = {...mask(0), shape: 'pen', closed: true, points: [[0, 0], [1, 0], [0, 1]]};
+  project = m.toggleKey(m.setClips(project, new Set([id]), {mask: pen}), id, 'mask', 0);
+  set({points: [[0, 0], [3, 0, 1, 1, 2, 2], [0, 1]]}, 2 * S);
+  assert.deepEqual(mask(S).points[1], [2, 0, 0.5, 0.5, 1, 1]);
+  set({points: [], closed: false}, S);
+  assert.equal(now().keys, undefined);                               // it is drawn anew
 });

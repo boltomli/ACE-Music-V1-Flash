@@ -26,7 +26,7 @@ ACE Music V1 Flash는 여러 선행 작업을 바탕으로 만들어졌습니다
 
 ## 서드파티 코드
 
-C++ 백엔드는 [llama.cpp](https://github.com/ggml-org/llama.cpp)와 그 ggml 라이브러리(MIT)를 기반으로 하며, 빌드 시 고정된 리비전을 다운로드합니다. `src/cpp/src`의 일부는 [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)를 수정해 사용합니다(MIT, `src/cpp/src/acestep.cpp.LICENSE` 참고). 웹 페이지는 [abcjs](https://github.com/paulrosen/abcjs)(MIT)로 악보를 표시합니다. 커버곡 제작에는 직접 설치한 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)(CC BY-NC 4.0)를 사용합니다. 아트워크는 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)(MIT)로 그리며, 이미지 모델을 설치할 때 고정된 릴리스를 다운로드합니다. 작사 모델은 고정된 llama.cpp 릴리스에서 실행되며, 작사 모델을 설치할 때 다운로드합니다. 편집 화면은 [Mediabunny](https://github.com/Vanilagy/mediabunny)(MPL-2.0, `src/web/vendor/mediabunny.LICENSE` 참고)로 미디어 파일을 읽습니다.
+C++ 백엔드는 [llama.cpp](https://github.com/ggml-org/llama.cpp)와 그 ggml 라이브러리(MIT)를 기반으로 하며, 빌드 시 고정된 리비전을 다운로드합니다. `src/cpp/src`의 일부는 [acestep.cpp](https://github.com/ServeurpersoCom/acestep.cpp)를 수정해 사용합니다(MIT, `src/cpp/src/acestep.cpp.LICENSE` 참고). 웹 페이지는 [abcjs](https://github.com/paulrosen/abcjs)(MIT)로 악보를 표시합니다. 커버곡 제작에는 직접 설치한 [SheetSage2](https://huggingface.co/m-a-p/SheetSage2)(CC BY-NC 4.0)를 사용합니다. 아트워크는 [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp)(MIT)로 그리며, 이미지 모델을 설치할 때 고정된 릴리스를 다운로드합니다. 작사 모델은 고정된 llama.cpp 릴리스에서 실행되며, 작사 모델을 설치할 때 다운로드합니다. 온라인 언어 모델에는 Earendil Works의 [pi](https://github.com/earendil-works/pi)(MIT)로 연결하며, 설정에서 설치할 때 고정된 릴리스를 다운로드합니다. 편집 화면은 [Mediabunny](https://github.com/Vanilagy/mediabunny)(MPL-2.0, `src/web/vendor/mediabunny.LICENSE` 참고)로 미디어 파일을 읽습니다.
 
 <a id="composer-examples"></a>
 

@@ -2,7 +2,9 @@
 // notes and the words of a stem in the area under the tracks, and new voices for it. The models
 // run in the service, one task at a time for a song; what they make belongs to the song, and every
 // project with that song can use it.
+import {confirmed} from "/ask.js";
 import {serverText, t} from "/i18n.js";
+import {steady} from "/steady.js";
 import {RATE, clipOf, endOf, onTrack, place, playedAt, setClips, sourceAt, swap} from "/project-edit.js";
 import {PianoRoll} from "/studio-roll.js";
 import {INSTRUMENTS, NotePlayer, audition, instrumentFor, voice} from "/studio-synth.js";
@@ -16,7 +18,7 @@ const el = (tag, props = {}, ...children) => { const node = Object.assign(docume
 const request = async (path, body, options) => {
   const response = await fetch(path, options || (body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).catch(() => { throw new Error(t("error.service_gone")); });
   const reply = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(serverText(reply.error || response.statusText));
+  if (!response.ok) throw Object.assign(new Error(serverText(reply.error || response.statusText)), {status: response.status});
   return reply;
 };
 const usable = (models) => Object.entries(models || {}).filter(([, model]) => model.available);
@@ -69,7 +71,7 @@ export class Studio {
     const entry = this.entry(id);
     clearTimeout(entry.timer);
     entry.asked = Date.now();
-    const state = await request(`/api/sessions/${id}/stems`);
+    const ask = () => request(`/api/sessions/${id}/stems`), state = await (entry.busy ? steady(ask) : ask());
     if (this.closed) return null;
     entry.state = state;
     const job = state.job?.status === "running" ? state.job : null, running = state.status === "running";
@@ -182,7 +184,7 @@ export class Studio {
   /** Take a voice that was made here off the song and the timeline. */
   async forget(clip) {
     const {source} = clip, {editor} = this;
-    if (!confirm(t("studio.remove_confirm", {name: trackLabel(source.stem)}))) return;
+    if (!await confirmed(t("studio.remove_confirm", {name: trackLabel(source.stem)}))) return;
     await request(`/api/sessions/${source.id}/stems/${source.stem}/delete`, {});
     if (this.detail?.name === source.stem) this.closeNotes(true);
     editor.selected = new Set(editor.project.clips.filter((one) => one.source.id === source.id && one.source.stem === source.stem).map(({id}) => id));
@@ -202,7 +204,7 @@ export class Studio {
   async openNotes(clip) {
     const {editor} = this, {id, stem} = clip.source, entry = this.entry(id);
     if (this.detail && this.detail.name === stem && this.detail.song === id) { this.detail.clip = clip.id; return; }
-    if (!this.closeNotes()) return;
+    if (!await this.closeNotes()) return;
     try {
       if (!entry.state) await this.refresh(id);
       let track = entry.tracks.get(stem);
@@ -223,9 +225,9 @@ export class Studio {
   }
 
   /** Whether they are closed: changes that are not saved may be kept. */
-  closeNotes(sure = false) {
+  async closeNotes(sure = false) {
     if (!this.detail) return true;
-    if (this.detail.dirty && !sure && !confirm(t("studio.discard_edits"))) return false;
+    if (this.detail.dirty && !sure && !await confirmed(t("studio.discard_edits"))) return false;
     if (this.detail.dirty) Object.assign(this.detail, {notes: null, dirty: false});
     this.setListen(false);
     this.detail = null; this.node.hidden = true;
@@ -330,7 +332,7 @@ export class Studio {
 
   async revert() {
     const track = this.detail;
-    if (!confirm(t("studio.revert_confirm"))) return;
+    if (!await confirmed(t("studio.revert_confirm"))) return;
     try {
       if (track.edited) await request(`/api/sessions/${track.song}/stems/${track.name}/notes`, {revert: true});
       Object.assign(track, {notes: null, dirty: false});
@@ -341,7 +343,7 @@ export class Studio {
 
   async transcribe() {
     const track = this.detail, model = $("studio-midi-model").value;
-    if (track.dirty && !confirm(t("studio.discard_edits"))) return;
+    if (track.dirty && !await confirmed(t("studio.discard_edits"))) return;
     if (model !== "sheetsage2") { track.dirty = false; await this.job("notes", {model}); return; }
     this.editor.say(t("studio.transcribing"), true); $("studio-transcribe").disabled = true;
     try {

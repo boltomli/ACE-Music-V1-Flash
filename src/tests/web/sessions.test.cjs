@@ -44,8 +44,8 @@ function page(api) {
     },
     t: (key, values) => values?.name ?? key, statusText: state => state,
     serverText: String, error(message) { if (message) assert.fail(message); },
-    showGenerate() {}, showScoreActions() {}, drawTimeline() {}, showSong() {},
-    showAudio() {}, mark() {}, loadHistory() {}, dropSongText() {},
+    showGenerate() {}, showScoreActions() {}, drawTimeline() {}, showSong() {}, showLyrics() {},
+    showAudio() {}, mark() {}, loadHistory() {}, dropSongText() {}, forgetSource() {},
     // The library list grew a bulk-selection layer; these slices do not run it.
     resetRendered() {}, noteRendered() {}, syncSelectionUI() {},
   });
@@ -448,7 +448,7 @@ test('a pasted score becomes the reference and is kept for the same model only',
   };
   $('form').elements = { yue2_cot: { value: '' }, lyrics: { value: '' } };
   const ctx = vm.createContext({ mini: null,
-    $, t: key => key, serverText: String, showSources() {}, showGenerate() {}, showOutput() {}, wholeSongModel: () => false,
+    $, songWords: null, t: key => key, serverText: String, showSources() {}, showGenerate() {}, showOutput() {}, wholeSongModel: () => false,
     sourceClips: { voice: {} }, store: (key, value) => saved.set(key, value), stored: key => saved.get(key),
     localStorage: { removeItem: key => saved.delete(key) },
     // Flash reports no model name; a score is anything with a K: line here.
@@ -993,6 +993,82 @@ test('autoplay waiting for permission does not block the next PCM range', async 
   assert.deepEqual(ctx.player.chunks, [[0, 480000], [480000, 960000]]);
 });
 
+/** The library list over a service that answers with `answers`, one after another. */
+function library(answers) {
+  const asked = [], ctx = page(async url => {
+    asked.push(new URL(url, 'http://localhost').searchParams);
+    const answer = answers.shift();
+    if (answer instanceof Error || !answer) throw answer || new Error('offline');
+    return json(await answer);
+  });
+  Object.assign(ctx, {
+    document: { createElement: element }, URLSearchParams, language: 'en',
+    workspace: '', playlist: '', sort: 'liked', libraryKind: '', libraryModel: '', showModelFilter() {}, ICON: {}, THUMB: '',
+    clock: () => '0:00', neighbour() {},
+  });
+  vm.runInContext(section('let historyTimer,', '$("history-query").oninput') + ';const shown=()=>({more:historyMore,offset:historyOffset});', ctx);
+  let near = false;
+  ctx.nearEnd = () => near && asked.length < 20;       // so that a list that never stops asking ends here
+  return { ctx, asked, near(value) { near = value; }, ids: () => ctx.$('history-list').children.map(row => row.dataset.session), shown: () => JSON.parse(JSON.stringify(vm.runInContext('shown()', ctx))) };
+}
+const songs = (...ids) => ids.map(id => ({ id, title: id, status: 'complete', rating: 0, updated: 1 }));
+
+test('a page of the library that does not come is not asked for without an end', async () => {
+  const { ctx, asked, near, ids, shown } = library([{ sessions: songs('a', 'b'), more: true }, new Error('offline'), { sessions: songs('c'), more: false }]);
+  await ctx.loadHistory();
+  near(true);
+  await ctx.loadHistory(true);
+  await nextTurn();
+  assert.equal(asked.length, 2);
+  assert.deepEqual(shown(), { more: true, offset: 2 }, 'scrolling asks again');
+  await ctx.loadHistory(true);
+  assert.deepEqual(ids(), ['a', 'b', 'c']);
+  assert.equal(asked[2].get('offset'), '2');
+});
+
+test('songs are not listed twice after the library could not be read anew', async () => {
+  const { ctx, ids, shown } = library([{ sessions: songs('a', 'b'), more: true }, new Error('offline')]);
+  await ctx.loadHistory();
+  await ctx.loadHistory();
+  assert.deepEqual(ids(), ['a', 'b']);
+  assert.equal(shown().more, false, 'the next page may be one of another list');
+});
+
+test('the song that was clicked last is the one that opens', async () => {
+  const replies = {}, opened = [], gone = [];
+  const ctx = page(url => new Promise((resolve, reject) => { replies[url.at(-1)] = { resolve: () => resolve(json({ id: url.at(-1) })), reject }; }));
+  Object.assign(ctx, { secureAudioNotice() {}, openVersion: version => opened.push(version.id), console });
+  ctx.player.initialize = async () => {};
+  ctx.player.toggle = async () => opened.push('toggle');
+  vm.runInContext(section('let opening=0', '// The song before or after the current one') + section('/** Deleted elsewhere', 'let opening=0'), ctx);
+  ctx.songGone = id => gone.push(id);
+  const first = ctx.playSong('B'), second = ctx.playSong('C');
+  replies.C.resolve();
+  await second;
+  replies.B.resolve();
+  await first;
+  assert.deepEqual(opened, ['C']);
+  const late = ctx.playSong('D');
+  await ctx.playSong('A');                               // the current one: it plays or pauses
+  replies.D.reject(Object.assign(new Error('unknown session or range'), { status: 404 }));
+  await late;
+  assert.deepEqual(opened, ['C', 'toggle']);
+  assert.deepEqual(gone, [], 'nobody waits for it any more');
+});
+
+test('a song that is deleted sings and colours no new one', async () => {
+  const ctx = page(), shown = [];
+  Object.assign(ctx, { sourceClips: { voice: { id: 'A' }, style: { id: 'B' } }, changeLibrary: async () => {}, showSongFull() {}, displayVersion() {}, clearClipWords: () => shown.push('words'), showSources: () => shown.push('sources'), showReference: () => shown.push('reference'), sourceNote() {} });
+  vm.runInContext(section('function sourceOf(', '// Clips are Flash') + section('function dropSource(', '// The same song for another use.') + section('function forgetSource(', 'function clearClipWords('), ctx);
+  ctx.reference = { id: 'B' };
+  await confirmDelete(ctx);
+  assert.deepEqual(JSON.parse(JSON.stringify(ctx.sourceClips)), { voice: null, style: { id: 'B' } });
+  assert.equal(ctx.reference.id, 'B');
+  ctx.forgetSource('B');
+  assert.equal(ctx.sourceClips.style, null);
+  assert.equal(ctx.reference, null);
+});
+
 test('a library row shows the song\'s comment under its facts', async () => {
   const ctx = page(async url => {
     assert.ok(url.startsWith('/api/sessions?'));
@@ -1018,17 +1094,47 @@ test('a library row shows the song\'s comment under its facts', async () => {
 
 test('the speed slider says the tempo of the score and the new one', () => {
   const fields = new Map(), $ = id => { if (!fields.has(id)) fields.set(id, { value: '100' }); return fields.get(id); };
-  const ctx = vm.createContext({ mini: null, $, reference: { abc: 'X:1\nQ:1/8=240\nK:C\n' } });
+  const elements = { bpm: { value: '' }, caption: { value: 'Deep house' } }, listeners = [];
+  Object.assign($('form'), { elements, addEventListener: (kind, run) => listeners.push(run) });
+  const ctx = vm.createContext({ mini: null, $, songWords: { simple: false }, flashModel: () => true, shownField: (name, simple) => simple ? '' : elements[name].value, reference: { abc: 'X:1\nQ:1/8=240\nK:C\n' } });
   vm.runInContext(section('/** Quarter notes per minute', '// Uploads have no generated plan') +
     section('function showSpeed()', '// The song that is covered'), ctx);
+  const text = () => $('reference-speed-text').textContent, type = () => listeners.forEach(run => run());
   ctx.showSpeed();
-  assert.equal($('reference-speed-text').textContent, '100% · 120 BPM');
+  assert.equal(text(), '100% · 120 BPM');
+  // A tempo in the description is the cover's, the plan's field comes before it and the slider before both.
+  elements.caption.value = 'Deep house, 124 BPM';
+  type();
+  assert.equal(text(), '120 → 124 BPM');
+  elements.bpm.value = '90';
+  type();
+  assert.equal(text(), '120 → 90 BPM');
   $('reference-speed').value = '125';
   $('reference-speed').oninput();
-  assert.equal($('reference-speed-text').textContent, '125% · 120 → 150 BPM');
+  assert.equal(text(), '125% · 120 → 150 BPM');
+  assert.equal(ctx.coverTempo(), 0);
+  $('reference-speed').value = '100';
+  // The simple form shows no field for it; its idea counts.
+  ctx.songWords.simple = true;
+  $('idea').value = 'at 100 bpm';
+  assert.equal(ctx.coverTempo(), 100);
+  ctx.flashModel = () => false;
+  assert.equal(ctx.coverTempo(), 0);
   ctx.reference = { abc: 'X:1\nK:C\n' };
   ctx.showSpeed();
   assert.equal($('reference-speed-row').hidden, true);
+});
+
+test('a description names one tempo, in the ways people write it', () => {
+  const ctx = vm.createContext({ $: () => ({}) });
+  vm.runInContext(section('/** Quarter notes per minute', '// Uploads have no generated plan'), ctx);
+  for (const [text, bpm] of [
+    ['Folk, 120 BPM, 90s synths', 120], ['电子舞曲，BPM 128', 128], ['bpm：96，慢', 96], ['120bpm', 120], ['92.5 BPM', 92.5],
+    ['between 120 and 128 BPM', 124], ['120-128 BPM', 124], ['BPM: 90~100', 95], ['100-BPM groove', 100],
+    ['a 1990s song', 0], ['1200 BPM', 0], ['BPM 1200', 0], ['starts at 90 BPM, ends at 140 BPM', 0], ['120 BPM. Keep 120 BPM', 120], ['20 BPM', 0], ['', 0],
+  ]) assert.equal(ctx.describedTempo(text), bpm, text);
+  // As in transpose.py: the pace of the melody nearest to its own.
+  for (const [bpm, own, pace] of [[124, 100, 1.24], [150, 74, 75 / 74], [65, 120, 130 / 120]]) assert.ok(Math.abs(ctx.coverPace(bpm, own) - pace) < 1e-9);
 });
 
 test('pictures and films stand in the library beside the songs, without a player or a selection of their own', async () => {

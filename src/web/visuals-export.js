@@ -6,7 +6,8 @@ const RATE = 48000;
 const PIECE = 4 << 20;   // bytes sent to the service at a time
 
 /** Encoders worth asking for, best first. H.264 with AAC plays everywhere. */
-const videoCodecs = (fps, pixels) => pixels > 2_100_000 ? ["avc1.640033", "avc1.640034", "vp09.00.51.08"]
+const videoCodecs = (fps, pixels, codec) => codec === "hevc" ? [`hvc1.1.6.L${pixels > 2_100_000 ? fps > 30 ? 153 : 150 : fps > 30 ? 123 : 120}.B0`]
+  : pixels > 2_100_000 ? ["avc1.640033", "avc1.640034", "vp09.00.51.08"]
   : [fps > 30 ? "avc1.64002a" : "avc1.640028", fps > 30 ? "avc1.42002a" : "avc1.420028", "vp09.00.41.08"];
 const AUDIO_CODECS = ["mp4a.40.2", "opus"];
 
@@ -23,14 +24,18 @@ async function choose(Encoder, configs) {
   return null;
 }
 
-/** The encoders this browser would use, or null. */
-export async function encoders({width, height, fps}) {
+/** The bits a second a picture of this size is given; `rate` is a part of the usual, and HEVC needs fewer for the same
+ *  picture. Fine lines on black need more than a filmed picture does; 4K needs less for each pixel. */
+export const bitsFor = ({width, height, fps, rate = 1, codec = "avc"}) => Math.round(width * height * 30 * (width * height > 2_100_000 ? 0.13 : 0.22) * (fps > 30 ? 1.5 : 1) * rate * (codec === "hevc" ? 0.6 : 1));
+export const SOUND_BITS = 192000;
+
+/** The encoders this browser would use, or null. `codec` is "avc" or "hevc", for which there is no other. */
+export async function encoders({width, height, fps, rate, codec: wanted}) {
   if (!canExport()) return null;
-  // Fine lines on black need more than a filmed picture does; 4K needs less for each pixel.
-  const bitrate = Math.round(width * height * 30 * (width * height > 2_100_000 ? 0.13 : 0.22) * (fps > 30 ? 1.5 : 1));
-  const video = await choose(VideoEncoder, videoCodecs(fps, width * height).map((codec) =>
-    ({codec, width, height, framerate: fps, bitrate, latencyMode: "quality", ...(codec.startsWith("avc") ? {avc: {format: "avc"}} : {})})));
-  const audio = await choose(AudioEncoder, AUDIO_CODECS.map((codec) => ({codec, sampleRate: RATE, numberOfChannels: 2, bitrate: 192000})));
+  const bitrate = bitsFor({width, height, fps, rate, codec: wanted});
+  const video = await choose(VideoEncoder, videoCodecs(fps, width * height, wanted).map((codec) =>
+    ({codec, width, height, framerate: fps, bitrate, latencyMode: "quality", ...(codec.startsWith("avc") ? {avc: {format: "avc"}} : codec.startsWith("hvc") ? {hevc: {format: "hevc"}} : {})})));
+  const audio = await choose(AudioEncoder, AUDIO_CODECS.map((codec) => ({codec, sampleRate: RATE, numberOfChannels: 2, bitrate: SOUND_BITS})));
   return video && audio ? {video, audio} : null;
 }
 
@@ -64,10 +69,10 @@ const breathe = () => new Promise((resolve) => { const {port1, port2} = new Mess
  * 48 kHz; `range` is the part of the song to take; `send(at, bytes)` stores a piece of the file
  * and may take its time.
  */
-export async function exportFilm({film, channels: whole, range, fps, send, progress = () => {}, signal}) {
+export async function exportFilm({film, channels: whole, range, fps, rate, codec, send, progress = () => {}, signal}) {
   const {width, height} = film, {from = 0, to = whole[0].length / RATE} = range || {};
   const channels = excerpt(whole, from, to), seconds = channels[0].length / RATE;
-  const config = await encoders({width, height, fps});
+  const config = await encoders({width, height, fps, rate, codec});
   if (!config) throw new Error("WebCodecs");
   let failure = null, pieces = [], waiting = 0, sent = 0;
   const writer = new Mp4Writer((bytes) => { pieces.push(bytes); waiting += bytes.length; });

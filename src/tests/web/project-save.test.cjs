@@ -84,3 +84,46 @@ test('a page that cannot follow a change begins again from what is kept', async 
   assert.equal(there.project().clips.length, 1);
   await keeper.close();
 });
+
+test('a project says whether it is saved, and tries again when others keep changing it', async () => {
+  const m = await model, {Keeper} = await save;
+  const {project, clip} = m.place(m.newProject(), video);
+  const there = service(m, project), states = [], keeper = new Keeper('a', {state: (state) => states.push(state)});
+  const mine = await keeper.open(), {fetch} = globalThis;
+  assert.equal(await keeper.flush(), true);
+  keeper.save(m.setClips(mine, new Set([clip.id]), {volume: 0.5}));
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  assert.equal(await keeper.flush(), false);
+  assert.equal(states.at(-1), 'failed');
+  // Four refusals one after another: the change is still there and is sent later.
+  let refused = 0;
+  globalThis.fetch = async (path, options) => options?.method ? (refused += 1, {ok: false, status: 409, json: async () => ({})}) : fetch(path, options);
+  assert.equal(await keeper.flush(), false);
+  assert.equal(refused, 4);
+  assert.ok(keeper.soon && !keeper.soon._destroyed, 'another try is on its way');
+  globalThis.fetch = fetch;
+  assert.equal(await keeper.flush(), true);
+  assert.equal(m.clipOf(there.project(), clip.id).volume, 0.5);
+  await keeper.close();
+});
+
+test('what is not sent yet goes along when the page is left', async () => {
+  const m = await model, {Keeper} = await save;
+  const {project, clip} = m.place(m.newProject(), video);
+  const there = service(m, project), sent = [], keeper = new Keeper('a');
+  const mine = await keeper.open(), {fetch} = globalThis;
+  globalThis.fetch = (path, options) => { if (options?.method) sent.push(options); return fetch(path, options); };
+  keeper.leave();
+  assert.equal(sent.length, 0, 'nothing to send');
+  keeper.save(m.setClips(mine, new Set([clip.id]), {volume: 0.3}), 'Volume');
+  keeper.leave();
+  await new Promise(setImmediate);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].keepalive, true);
+  assert.equal(JSON.parse(sent[0].body).note, 'Volume');
+  assert.equal(m.clipOf(there.project(), clip.id).volume, 0.3);
+  // The page came back from the browser's cache: nothing is lost or sent wrongly.
+  assert.equal(await keeper.flush(), true);
+  assert.equal(m.diff(there.project(), keeper.now), null);
+  await keeper.close();
+});

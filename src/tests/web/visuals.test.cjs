@@ -137,7 +137,7 @@ test('an MP4 file points at every picture and sound where they were written', as
     add('audio', 20 + i, { time: i * 1024, length: 1024 });
     add('audio', 30 + i, { time: i * 1024 + 512, length: 1024 });
   }
-  const patch = writer.finish({ video: { codec: 'avc1.640028', width: 1920, height: 1080, description: new Uint8Array([1, 100, 0, 40]) },
+  const patch = writer.finish({ video: { codec: 'avc1.640028', width: 1920, height: 1080, description: new Uint8Array([1, 100, 0, 40]), colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: true } },
     audio: { codec: 'mp4a.40.2', rate: 48000, channels: 2, description: new Uint8Array([0x11, 0x90]) } });
   const file = join(pieces);
   file.set(patch.bytes, patch.at);
@@ -163,6 +163,9 @@ test('an MP4 file points at every picture and sound where they were written', as
   assert.equal(of('ctts').length, 0);
   assert.deepEqual([of('stss')[0].getUint32(4), of('stss')[0].getUint32(8)], [1, 1]);
   assert.equal(of('elst')[0].getUint32(12), 2112, 'the encoder\'s silence is not played');
+  // WebKit names the range of the canvas; the encoder wrote the narrow one, and black would be gray.
+  const colors = Buffer.from(file).indexOf('colrnclx');
+  assert.deepEqual([...file.subarray(colors + 8, colors + 15)], [0, 1, 0, 13, 0, 1, 0]);
 });
 
 test('Opus sound without a header from the browser still makes a file', async () => {

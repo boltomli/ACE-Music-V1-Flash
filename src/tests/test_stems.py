@@ -38,7 +38,7 @@ class SeparationTest(unittest.TestCase):
     def run_separation(self, outputs, audio):
         config = cpp.recipe(self.root, "split", {cpp.SEPARATION})
         reply = json.dumps({"named_audio_outputs": outputs}).encode()
-        server = Mock()
+        server = Mock(**{"give_way.return_value": False})
         server.request.return_value = nullcontext(BytesIO(reply))
         started = Mock()
         with patch.object(cpp, "Server", return_value=server) as make:

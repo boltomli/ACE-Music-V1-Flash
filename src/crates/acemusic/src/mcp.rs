@@ -10,21 +10,24 @@ use std::{
     fs,
     io::{self, BufRead, Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     sync::{Arc, Condvar, Mutex},
     thread,
     time::{Duration, Instant},
 };
 
 const WAIT: Duration = Duration::from_secs(40);
+/// What stands in the place of a song or clip that would cost the user money, until there is a yes.
+const SONG_BILLED: &str = "Nothing was ordered. This song would be made online by the ACE Music API and billed to the user's key (prices: https://acemusic.ai/api-docs/pricing/). Ask the user, and after a clear yes call make_song again with paid: true";
+pub const CLIPS_BILLED: &str = "This is made online and billed to the user's account. Ask the user first, then ask again with 'paid'";
 const VERSIONS: [&str; 3] = ["2025-11-25", "2025-06-18", "2025-03-26"];
-const INSTRUCTIONS: &str = "Makes songs, song covers, artwork and music videos with ACE Music on this computer, with the music model the user chose there. When that is a model of the ACE Music API (status then says billed), songs are made online and each one costs the user money: tell the user so, get a clear yes, and only then call make_song with paid. Never order a song again because it is slow or paused; continue_song gets one that was already ordered. Do not ask for an API key in the conversation: the user enters it in Settings > Providers on the ACE Music page. Write the description yourself in English: style, instruments, mood, voice and tempo. Write lyrics with section tags such as [Verse] and [Chorus]; leave them out for an instrumental. A song takes from under a minute to several minutes. When a tool answers with a `work` id, call check_work with it until the status is done. Give the user the path of each finished file. For a music video, make or find the song first.";
+const INSTRUCTIONS: &str = "Makes songs, song covers, artwork and music videos with ACE Music on this computer, with the music model the user chose there. When that is a model of the ACE Music API (status then says billed), songs are made online and each one costs the user money: tell the user so, get a clear yes, and only then call make_song with paid. Never order a song again because it is slow or paused; continue_song gets one that was already ordered. Do not ask for an API key in the conversation: the user enters it in Settings > Providers on the ACE Music page. Write the description yourself in English: style, instruments, mood, voice and tempo. Write lyrics with section tags such as [Verse] and [Chorus]; leave them out for an instrumental. A finished song is changed with remix_song (another style), retake_song (another ending) and replace_part (one part of it); each makes a new song and keeps the old one. A song takes from under a minute to several minutes. When a tool answers with a `work` id, call check_work with it until the status is done. Give the user the path of each finished file. For a music video, make or find the song first.";
 
 const EDITING: &str = "Change a project. Times are seconds, or 'end', 'after:CLIP', 'before:CLIP'. A clip is named by its id, or by '$name' when an earlier op of the same request made it 'as' that name. \
 Ops: \
 place {source, start, length?, from?, track?, as?, and any look}: source is {kind:'song', id}, {kind:'stem', id, stem}, {kind:'video'|'image'|'audio', file}, {kind:'theme', id}, {kind:'effect', id} (changes every layer under its track: grade, blur, mosaic, glow, sharpen, vignette, mono, negative, film, vhs, leak, halftone, split, glitch, shake, pulse, flash, radial, wave, mirror, kaleido; amount 0 to 1), {kind:'text', text, style?} or {kind:'code', code, name?}. Without a track it goes where there is room. \
 swap {clip, source}: another source in its place, such as an earlier try. split {clip, at, as?}: 'as' names the right half. move {clip, to | by, track?}. trim {clip, start?, end?, ripple?}. remove {clip | clips, ripple?}: with ripple what follows closes the gap. \
-set {clip | clips, ...looks}: volume, fadeIn, fadeOut, speed (0.1 to 100), curve montage|hero|bullet|jump|flashin|flashout or [[0, speed],...,[1, speed]] (0.1 to 10), pitch (true lets it follow the speed), beats [seconds of the film], x, y (parts of the frame from its middle), scale, angle, opacity, fit fill|whole, behind, crop, bright, contrast, color, join {id, length} (the transition from the clip that ends where this one begins: dissolve, black, white, blur, near, far, left, right, up, down, spin, cover, coverup, wipe, wipeleft, circle, blinds, tear, cells; clips keep their lengths; null takes it away), enter and leave fade|soft|grow|shrink|toleft|toright|toup|todown|spin|pop (how a clip comes and goes, for the time of fadeIn and fadeOut), loop {id sway|breathe|shake|turn|float|blink, length}, keys {scale:[[seconds, value, ease?],...]} (ease smooth|line|in|out|hold), off (true keeps the clip where it is, neither seen nor heard), blend screen|add|lighten|multiply|darken|overlay|soft|difference, flipX, flipY, mask {shape linear|band|circle|box|heart|star|pen, x, y, w, h, angle, feather, round, invert, points for pen: 3 to 40 of [x, y] or [x, y, in x, in y, out x, out y] in parts of the shorter side from the middle} (null takes it away), text, style title|caption|outline|sing|neon|serif|type, align, code, source. \
+set {clip | clips, ...looks}: volume, fadeIn, fadeOut, speed (0.1 to 100), curve montage|hero|bullet|jump|flashin|flashout or [[0, speed],...,[1, speed]] (0.1 to 10), pitch (true lets it follow the speed), beats [seconds of the film], x, y (parts of the frame from its middle), scale, angle, opacity, fit fill|whole, behind, crop, bright, contrast, color (1 is as it was), warmth, tint, highlights, shadows, vignette (-1 to 1), sharpen, grain, faded (0 to 1), filter {id, amount} (clear|airy|vivid|sunny|cream|rose|cold|forest|teal|dusk|night|neon|cinema|retro|washed|sepia|grey|noir), chroma '#rrggbb' or {color, strength, feather, shadow} (takes a color such as a green wall out), join {id, length} (the transition from the clip that ends where this one begins: dissolve, black, white, blur, near, far, left, right, up, down, spin, cover, coverup, wipe, wipeleft, circle, blinds, tear, cells; clips keep their lengths; null takes it away), enter and leave fade|soft|grow|shrink|toleft|toright|toup|todown|spin|pop, for a text also type|letters (how a clip comes and goes, for the time of fadeIn and fadeOut), loop {id sway|breathe|shake|turn|float|blink, length}, keys {scale:[[seconds, value, ease?],...]} (ease smooth|line|in|out|hold; a key of mask is {x, y, w, h, angle, feather, round}, what differs from the mask), off (true keeps the clip where it is, neither seen nor heard), blend screen|add|lighten|multiply|darken|overlay|soft|difference, flipX, flipY, mask {shape linear|band|circle|box|heart|star|pen, x, y, w, h, angle, feather, round, invert, points for pen: 3 to 40 of [x, y] or [x, y, in x, in y, out x, out y] in parts of the shorter side from the middle} (null takes it away), text, style title|caption|outline|sing|neon|serif|type, align, code, source. \
 gap {at, length, tracks?}: open or, when negative, close time. track {add:'picture'|'effect'|'sound'|'text', name?, as?, above?, below?} or {track, above | below another track, name, volume, pan, mute, solo, hidden, eq, squeeze, space, remove}. project {name, shape 16:9|9:16|1:1|4:5|3:4|4:3|21:9, fps, volume, background '#rrggbb', marks [{time, name}]}. \
 compound {clips, name, as?}: one clip of some, with tracks of its own; it is seen, heard and changed like a video. inside {clip, ops}: changes in a compound, times from its own start; copies change along. dissolve {clip}: back on the tracks. \
 A code clip is JavaScript with function draw(canvas, at) that draws the frame for at.time: at has time, seconds, progress, frame, fps, width, height and sound {level, bass, mid, high, beat} of the song under it; it has no network.";
@@ -32,22 +35,30 @@ A code clip is JavaScript with function draw(canvas, at) that draws the frame fo
 #[derive(Default)]
 struct Work {
     progress: String,
+    /// The beginning of the id of the song it makes, once that is begun.
+    song: Option<String>,
+    program: Option<Arc<Mutex<Child>>>,
     result: Option<Result<Value, String>>,
 }
 
 type Shared = Arc<(Mutex<Work>, Condvar)>;
 
+#[derive(Clone)]
 pub struct Server {
     program: PathBuf,
     folder: PathBuf,
     /// The service the commands talk to, when they are not to look for it.
     host: Option<String>,
-    works: Mutex<HashMap<String, Shared>>,
+    /// How long a tool that takes long is waited for at first.
+    first: Duration,
+    works: Arc<Mutex<HashMap<String, Shared>>>,
 }
 
 pub fn tools() -> Value {
     let song = json!({"type": "string", "description": "Song id, unique id prefix or exact title"});
     let folder = json!({"type": "string", "description": "Folder to save in. Default: the ACE Music folder in the user's music folder"});
+    let format = json!({"type": "string", "enum": ["flac", "mp3", "wav", "m4a", "opus", "ogg"], "default": "flac"});
+    let seed = json!({"type": "integer", "description": "The same seed with the same words makes the same music; another one when left out"});
     let project = json!({"type": "string", "description": "Project id or exact name"});
     let by = json!({"type": "string", "description": "Your name in this project, the same each time. Agents that work together each have their own"});
     // A clip to make for a project.
@@ -62,20 +73,56 @@ pub fn tools() -> Value {
                 "start": {"description": "Seconds, 'end' or 'after:CLIP'"}, "track": {"type": "string"},
                 "as": {"type": "string", "description": "A name for later items of this request"},
                 "clip": {"type": "string", "description": "Make this clip again: what is left out stays as it was, and its earlier tries are kept"}}});
-    json!([
+    let mut all = vec![];
+    let songs = json!([
         {"name": "make_song", "description": "Make a new song from a description and optional lyrics, or a cover of an existing song. Saves an audio file.",
          "inputSchema": {"type": "object", "required": ["description"], "properties": {
             "description": {"type": "string", "description": "Style, instruments, mood, voice and tempo, in English, for example: warm indie folk, fingerpicked guitar, soft female vocal, 96 BPM"},
             "lyrics": {"type": "string", "description": "Lyrics with section tags such as [Verse] and [Chorus]. Leave out for an instrumental"},
             "seconds": {"type": "number", "minimum": 5, "maximum": 600, "description": "Length to aim for. The model chooses when left out"},
             "cover": {"type": "string", "description": "Keep the melody and chords of this library song or audio file. Needs SheetSage2"},
-            "format": {"type": "string", "enum": ["flac", "mp3", "wav", "m4a", "opus", "ogg"], "default": "flac"},
+            "voice": {"type": "string", "description": "Library song or audio file whose singer sings the new lyrics; not together with cover. Flash model only"},
+            "style": {"type": "string", "description": "Library song or audio file whose sound the new song follows. Flash model only"},
+            "seed": seed,
+            "format": format,
             "paid": {"type": "boolean", "description": "Needed when the model runs online and songs are billed. Set it only after the user was told and agreed to pay for this song"},
             "folder": folder}}},
         {"name": "continue_song", "description": "Continue a paused song and save its audio file. A song ordered online is fetched, not ordered and billed again.",
          "inputSchema": {"type": "object", "required": ["song"], "properties": {"song": song,
-            "format": {"type": "string", "enum": ["flac", "mp3", "wav", "m4a", "opus", "ogg"], "default": "flac"},
+            "format": format,
             "folder": folder}}},
+        {"name": "remix_song", "description": "Make a library song again in another style, with its melody and words, as a new song. Flash model only; a song without a score needs SheetSage2.",
+         "inputSchema": {"type": "object", "required": ["song", "description"], "properties": {"song": song,
+            "description": {"type": "string", "description": "The new style in English, with instruments, drums and bass, and what should be gone"},
+            "lyrics": {"type": "string", "description": "Other words to sing; those of the song when left out"},
+            "instrumental": {"type": "boolean", "default": false, "description": "Nobody sings: an instrument plays the melody"},
+            "melody_only": {"type": "boolean", "default": false, "description": "Keep the melody and choose new chords"},
+            "bpm": {"type": "number", "minimum": 30, "maximum": 300, "description": "New tempo"},
+            "speed": {"type": "number", "minimum": 0.5, "maximum": 2, "description": "1.2 is 20% faster; not together with bpm"},
+            "style": {"type": "string", "description": "Library song or audio file whose sound the new song follows"},
+            "seed": seed, "format": format, "folder": folder}}},
+        {"name": "retake_song", "description": "Keep the beginning of a finished song and make the rest again, as a new song. Flash model only.",
+         "inputSchema": {"type": "object", "required": ["song", "at"], "properties": {"song": song,
+            "at": {"type": "number", "minimum": 0, "description": "Seconds to keep"},
+            "lyrics": {"type": "string", "description": "All lyrics of the song, with those of the rest changed; as they were when left out"},
+            "description": {"type": "string", "description": "Another style for the rest"},
+            "seed": seed, "format": format, "folder": folder}}},
+        {"name": "replace_part", "description": "Make one part of a finished song again, put new music between two moments, or cut a part out, as a new song. The rest keeps its sound. Flash model only.",
+         "inputSchema": {"type": "object", "required": ["song", "from", "to"], "properties": {"song": song,
+            "from": {"type": "number", "minimum": 0, "description": "Start of the part in seconds. At 0 the part can only be cut out"},
+            "to": {"type": "number", "minimum": 0, "description": "End of the part in seconds; the same as 'from' puts new music there"},
+            "length": {"type": "number", "minimum": 0, "description": "Seconds of new music: as long as the part when left out, 0 cuts it out"},
+            "lyrics": {"type": "string", "description": "All lyrics of the song, with those of this part changed"},
+            "description": {"type": "string", "description": "Another style for this part"},
+            "seed": seed, "format": format, "folder": folder}}},
+        {"name": "rename_song", "description": "Give a library song another title.",
+         "inputSchema": {"type": "object", "required": ["song", "title"], "properties": {"song": song, "title": {"type": "string"}}}},
+        {"name": "export_song", "description": "Save a library song as an audio file.",
+         "inputSchema": {"type": "object", "required": ["song"], "properties": {"song": song, "format": format, "folder": folder}}},
+        {"name": "separate_song", "description": "Split a library song into stems, such as vocals, drums, bass and other, with an installed separation model, and save a file of each. The stems stay with the song too, for projects.",
+         "inputSchema": {"type": "object", "required": ["song"], "properties": {"song": song,
+            "model": {"type": "string", "description": "Id of an installed separation model, needed only when there are several"},
+            "format": format, "folder": folder}}},
         {"name": "make_music_video", "description": "Make a music video (MP4) of a finished library song, drawn from its sound in one or more themes that change with the song's sections. Without themes, the cuts the user made on the page are used, or themes are chosen.",
          "inputSchema": {"type": "object", "required": ["song"], "properties": {
             "song": song,
@@ -89,10 +136,18 @@ pub fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["song"], "properties": {
             "song": song,
             "scene": {"type": "string", "description": "What to draw, in English: one clear subject, no words to be written on it. Chosen from the song when left out"},
-            "count": {"type": "integer", "minimum": 1, "maximum": 8, "default": 4},
+            "style": {"type": "string", "enum": acemusic::pictures::STYLES, "description": "One that suits the song when left out"},
+            "count": {"type": "integer", "minimum": 1, "maximum": 8, "description": "4 pictures or 1 clip when left out"},
             "shape": {"type": "string", "enum": ["square", "wide", "tall"], "description": "Square when left out, wide for video"},
             "video": {"type": "boolean", "default": false, "description": "Make video clips instead of pictures; the cover stays"},
-            "folder": folder}}},
+            "model": {"type": "string", "description": "Id of an image or video model that is installed, or of an online video model with a key. The one in use when left out"},
+            "from": {"type": "array", "items": {"type": "string"}, "description": "For video: names of this song's pictures the clips begin with"},
+            "last": {"type": "string", "description": "For online video models: the picture of this song the clips end with"},
+            "seconds": {"type": "integer", "description": "For online video models: length of a clip"},
+            "paid": {"type": "boolean", "description": "Needed when the video model runs online and clips are billed. Set it only after the user was told and agreed to pay for these clips"},
+            "folder": folder}}}
+    ]);
+    let films = json!([
         {"name": "list_projects", "description": "The film projects: many tracks of songs, stems, speech, sounds, pictures, videos, themes, texts and code.", "annotations": {"readOnlyHint": true}, "inputSchema": {"type": "object", "properties": {}}},
         {"name": "new_project", "description": "Begin a film project, empty or with a library song. The user can watch it grow in the ACE Music page.",
          "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}, "song": song, "shape": {"type": "string", "enum": ["16:9", "9:16", "1:1", "4:5", "3:4", "4:3", "21:9"], "default": "16:9"}}}},
@@ -100,7 +155,7 @@ pub fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["project"], "properties": {"project": project}}},
         {"name": "edit_project", "description": format!("{EDITING} Themes: {}.", crate::client::THEMES.join(", ")),
          "inputSchema": {"type": "object", "required": ["project", "by", "ops"], "properties": {"project": project, "by": by,
-            "ops": {"type": "array", "items": {"type": "object", "required": ["op"], "properties": {"op": {"type": "string", "enum": ["place", "swap", "split", "move", "trim", "remove", "set", "gap", "track", "project", "compound", "dissolve", "inside"]}}}, "description": "The changes in order; all are made or none"},
+            "ops": {"type": "array", "items": {"type": "object", "required": ["op"], "additionalProperties": true, "properties": {"op": {"type": "string", "enum": ["place", "swap", "split", "move", "trim", "remove", "set", "gap", "track", "project", "compound", "dissolve", "inside"]}}}, "description": "The changes in order; all are made or none"},
             "base": {"type": "integer", "description": "The revision you decided on. A clip somebody else has changed since is then not overwritten"},
             "note": {"type": "string", "description": "What the change is for, in a few words; the user sees it"},
             "doing": {"type": "string", "description": "Your part of the work, shown to the user and the other agents"},
@@ -123,7 +178,7 @@ pub fn tools() -> Value {
         {"name": "caption_project", "description": "Write down what is said in a project, or with lyrics what is sung, and put it on a text track of captions. Runs on this computer and can take minutes.",
          "inputSchema": {"type": "object", "required": ["project", "by"], "properties": {"project": project, "by": by, "clip": {"type": "string", "description": "Listen to this clip alone"}, "language": {"type": "string", "description": "Its English name; found by itself otherwise"}, "lyrics": {"type": "boolean"}, "clear": {"type": "boolean", "description": "Take the captions away that are there"}}}},
         {"name": "export_project", "description": "Write a project as an MP4 file.",
-         "inputSchema": {"type": "object", "required": ["project"], "properties": {"project": project, "quality": {"type": "string", "enum": ["720", "1080", "2160"], "default": "1080"}, "from": {"type": "number"}, "to": {"type": "number"}, "folder": folder}}},
+         "inputSchema": {"type": "object", "required": ["project"], "properties": {"project": project, "quality": {"type": "string", "enum": ["480", "720", "1080", "1440", "2160"], "default": "1080"}, "fps": {"type": "string", "enum": ["24", "25", "30", "50", "60"], "description": "Those of the project when left out"}, "from": {"type": "number"}, "to": {"type": "number"}, "folder": folder}}},
         {"name": "check_work", "description": "Wait for a song, video or artwork that is still being made, and get its result.", "annotations": {"readOnlyHint": true},
          "inputSchema": {"type": "object", "required": ["work"], "properties": {"work": {"type": "string"}}}},
         {"name": "list_songs", "description": "The newest songs in the user's library.", "annotations": {"readOnlyHint": true},
@@ -132,7 +187,55 @@ pub fn tools() -> Value {
          "inputSchema": {"type": "object", "required": ["song"], "properties": {"song": song}}},
         {"name": "status", "description": "Whether the music models are loaded, what is being made, and whether songs are made online and billed.", "annotations": {"readOnlyHint": true},
          "inputSchema": {"type": "object", "properties": {}}}
-    ])
+    ]);
+    for mut list in [songs, films] {
+        all.append(list.as_array_mut().unwrap());
+    }
+    all.into()
+}
+
+/// What a command tells somebody at a terminal, in the words of these tools.
+fn in_tools(said: &str) -> String {
+    let said = said.trim();
+    // What is said of a mistyped option ends with where to find help.
+    let text = match said.strip_prefix("error: ") {
+        Some(wrong) => wrong.split("\n\n").next().unwrap_or(wrong),
+        None => said.strip_prefix("Error: ").unwrap_or(said),
+    };
+    if text.contains("acemusic setup --sheetsage2") {
+        return "This needs SheetSage2, which reads the melody of a song and is not installed"
+            .into();
+    }
+    let tool = |words: &str| {
+        Some(match words.strip_prefix("acemusic ")?.split(' ').next()? {
+            "list" => "list_songs",
+            "resume" => "continue_song",
+            "export" => "export_song",
+            "run" => "make_song with 'cover'",
+            "picture" => "draw_artwork with 'video'",
+            _ => return None,
+        })
+    };
+    let mut out = String::new();
+    for (index, part) in text.split('`').enumerate() {
+        match tool(part).filter(|_| index % 2 == 1) {
+            Some(tool) => out.push_str(tool),
+            None if index % 2 == 1 => out.push_str(&format!("`{part}`")),
+            None => out.push_str(part),
+        }
+    }
+    // Models are installed on the page, and this program has no such folder there.
+    out.replace(
+        " in Setup or with src/tools/audiocpp/install.py --add htdemucs",
+        " first",
+    )
+    .replace(" with src/tools/audiocpp/install.py --add qwen3-asr", "")
+}
+
+/// The beginning of the id in `Song ID: …`, which a command says of the song it has begun.
+fn song_in(line: &str) -> Option<&str> {
+    let (id, _) = line.strip_prefix("Song ")?.split_once(": ")?;
+    (id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
 }
 
 /// A name in `folder` that nothing has yet.
@@ -198,8 +301,15 @@ impl Server {
             program,
             folder,
             host: None,
-            works: Mutex::default(),
+            first: WAIT,
+            works: Arc::default(),
         }
+    }
+
+    /// For somebody who asks again at once and wants to hear of a stop meanwhile.
+    pub fn hasty(mut self) -> Self {
+        self.first = Duration::ZERO;
+        self
     }
 
     /// The tools of this program itself, whose files go to the user's music folder.
@@ -229,34 +339,66 @@ impl Server {
     }
 
     /// Run a command and give its JSON. `told` hears the lines it prints meanwhile.
-    fn run(mut command: Command, told: impl Fn(String) + Send + 'static) -> Result<Value> {
-        let mut child = command.spawn().context("Cannot start acemusic")?;
-        let errors = child.stderr.take().unwrap();
+    fn run(command: Command, told: impl Fn(String) + Send + 'static) -> Result<Value> {
+        let program = Self::start(command)?;
+        Self::follow(&program, told)
+    }
+
+    fn start(mut command: Command) -> Result<Arc<Mutex<Child>>> {
+        let child = command.spawn().context("Cannot start acemusic")?;
+        Ok(Arc::new(Mutex::new(child)))
+    }
+
+    fn follow(program: &Mutex<Child>, told: impl Fn(String) + Send + 'static) -> Result<Value> {
+        let (errors, mut output) = {
+            let mut program = program.lock().unwrap();
+            (
+                program.stderr.take().unwrap(),
+                program.stdout.take().unwrap(),
+            )
+        };
         let reader = thread::spawn(move || {
-            let mut last = String::new();
-            for line in io::BufReader::new(errors).lines().map_while(Result::ok) {
-                if !line.trim().is_empty() {
+            let (mut last, mut wrong) = (String::new(), String::new());
+            for line in acemusic::runtime::lines(errors) {
+                // What went wrong is said last, and can take several lines.
+                if !wrong.is_empty() || line.starts_with("Error: ") || line.starts_with("error: ") {
+                    wrong.push_str(&line);
+                    wrong.push('\n');
+                } else if !line.trim().is_empty() {
                     last = line.trim().to_owned();
                     told(last.clone());
                 }
             }
-            last
+            if wrong.is_empty() { last } else { wrong }
         });
         let mut text = String::new();
-        child.stdout.take().unwrap().read_to_string(&mut text)?;
-        let status = child.wait()?;
+        // It is not waited for while it runs: nobody could end it then.
+        output.read_to_string(&mut text)?;
+        let status = program.lock().unwrap().wait()?;
         let last = reader.join().unwrap_or_default();
         if !status.success() {
             bail!(
                 "{}",
-                last.strip_prefix("Error: ").unwrap_or(if last.is_empty() {
-                    "The command failed"
+                if last.is_empty() {
+                    "The command failed".into()
                 } else {
-                    &last
-                })
+                    in_tools(&last)
+                }
             );
         }
         serde_json::from_str(&text).context("acemusic gave an unreadable reply")
+    }
+
+    /// Run a command that reads `text` from its input: a command line has a limit, a film has none.
+    fn send(&self, arguments: &[String], text: String) -> Result<Value> {
+        let mut command = self.command(arguments);
+        let (from, mut to) = io::pipe()?;
+        command.stdin(from);
+        let writer = thread::spawn(move || to.write_all(text.as_bytes()));
+        let done = Self::run(command, |_| {});
+        // A command that ended early did not read all of it, and has said why.
+        let _ = writer.join();
+        done
     }
 
     fn ask(&self, arguments: &[&str]) -> Result<Value> {
@@ -283,17 +425,44 @@ impl Server {
             .with_context(|| format!("Cannot write in {}", folder.display()))?;
         let mut command = self.command(&arguments);
         command.current_dir(&own);
+        let program = Self::start(command).inspect_err(|_| {
+            let _ = fs::remove_dir_all(&own);
+        })?;
         let work: Shared = Arc::default();
+        work.0.lock().unwrap().program = Some(program.clone());
         self.works.lock().unwrap().insert(id.clone(), work.clone());
         thread::spawn(move || {
             let hears = work.clone();
-            let done = Self::run(command, move |line| hears.0.lock().unwrap().progress = line)
+            let told = move |line: String| {
+                let mut work = hears.0.lock().unwrap();
+                if let Some(song) = song_in(&line) {
+                    work.song = Some(song.to_owned());
+                }
+                work.progress = line;
+            };
+            let done = Self::follow(&program, told)
                 .and_then(|mut reply| collect(&own, &folder, &mut reply).map(|()| reply));
             let _ = fs::remove_dir_all(&own);
-            work.0.lock().unwrap().result = Some(done.map_err(|error| format!("{error:#}")));
+            let mut state = work.0.lock().unwrap();
+            state.program = None;
+            state.result = Some(done.map_err(|error| format!("{error:#}")));
             work.1.notify_all();
         });
-        self.wait(&id, WAIT)
+        self.wait(&id, self.first)
+    }
+
+    /// The beginning of the id of the song that is made by the work `id`, once there is one.
+    pub fn begun(&self, id: &str) -> Option<String> {
+        let work = self.works.lock().unwrap().get(id).cloned()?;
+        work.0.lock().unwrap().song.clone()
+    }
+
+    /// End a command. What it has asked the service for already goes on there.
+    pub fn end(&self, id: &str) {
+        let work = self.works.lock().unwrap().get(id).cloned();
+        if let Some(program) = work.and_then(|work| work.0.lock().unwrap().program.clone()) {
+            let _ = program.lock().unwrap().kill();
+        }
     }
 
     pub fn wait(&self, id: &str, limit: Duration) -> Result<Value> {
@@ -321,12 +490,30 @@ impl Server {
         }
     }
 
+    /// Keep a file for the user, and say where it is.
+    pub fn keep(&self, name: &str, bytes: &[u8]) -> Result<String> {
+        fs::create_dir_all(&self.folder)?;
+        let path = free(&self.folder, name);
+        fs::write(&path, bytes).with_context(|| format!("Cannot write {}", path.display()))?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
     /// Whether a song made now costs the user money: by the running service, else by the saved model.
     fn billed(&self) -> bool {
         match self.ask(&["ps", "--json"]) {
             Ok(state) if state["running"] == true => state["billed"] == true,
             _ => acemusic::settings::read()["launch"]["model"] == acemusic::addons::API_MODEL,
         }
+    }
+
+    /// The video model that makes the clips of a song, which is the one in use unless another is
+    /// `wanted`, and whether they cost the user money.
+    fn films(&self, wanted: Option<&str>) -> Result<(String, bool)> {
+        let all = self.ask(&["picture", "--json", "--list"])?;
+        let id = wanted.unwrap_or(all["video_model"].as_str().unwrap_or_default());
+        let mut models = all["models"].as_array().into_iter().flatten();
+        let online = models.any(|model| model["id"] == id && model["online"] == true);
+        Ok((id.into(), online))
     }
 
     pub fn call(&self, name: &str, given: &Value) -> Result<Value> {
@@ -338,10 +525,15 @@ impl Server {
         };
         let needed = |key: &str| text(key).with_context(|| format!("'{key}' is needed"));
         let mut run: Vec<String> = Vec::new();
-        // Clips of a video model: made by draw_artwork, laid out by make_music_video.
-        for (tool, key) in [("draw_artwork", "video"), ("make_music_video", "clips")] {
+        // Clips of a video model are made by draw_artwork and laid out by make_music_video.
+        for (tool, key, option) in [
+            ("draw_artwork", "video", "video"),
+            ("make_music_video", "clips", "clips"),
+            ("remix_song", "instrumental", "instrumental"),
+            ("remix_song", "melody_only", "melody-only"),
+        ] {
             if name == tool && given[key] == true {
-                run.push(format!("--{key}"));
+                run.push(format!("--{option}"));
             }
         }
         // One word for each option, so that a value that starts with '-' stays a value.
@@ -350,15 +542,22 @@ impl Server {
                 run.push(format!("--{name}={value}"))
             }
         };
-        let number = |key: &str| given[key].as_f64().map(|value| value.to_string());
+        let number = |key: &str| {
+            given[key]
+                .as_f64()
+                .map(|value| value.to_string())
+                .or_else(|| text(key).map(str::to_owned))
+        };
         let own = |key: &str| text(key).map(str::to_owned);
         let head = |command: &str| vec![command.to_owned(), "--json".to_owned()];
         match name {
             "make_song" => {
                 add("lyrics", own("lyrics"));
                 add("duration", number("seconds"));
-                add("cover", own("cover"));
-                add("format", own("format"));
+                for key in ["cover", "voice", "style", "format"] {
+                    add(key, own(key));
+                }
+                add("seed", number("seed"));
                 let words = [
                     head("run"),
                     run,
@@ -366,21 +565,41 @@ impl Server {
                 ]
                 .concat();
                 if given["paid"] != true && self.billed() {
-                    bail!(
-                        "Nothing was ordered. This song would be made online by the ACE Music API and billed to the user's key (prices: https://acemusic.ai/api-docs/pricing/). Ask the user, and after a clear yes call make_song again with paid: true"
-                    );
+                    bail!(SONG_BILLED);
                 }
                 self.begin(words, text("folder"))
             }
-            "continue_song" => {
-                add("format", own("format"));
-                let words = [
-                    head("resume"),
-                    run,
-                    vec!["--".into(), needed("song")?.into()],
-                ]
-                .concat();
-                self.begin(words, text("folder"))
+            "continue_song" | "remix_song" | "retake_song" | "replace_part" | "export_song"
+            | "separate_song" => {
+                let command = match name {
+                    "continue_song" => "resume",
+                    "remix_song" => "remix",
+                    "retake_song" => "retake",
+                    "replace_part" => "replace",
+                    "export_song" => "export",
+                    _ => "separate",
+                };
+                let mut words = vec!["--".to_owned(), needed("song")?.into()];
+                if name == "remix_song" {
+                    words.push(needed("description")?.into());
+                } else {
+                    add("description", own("description"));
+                }
+                for key in ["lyrics", "style", "model", "format"] {
+                    add(key, own(key));
+                }
+                for key in ["at", "from", "to", "length", "bpm", "speed", "seed"] {
+                    add(key, number(key));
+                }
+                if name == "separate_song" {
+                    run.push("--output=.".into());
+                }
+                self.begin([head(command), run, words].concat(), text("folder"))
+            }
+            "rename_song" => {
+                add("title", Some(needed("title")?.to_owned()));
+                let words = vec!["--".into(), needed("song")?.into()];
+                Self::run(self.command(&[head("edit"), run, words].concat()), |_| {})
             }
             "make_music_video" => {
                 let themes: Vec<&str> = given["themes"]
@@ -402,9 +621,30 @@ impl Server {
                 self.begin(words, text("folder"))
             }
             "draw_artwork" => {
-                add("scene", own("scene"));
-                add("count", number("count"));
-                add("shape", own("shape"));
+                let video = given["video"] == true;
+                for key in ["scene", "style", "shape", "last"] {
+                    add(key, own(key));
+                }
+                // A clip takes minutes, or money.
+                add("count", number("count").or(video.then(|| "1".into())));
+                add("seconds", number("seconds"));
+                let from: Vec<&str> = given["from"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                add("from", (!from.is_empty()).then(|| from.join(",")));
+                let mut model = own("model");
+                if video && given["paid"] != true {
+                    let (id, billed) = self.films(model.as_deref())?;
+                    if billed {
+                        bail!(CLIPS_BILLED);
+                    }
+                    // Nor is it another one by the time the clips are made.
+                    model = Some(id).filter(|id| !id.is_empty());
+                }
+                add("model", model);
                 let words = [
                     head("picture"),
                     run,
@@ -418,7 +658,17 @@ impl Server {
                 .concat();
                 self.begin(words, text("folder"))
             }
-            "list_projects" => self.ask(&["project", "--json", "list"]),
+            "list_projects" => {
+                let all = self.ask(&["project", "--json", "list"])?;
+                let projects = all["projects"].as_array().into_iter().flatten();
+                let seconds = |project: &Value| project["length"].as_f64().unwrap_or(0.0) / 48000.0;
+                Ok(projects
+                    .map(|project| {
+                        json!({"id": project["id"], "name": project["name"], "clips": project["clips"],
+                            "seconds": (seconds(project) * 10.0).round() / 10.0})
+                    })
+                    .collect())
+            }
             "new_project" => {
                 add("name", own("name"));
                 add("song", own("song"));
@@ -436,7 +686,7 @@ impl Server {
             | "add_file_to_project"
             | "export_project" => {
                 for key in [
-                    "by", "note", "doing", "quality", "cancel", "language", "model", "clip",
+                    "by", "note", "doing", "quality", "fps", "cancel", "language", "model", "clip",
                 ] {
                     add(key, own(key));
                 }
@@ -457,6 +707,7 @@ impl Server {
                         run.push("--paid".into());
                     }
                 }
+                let mut words = vec!["--".to_owned()];
                 let (action, last) = match name {
                     "read_project" => ("show", None),
                     "edit_project" => {
@@ -473,16 +724,20 @@ impl Server {
                     ),
                     "undo_project_change" => ("undo", None),
                     "caption_project" => ("captions", None),
-                    "add_file_to_project" => ("add", Some(needed("file")?.to_owned())),
+                    "add_file_to_project" => ("add", None),
                     _ => ("export", None),
                 };
-                let mut words = vec!["--".into(), action.into(), needed("project")?.into()];
-                words.extend(last);
+                words.extend([action.into(), needed("project")?.into()]);
+                if name == "add_file_to_project" {
+                    words.push(needed("file")?.into());
+                } else if last.is_some() {
+                    words.push("-".into());
+                }
                 let words = [head("project"), run, words].concat();
-                if name == "export_project" {
-                    self.begin(words, text("folder"))
-                } else {
-                    Self::run(self.command(&words), |_| {})
+                match last {
+                    Some(list) => self.send(&words, list),
+                    None if name == "export_project" => self.begin(words, text("folder")),
+                    None => Self::run(self.command(&words), |_| {}),
                 }
             }
             "look_at_project" => {
@@ -573,26 +828,30 @@ fn say(value: &Value) {
 
 /// Serve until the assistant closes the connection. What is being made then is finished anyway.
 pub fn serve() -> Result<()> {
-    let server = Arc::new(Server::here(None)?);
-    for line in io::stdin().lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            say(
-                &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}),
-            );
-            continue;
-        };
-        let server = server.clone();
-        // A call may wait; others are answered meanwhile.
-        thread::spawn(move || {
-            if let Some(reply) = server.answer(&message) {
-                say(&reply);
+    let server = Server::here(None)?;
+    // What was asked before the input ended is still answered.
+    thread::scope(|calls| -> Result<()> {
+        for line in io::stdin().lock().lines() {
+            let line = line?;
+            if line.trim().is_empty() {
+                continue;
             }
-        });
-    }
+            let Ok(message) = serde_json::from_str::<Value>(&line) else {
+                say(
+                    &json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Parse error"}}),
+                );
+                continue;
+            };
+            let server = &server;
+            // A call may wait; others are answered meanwhile.
+            calls.spawn(move || {
+                if let Some(reply) = server.answer(&message) {
+                    say(&reply);
+                }
+            });
+        }
+        Ok(())
+    })?;
     let works: Vec<Shared> = server.works.lock().unwrap().values().cloned().collect();
     for work in works {
         let mut state = work.0.lock().unwrap();
@@ -623,7 +882,7 @@ mod tests {
             .answer(&json!({"id": "a", "method": "tools/list"}))
             .unwrap();
         assert_eq!(list["id"], "a");
-        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 18);
+        assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 24);
         assert_eq!(
             server
                 .answer(&json!({"id": 2, "method": "resources/list"}))

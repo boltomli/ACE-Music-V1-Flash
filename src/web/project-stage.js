@@ -30,7 +30,7 @@ async function projectOf(id, revision) {
   return entry;
 }
 
-const clock = (time) => `${Math.floor(time / 60)}:${(time % 60).toFixed(2).padStart(5, "0")}`;
+const clock = (time) => { const seconds = Number(time.toFixed(2)); return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, "0")}`; };
 
 /** The film at some times, side by side, each with its time written in the corner. */
 async function look({project: id, revision, times, width}) {
@@ -98,10 +98,10 @@ async function hear({project: id, revision, sung, clips}) {
 
 const bring = (query, body) => fetch(`/api/stage/done?${new URLSearchParams(query)}`, {method: "POST", body});
 
-async function write({job, project: id, revision, short, from, to}) {
+async function write({job, project: id, revision, short, fps, from, to}) {
   const {project} = await projectOf(id, revision), sounds = new Sounds(), samples = (seconds) => seconds === null || seconds === undefined ? undefined : Math.round(seconds * RATE);
   let told = 0;
-  const bytes = await writeFilm({id, project, sounds, short, from: samples(from) || 0, to: samples(to), progress: (_, share) => {
+  const bytes = await writeFilm({id, project, sounds, short, ...fps && {fps}, from: samples(from) || 0, to: samples(to), progress: (_, share) => {
     if (performance.now() - told < 400) return;
     told = performance.now();
     bring({job, export: id, done: share.toFixed(3)}).catch(() => {});

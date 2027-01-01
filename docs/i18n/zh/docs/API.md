@@ -126,6 +126,8 @@ with urllib.request.urlopen(f"{ACE}/api/sessions/{song['id']}/flac") as audio:
 | 字段 | 含义 |
 | --- | --- |
 | `readiness` | 模型加载中为 `warming`，就绪为 `ready`，失败为 `failed`；为性能评测启动服务、尚未加载模型时为 `cold` |
+| `failure` | 仅在 `readiness` 为 `failed` 时出现：`cause` 是日志中说明原因的那一行；`kind` 为 `graphics`（显存）、`memory`（内存）、`crash`（显卡驱动）或 `other` |
+| `smaller` | 仅在推荐配置没能启动时出现：失败的 `cause` 和 `kind`、放弃了哪些 `steps`（`no_drafter`、`staged`、`precision`），以及模型正在重新启动时的 `retrying` |
 | `busy` | 是否正在生成歌曲 |
 | `current`, `running` | 正在生成的第一首歌曲的 ID，以及所有正在生成的歌曲的 ID |
 | `queued` | 排队等待的歌曲 ID |
@@ -156,6 +158,10 @@ with urllib.request.urlopen(f"{ACE}/api/sessions/{song['id']}/flac") as audio:
   "notes": []
 }
 ```
+
+### `POST /api/launch`
+
+服务改用了占用更少的配置，或启动失败后，用 `{"recommended": true}` 按推荐配置重新启动服务（202，`{"restarting": true}`）。
 
 ### `GET /api/logs`
 
@@ -485,10 +491,12 @@ curl -s -X POST $ACE/api/sessions -d "$(jq -n --arg abc "$ABC" \
 | `GET /api/projects/{id}/make` | 这里能生成什么（`speech`、`sound`、`music`、`picture`、`video` 及各自的模型），以及 `jobs` |
 | `POST /api/projects/{id}/make` `{"items", "by", "paid"}` | 生成 1 到 40 个片段并放到各自的位置。立即返回 `clips`（ID），进度看 `making`。没有 `paid` 时拒绝使用在线模型。`{"cancel": CLIP}` 停止其中一个 |
 | `GET /api/projects/{id}/look?at=1,2.5` | 把影片的若干帧放进一张 JPEG：`at` 指定时间（最多 48 个），或在 `from` 与 `to` 之间取 `count` 帧；`width` 是每一帧的宽度 |
-| `POST /api/projects/{id}/export` `{"quality", "from", "to"}` | 写出影片；`quality` 为 720、1080 或 2160。`GET` 返回进度：`done`（0 到 1）、`finished`（字节数）或 `error` |
+| `POST /api/projects/{id}/export` `{"quality", "fps", "from", "to"}` | 写出影片；`quality` 为 480、720、1080、1440 或 2160，`fps` 为 24、25、30、50 或 60（默认用项目的帧率）。`GET` 返回进度：`done`（0 到 1）、`finished`（字节数）或 `error` |
 | `GET /api/projects/{id}/film` | 导出的 MP4 |
 | `POST /api/projects/{id}/media?file=NAME&at=N` | 分段保存一个文件，每段最大 16 MiB；`finish=N` 表示完成。NAME 是 32 位十六进制数字加文件扩展名。`GET` 返回这个文件 |
 | `POST /api/projects/{id}/files` `{"file", "name"}` | 把保存好的文件加入项目，`name` 是它原来的名字。`GET` 列出所有文件 |
+| `POST /api/projects/{id}/copy` `{"name"}` | 复制成另一个项目，文件各自独立，名称为 `name`。返回 `id` 和 `revision` |
+| `POST /api/projects/{id}/sound?at=N` | 像 `media` 一样分段接收混好的 WAV；`format=flac`、`mp3`、`m4a`、`opus` 或 `ogg` 转成该格式，`GET` 取走一次 |
 | `POST /api/projects/{id}/delete` `{}` | 删除项目及其文件 |
 
 `edits` 的操作和 `make` 的字段见 [Agent Skill](../skills/acemusic/guide.md#edit-a-film-on-many-tracks)。`look`、`export` 以及添加视频或声音，需要服务所在的电脑装有 Chrome、Edge、Chromium 或 Brave。
@@ -536,6 +544,9 @@ curl -s -X POST $ACE/api/sessions -d "$(jq -n --arg abc "$ABC" \
 | `GET …/stems/{name}/notes.mid` | 同一识别结果，标准 MIDI 文件 |
 | `POST …/stems/{name}/lyrics` `{"model": "qwen3-asr"}` | 用 `tools.asr` 中的 audio.cpp 模型转录人声轨的歌词；可选的 `language`（例如 `"Chinese"`）可跳过语言检测。返回运行中的状态；轮询 GET，直到 `job.status` 改变 |
 | `GET …/stems/{name}/lyrics` | 保存的歌词：`model`、`family`、`license`、`seconds`、`language`、`text`、`lines`（`start`、`end` 以秒计，`text`）和 `words`（`word`、`start`、`end`） |
+| `GET /api/sessions/{id}/timed-lyrics` | 歌曲自己的歌词和时间：`lines`（`row`：`lyrics` 的第几行，从 0 起；`text`；`start`、`end` 以秒计；`estimated`）、`sung`（有多少行要唱）、`track`（在 `vocals` 还是 `mix` 上听到；之前为 `null`）、`source`（现在会听哪条轨道；没有音频时为 `null`）、`model`、`language` 和 `job`（同分轨） |
+| `POST /api/sessions/{id}/timed-lyrics` `{"model": "qwen3-asr"}` | 用 `tools.asr` 中的模型听这首歌，已分轨时只听人声；两个字段都可省略。轮询 GET，直到 `job.status` 不再是 `running`；`stems/cancel` 可停止 |
+| `GET /api/sessions/{id}/timed-lyrics.lrc` | 带时间的歌词，LRC 文件；还没有时间时返回状态 400 |
 | `POST …/stems/{name}/convert` | 给人声轨换一个音色，保留旋律、歌词和节奏；见下文。结果是新轨 `{name}-{family}` |
 | `POST …/stems/{name}/sing` | 按人声的旋律用另一个音色重唱歌词；见下文。结果是新轨 `{name}-sung` |
 | `POST …/stems/references` | 请求体是一个音频文件（不超过 50 MB，短于 10 分钟）。返回 `{"upload": "ref-…"}`，用作参考音色 |
@@ -694,8 +705,14 @@ curl -s -X POST $ACE/api/library/upload -H 'X-Filename: original.flac' --data-bi
 | 请求 | 结果 |
 | --- | --- |
 | `GET /api/assistants` | 这台电脑上找到的助手：`id`、`name`、`connected`。`POST {"id": "claude", "connect": true}` 为它装上 skill，`false` 则拿掉 |
-| `GET /api/language` | 这台电脑上的语言模型：`servers` 及其 `models`、选中的 `chosen`、可下载的写词模型 `library`、正在进行的下载 `pull`。`POST {"server", "model"}` 选择模型，`{"address"}` 添加兼容 OpenAI 接口的服务，`{"pull"}` 按 ID 下载 `library` 里的模型，`{"stop": true}` 停止下载 |
-| `GET /api/assistant?place=` | 与页面自带助手的对话：`state`、`messages`、`draft`、`error`、`revision`。`place` 留空是主页面，填项目 ID 是剪辑，`write` 是写歌表单；带 `since=REVISION` 时，没有新内容就只返回状态。`POST {"place", "text"}` 说一句话，`{"agree"}` 回答付费询问，`{"stop": true}` 停止，`{"clear": true}` 清空。`place` 为 `write` 时，`want` 可以是 `caption`、`description`（英文描述）或 `lyrics`；不写 `want` 时，回复依次是描述、一行 `---` 和歌词。`caption`、`lyrics`、`instrumental` 说明表单里现有的内容 |
+| `GET /api/language` | 这台电脑上的语言模型，以及 `servers` 中地址为 `pi` 的[在线语言模型](APP.md#online-language-models)：`servers` 及其 `models`、选中的 `chosen`、可下载的写词模型 `library`、正在进行的下载 `pull`。`starting` 为 true 时，在线模型可能还没有列全；选中的在线模型不见了时，`missing` 是它的名字。`POST {"server", "model"}` 选择模型，`{"address"}` 添加兼容 OpenAI 接口的服务，`{"pull"}` 按 ID 下载 `library` 里的模型，`{"stop": true}` 停止下载 |
+| `GET /api/language/providers` | 在线语言模型的设置：连接它们的程序 `pi`（`installed`；`pin` 是本版本会安装的版本；`size`；下载时 `job` 里有 `done` 和 `total`；`error` 是没能启动的原因）、可选的协议 `protocols`、预设 `presets`，以及用户的 `providers` 及其 `models`。关于 Key 只说明有没有（`key`）。`POST` 返回同样的内容，每次做一件事：`{"install": true}`, `{"stop": true}`, `{"uninstall": true}`，以及出错后重新启动的 `{"retry": true}`，用于 pi；`{"save": {"id", "preset", "name", "protocol", "url", "key", "on", "models", "chosen"}}` 修改一个 Provider，不带 `id` 则是添加（没有写的字段保持不变，`key` 为空则删除 Key；`saved` 是它的 ID）；`{"remove": ID}` 移除；`{"find": ID}` 向 Provider 查询它的模型（`found`）；`{"test": {"id", "model"}}` 让模型简短地回复一次，Provider 可能收费（`tested`） |
+| `GET /api/assistant/talks` | 与页面自带助手的对话列表，新的在前：`talks` 里有 `id`、`title`、`changed`（1970 年起的秒数）和 `state` |
+| `GET /api/assistant?talk=ID` | 一个对话：`title`、`state`、`messages`、`draft`（正在写的回复）、`progress`（`text`、`done`、`total`）、`queued`、`error`、`revision`。轮到用户时 `state` 为空，否则是 `waiting`、`thinking`、`writing`、`working`、`shortening`、`asking` 或 `leaving`（服务正在换音乐模型并重启，之后对话会接着进行）。带 `since=REVISION` 时，只有消息变了才返回 `messages`。消息的 `role` 是 `user`、`assistant`、`step`（一次工具调用，带 `name`、`state`、`about`，做出的内容在 `card` 里）或 `note`。`asking` 是只能由用户回答的问题：编号 `ask`、`kind`（`pay`、`install` 或 `folder`，即模型文件夹）、`name`、`bytes` 和 `license`。`POST {"text", "talk", "sight", "songs"}` 说一句话，不带 `talk` 就新开一个对话；`sight` 是当前打开的内容（`project`、`at`、`selected`、`song`），`songs` 是附上的歌曲 ID，`pictures` 是最多四张 JPEG 图片（`title` 和 base64 的 `data`），`skills` 是已添加的 Skill 名称。带上 `talk` 时，`{"agree": true, "ask": NUMBER}` 回答问题，`{"stop": true}` 停止，还没送出的话放在 `unsaid` 里返回，`{"again": true}` 出错后重试，`{"title"}` 改名，`{"delete": true}` 删除。 |
+| `GET /api/assistant/picture?talk=ID&name=NAME` | 对话里附上的一张图片，JPEG 格式。名称在消息的 `pictures` 里 |
+| `GET /api/assistant/skills` | 用户添加的 Skill：`skills` 里有 `name` 和 `about`。`POST {"files": [{"path", "data"}]}` 添加一个文件夹里的所有 Skill，路径是文件夹内的路径，数据用 base64，名称在 `added` 里返回；`{"remove": NAME}` 删除一个 |
+| `GET /api/assistant?place=write` | 写歌表单里的写词帮助，同样有 `state`、`messages`、`draft`、`error` 和 `revision`。`POST {"place": "write", "text", "want"}` 的 `want` 可以是 `caption`、`description`（英文描述）或 `lyrics`；不写 `want` 时，回复依次是描述、一行 `---` 和歌词。`caption`、`lyrics`、`instrumental` 说明表单里现有的内容。`{"stop": true}` 停止，`{"clear": true}` 清空 |
+| `GET /api/models` | 程序能用的所有模型：`models` 里有 `id`、`name`、`kind`、`about`、`installed`、`used`、`recommended`、`download`（字节）、`license`、`commercial`、`gated`、`online` 和 `reason`（在这台电脑上不能运行的原因）；`installs` 是正在进行的下载。`POST {"install": ID}` 下载模型，`{"cancel": ID}` 取消，`{"use": ID}` 换用已安装的模型；换音乐模型会重启服务（`restarting`） |
 
 <a id="performance-profile"></a>
 

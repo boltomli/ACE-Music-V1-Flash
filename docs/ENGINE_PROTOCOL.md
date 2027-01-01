@@ -51,7 +51,7 @@ Song reports carry `job`, `attempt` and a consecutive `sequence`. A new run of t
 | `hardware` | retains OS-level device and GPU memory facts for the startup tree; never reports host RAM as dedicated GPU VRAM |
 | `model_warmup` | retains cumulative request seconds and status by `component` (`lm`, `dit`, `decoder`); only private startup requests enable timing, and worker events stay outside song streams |
 | `model_load` | service-level event without a job: logs and retains each loader's `name`, `path`, `backend`, `status`, measured `seconds` and optional `error` for `/api/startup`; worker load events never enter song event streams |
-| `capabilities` / `warmup_metrics` | updates model information, readiness and warm-up timing |
+| `capabilities` / `warmup_metrics` | updates model information, readiness and warm-up timing; with `readiness: failed`, `cause` is the line of a log that says why |
 
 A member of a group may pause first; the group keeps its slot until all members end. A member asked to stop becomes `stopped` when the group ends. Retake keeps the cut-point alignment, the score prefix and the first-audio flag.
 

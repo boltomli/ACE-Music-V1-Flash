@@ -2,6 +2,7 @@
 import {addTrack, place, remove} from "/project-edit.js";
 import {captionClips, spoken} from "/project-hear.js";
 import {language as shown, serverText, t} from "/i18n.js";
+import {LINES, decoded, readLines} from "/project-lines.js";
 import {readiness, readinessKey} from "/studio.js";
 
 const DESKTOP = new URLSearchParams(globalThis.location?.search).get("client") === "desktop";
@@ -22,7 +23,7 @@ export class Captions {
       pick.value = this.language;
       const clear = el("input", {type: "checkbox", checked: this.clear, onchange: () => { this.clear = clear.checked; }});
       box.append(el("div", {className: "project-choice"}, el("span", {textContent: t("project.captions.language")}), pick), el("label", {className: "check"}, clear, el("span", {textContent: t("project.captions.clear")})),
-        el("div", {className: "project-row"}, ...["speech", "lyrics"].map((what) => el("button", {type: "button", className: "quiet", textContent: t(`project.captions.${what}`), onclick: () => this.make(what)}))));
+        el("div", {className: "project-row"}, ...["speech", "lyrics"].map((what) => el("button", {type: "button", className: "quiet", textContent: t(`project.captions.${what}`), onclick: () => this.make(what)})), el("button", {type: "button", className: "quiet", textContent: t("project.captions.import"), onclick: () => this.choose()})));
     }
     if (this.missing) box.append(el("p", {className: "hint", textContent: this.missing}), ...DESKTOP ? [el("button", {type: "button", className: "project-add", textContent: t("project.captions.model"), onclick: () => location.assign("/__desktop/setup?task=studio")})] : []);
     return box;
@@ -52,8 +53,16 @@ export class Captions {
     } catch (error) { if (signal.aborted) editor.say(""); else editor.fail(error); } finally { this.busy = null; this.redraw(); }
   }
 
-  put(lines) {
-    const {editor} = this, old = new Set(this.clear ? editor.project.clips.filter(({source}) => source.caption).map(({id}) => id) : []), rows = new Set(editor.project.clips.filter(({id}) => old.has(id)).map(({track}) => track));
+  /** Take the lines out of a file of captions. */
+  choose() { const picker = el("input", {type: "file", accept: LINES.map((ending) => `.${ending}`).join(), onchange: () => { const [file] = picker.files; if (file) this.read(file, this.clear).catch((error) => this.editor.fail(error)); }}); picker.click(); }
+  async read(file, clear = false) {
+    const lines = file.size > 8e6 ? [] : readLines(decoded(new Uint8Array(await file.arrayBuffer())));
+    if (!lines.length) { this.editor.say(t("project.captions.unreadable", {name: file.name})); return; }
+    this.put(lines, clear);
+  }
+
+  put(lines, clear = this.clear) {
+    const {editor} = this, old = new Set(clear ? editor.project.clips.filter(({source}) => source.caption).map(({id}) => id) : []), rows = new Set(editor.project.clips.filter(({id}) => old.has(id)).map(({track}) => track));
     let next = old.size ? remove(editor.project, old) : editor.project;
     // A track that held nothing but the older captions goes with them.
     next = {...next, tracks: next.tracks.filter(({id}) => !rows.has(id) || next.clips.some(({track}) => track === id))};

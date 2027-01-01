@@ -32,7 +32,8 @@ export class Assistants {
   }
 
   say() {
-    const names = new Intl.ListFormat(document.documentElement.lang || "en").format(this.names.slice(0, 2));
+    // Chinese sets a space between its own words and Latin names.
+    const names = new Intl.ListFormat(document.documentElement.lang || "en").format(this.names.slice(0, 2)).replace(/(\w)(?=\p{Script=Han})|(\p{Script=Han})(?=\w)/gu, "$& ");
     $("assistants-offer-text").textContent = t("assistants.offer", {names});
   }
 

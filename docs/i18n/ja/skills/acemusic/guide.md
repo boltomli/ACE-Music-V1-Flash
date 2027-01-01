@@ -2,7 +2,7 @@
 name: acemusic
 description: ACE Music V1 Flash と `acemusic` コマンドラインを使い、テキストによる説明と任意の歌詞から、ローカルマシン上で曲全体（48 kHz ステレオ、最大 10 分）を生成します。既存の曲のカバー（メロディーとコードを保ち、スタイルと歌声を変更）、指定位置からの再生成、曲のステム分離（ボーカル、ドラム、ベースなど）、歌声の変更や録音からの声のクローン、曲のジャケットの描画、ミュージックビデオ（MP4）の作成、複数のトラックでの映像編集（曲、ステム、動画、画像、テキスト、音、コードで描く映像。音声、効果音、画像、動画をタイムラインで生成でき、複数のエージェントで同時に作業可能）、ローカルの曲ライブラリの管理（アップロード、一覧表示、詳細表示、エクスポート、編集）にも対応します。ユーザーが曲やインストゥルメンタルの作成、作曲、生成、カバー、ミュージックビデオの作成、動画や映像プロジェクトの編集、歌声の変更やクローン、または ACE Music の曲の管理を依頼したときに使います。テキスト読み上げだけの用途は対象外です。
 metadata:
-  version: "0.4.3"
+  version: "0.4.4"
   repository: https://github.com/ACE-Music/ACE-Music-V1-Flash
 ---
 
@@ -87,6 +87,12 @@ JSON には `stems`（`name`、`file` または `url`、`peak`、`rms`）、`sca
 
 スタジオのほかのタスクは HTTP からのみ使えます（[HTTP API](references/http-api.md#stems) を参照）。トラックの MIDI への採譜（`POST …/stems/{name}/notes`、モデルは `rosvot`、`muscriptor`、`dettato`）、ボーカルを別の声に変える処理（`…/convert`、`soulx-svc` または `seed-vc`）、歌詞の書き起こし（`…/lyrics`、`qwen3-asr` または `qwen3-asr-small`）、ボーカルのメロディーで新しい歌詞を歌う処理（`…/sing`、`soulx-svs` と `rosvot`）です。`install.py --backend metal --models MODELS --add NAME` でインストールします。どれも曲のタスクとして実行されるので、`job.status` が `running` でなくなるまで `GET …/stems` をポーリングします。`POST …/stems/save` は選んだトラックからライブラリの新しい曲を作ります。各モデルのライセンスは `tools` にあり、その出力に適用されます。
 
+<a id="time-the-lyrics"></a>
+
+## 歌詞に時間を付ける
+
+`acemusic lyrics ID -o song.lrc --json` は、曲の歌詞に歌われる時間を付け、LRC ファイルに保存します。歌詞の書き起こしモデル（`qwen3-asr` か `qwen3-asr-small`）が曲を一度聞き取り、ステムがあればボーカルだけを聞き取ります。JSON には `lines`（`text`、秒単位の `start` と `end`、`estimated`）、`sung`（歌う行の数）、`file` があり、歌われなかった行は含まれません。`-o` がなければ LRC のテキストを出力します。
+
 <a id="change-or-clone-a-voice"></a>
 
 ## 声を変える・声をクローンする
@@ -164,7 +170,8 @@ acemusic project export PROJECT -o film.mp4
 - ほかの操作：`swap`（`source`）、`split`、`move`（`to` または `by`、`track`）、`trim`（`start`、`end`）、`remove`（`ripple` で隙間を詰める）、`gap`（時間を空ける、詰める）、`track`（`add`：text、effect、picture、sound。`above` / `below` で別のトラックの上か下へ。または `volume`、`pan`、`mute`、`solo`、`hidden`、`eq`、`squeeze`、`space` の変更）、`project`（`name`、`shape`、`fps`、`volume`）。
 - トラックは一番上の層から順に並びます。`effect` クリップは、その間、下のすべての層にかかります：grade, blur, mosaic, glow, sharpen, vignette, mono, negative, film, vhs, leak, halftone, split, glitch, shake, pulse, flash, radial, wave, mirror, kaleido。`amount`（0〜1）は強さです。shake、pulse、flash は曲に合わせて動き、`beat` を false にすると一定になります。
 - どのクリップや効果にも `mask` を付けられます：`{"shape": "circle", "x": 0, "y": 0, "w": 0.7, "h": 0.7, "feather": 0.1, "invert": false}`。形は linear, band, circle, box, heart, star。`x` と `y` はクリップの中心からの位置（クリップの大きさに対する割合）、`w` と `h` は短辺に対する割合です。`blend` は screen, add, lighten, multiply, darken, overlay, soft, difference のいずれかです。`flipX` と `flipY` は映像を反転します。
-- `set` は見た目と音を変えます。`volume`、`fadeIn`、`fadeOut`、`speed`、`x`、`y`、`scale`、`angle`、`opacity`、`fit`、`crop`、`bright`、`contrast`、`color`、`enter` と `leave`（クリップの現れ方と消え方。長さは `fadeIn` と `fadeOut`：fade、soft、grow、shrink、toleft、toright、toup、todown、spin、pop）、`loop`（`id`：sway、breathe、shake、turn、float、blink、`length`）、動きを付ける `keys`（`{"scale": [[0, 1], [4, 1.3]]}`）があります。
+- `set` は見た目と音を変えます。`volume`、`fadeIn`、`fadeOut`、`speed`、`x`、`y`、`scale`、`angle`、`opacity`、`fit`、`crop`、`bright`、`contrast`、`color`、`enter` と `leave`（クリップの現れ方と消え方。長さは `fadeIn` と `fadeOut`：fade、soft、grow、shrink、toleft、toright、toup、todown、spin、pop。テキストは一文字ずつ出す type と letters も使えます）、`loop`（`id`：sway、breathe、shake、turn、float、blink、`length`）、動きを付ける `keys`（`{"scale": [[0, 1], [4, 1.3]]}`。マスクのキーには、元と違うところだけを書きます：`{"mask": [[0, {"x": -0.3}], [2, {"x": 0.3}]]}`）があります。
+- クリップの色、または `grade` 効果でその下のすべての映像の色を変えます。`bright`、`contrast`、`color`（1 が元のまま）、`warmth`、`tint`、`highlights`、`shadows`、`vignette`（-1 から 1）、`sharpen`、`grain`、`faded`（0 から 1）と、1 つの `filter`：`{"id": "teal", "amount": 0.8}`。id は clear、airy、vivid、sunny、cream、rose、cold、forest、teal、dusk、night、neon、cinema、retro、washed、sepia、grey、noir です。`chroma` はグリーンバックなどの色を消します：`"#1eb442"` または `{"color": "#1eb442", "strength": 0.4, "feather": 0.1, "shadow": 0}`。
 - `speed` は 0.1 から 100 までです。`curve` は途中で変わる速さです。montage, hero, bullet, jump, flashin, flashout か、［クリップ内の位置、0.1 から 10 の速さ］の点 `[[0, 1], [0.5, 4], [1, 1]]` を渡します。4 倍までは音の高さが変わらず、`pitch: true` で一緒に変わります。`beats` は曲、音、動画の拍で、映像全体の秒数で表します。付いている拍は `show` に出ます。
 - 形が `pen` のマスクには `points` を渡します。`[x, y]`、曲げるときは `[x, y, 入 x, 入 y, 出 x, 出 y]` を 3 から 40 個、クリップの中心から短辺を単位に書きます。
 - `compound`（`clips`、`name`）は複数のクリップを、専用のトラックを持つ 1 つのクリップにします。見た目は動画と同じように変えられます。`inside`（`clip`、`ops`）は中身を変えます。時刻は複合クリップの先頭から数え、コピーもすべて変わります。`dissolve`（`clip`）はトラックに戻します。中身は `show` の `inside` に出ます。

@@ -68,6 +68,7 @@ function page({ windowFocused = true } = {}) {
       });
     }),
     t: key => key, flash() {}, neighbour() {}, loadHistory() {},
+    timedLyrics: { show(song, text, empty) { $('song-lyrics').textContent = text || empty; } },
     error: message => { if (message) errors.push(message); },
   });
   vm.runInContext([
@@ -228,7 +229,7 @@ test('leaving the box and changing songs during a save do not send it twice', as
 test('deleting a song drops the text typed for it', async () => {
   const { ctx, $, requests, errors } = page();
   Object.assign(ctx, {
-    changeLibrary: async () => {}, pendingDeletes: new Map(), reference: null, autoplay: false, showSongFull() {},
+    changeLibrary: async () => {}, pendingDeletes: new Map(), forgetSource() {}, autoplay: false, showSongFull() {},
   });
   vm.runInContext(section('async function deleteSong(', '// The service has a new cover'), ctx);
   $('song-comment').type('Too late');

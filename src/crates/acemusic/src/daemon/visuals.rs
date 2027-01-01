@@ -105,6 +105,20 @@ pub(super) fn receive(
     )
 }
 
+/// The mix of a project as it is sent, to be written in another format.
+pub(super) fn receive_sound(
+    directory: &Path,
+    query: &HashMap<String, String>,
+    body: &[u8],
+) -> Result<Value> {
+    store(
+        &directory.join("mix-partial.wav"),
+        &directory.join("mix.wav"),
+        query,
+        body,
+    )
+}
+
 /// What a file the person adds may be, by the end of its name.
 fn media_type(name: &str) -> Option<&'static str> {
     let (id, extension) = name.split_once('.')?;
@@ -164,7 +178,10 @@ pub(super) fn receive_media(
 }
 
 pub(super) fn media_path(directory: &Path, name: &str) -> std::path::PathBuf {
-    directory.join(MEDIA).join(name)
+    media_folder(directory).join(name)
+}
+pub(super) fn media_folder(directory: &Path) -> std::path::PathBuf {
+    directory.join(MEDIA)
 }
 
 /// Whether an added file is an image, a video or a sound.

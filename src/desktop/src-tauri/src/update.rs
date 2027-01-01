@@ -4,12 +4,16 @@
 //! so a client started offline finds a release soon after it comes online), unless the music page's settings turned that off, and when
 //! asked from its menus or the page's "Check now".
 //!
-//! By default it installs only what the user accepts in a native dialog. With "Download
+//! By default it installs only what the user accepts in a dialog. With "Download
 //! updates automatically" on, a release found by an automatic check is downloaded (and its
 //! signature checked) in the background first; the user then restarts into it now, or it is
 //! installed when the client quits. Installing stops the service this client started, so it
 //! is never done while a song is being generated without the user saying so.
-use crate::{launch::Launcher, menu_text::Current};
+use crate::{
+    launch::Launcher,
+    menu_text::Current,
+    question::{self, Question},
+};
 use acemusic::mirrors;
 use std::sync::{
     Arc, Mutex,
@@ -17,9 +21,6 @@ use std::sync::{
 };
 use std::time::Duration;
 use tauri::{AppHandle, Manager};
-use tauri_plugin_dialog::{
-    DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
-};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 /// The path the music page opens for "Check now". The client intercepts it in
@@ -175,14 +176,6 @@ fn find(app: &AppHandle) -> Result<Option<Update>, String> {
     tauri::async_runtime::block_on(updater.check()).map_err(|error| error.to_string())
 }
 
-fn message(app: &AppHandle, text: String, kind: MessageDialogKind) {
-    app.dialog()
-        .message(text)
-        .title("ACE Music")
-        .kind(kind)
-        .blocking_show();
-}
-
 fn run(app: &AppHandle, trigger: Trigger) {
     let current = app.package_info().version.to_string();
     let labels = app.state::<Current>();
@@ -206,7 +199,7 @@ fn run(app: &AppHandle, trigger: Trigger) {
             remember(app, None);
             if trigger == Trigger::Asked {
                 let text = labels.fill("update_latest", &[("current", &current)]);
-                message(app, text, MessageDialogKind::Info);
+                question::tell(app, text);
             }
             return;
         }
@@ -215,7 +208,7 @@ fn run(app: &AppHandle, trigger: Trigger) {
             REACHED.store(false, Ordering::Release);
             if trigger == Trigger::Asked {
                 let text = labels.fill("update_failed", &[("error", &error)]);
-                message(app, text, MessageDialogKind::Error);
+                question::tell(app, text);
             }
             return;
         }
@@ -242,25 +235,21 @@ fn run(app: &AppHandle, trigger: Trigger) {
         }
         return;
     }
-    let install = labels.fill("update_install", &[]);
-    let skip = labels.fill("update_skip", &[]);
-    let later = labels.fill("update_later", &[]);
-    let text = labels.fill(
-        "update_available",
-        &[("version", &update.version), ("current", &current)],
+    let answer = question::ask(
+        app,
+        &Question {
+            text: labels.fill("update_available", &[("version", &update.version)]),
+            buttons: vec![
+                labels.fill("update_install", &[]),
+                labels.fill("update_skip", &[]),
+                labels.fill("update_later", &[]),
+            ],
+            versions: Some((current, update.version.clone())),
+            ..Question::default()
+        },
     );
-    let answer = app
-        .dialog()
-        .message(text)
-        .title("ACE Music")
-        .buttons(MessageDialogButtons::YesNoCancelCustom(
-            install.clone(),
-            skip.clone(),
-            later,
-        ))
-        .blocking_show_with_result();
     match answer {
-        MessageDialogResult::Custom(choice) if choice == install => {
+        Some(0) => {
             let result = download(app, &update, true).and_then(|bytes| {
                 let version = update.version.clone();
                 *app.state::<Pending>().0.lock().unwrap() = Download::Ready((update, bytes));
@@ -275,10 +264,10 @@ fn run(app: &AppHandle, trigger: Trigger) {
             });
             if let Err(error) = result {
                 let text = labels.fill("update_failed", &[("error", &error)]);
-                message(app, text, MessageDialogKind::Error);
+                question::tell(app, text);
             }
         }
-        MessageDialogResult::Custom(choice) if choice == skip => {
+        Some(1) => {
             let _ = acemusic::update::save_choices(&serde_json::json!({"skip": update.version}));
             remember(app, None);
         }
@@ -298,25 +287,27 @@ fn offer_restart(app: &AppHandle, version: &str) {
         },
         &[("version", version)],
     );
-    let now = labels.fill("update_restart_now", &[]);
-    let on_quit = labels.fill("update_on_quit", &[]);
-    let answer = app
-        .dialog()
-        .message(text)
-        .title("ACE Music")
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            now.clone(),
-            on_quit.clone(),
-        ))
-        .blocking_show_with_result();
-    if matches!(&answer, MessageDialogResult::Custom(choice) if choice == &on_quit) {
-        app.state::<Pending>().0.lock().unwrap().defer();
-    } else if (matches!(answer, MessageDialogResult::Ok)
-        || matches!(answer, MessageDialogResult::Custom(choice) if choice == now))
-        && let Err(error) = install_pending(app, true)
-    {
-        let text = labels.fill("update_failed", &[("error", &error)]);
-        message(app, text, MessageDialogKind::Error);
+    let answer = question::ask(
+        app,
+        &Question {
+            text,
+            buttons: vec![
+                labels.fill("update_restart_now", &[]),
+                labels.fill("update_on_quit", &[]),
+            ],
+            versions: Some((app.package_info().version.to_string(), version.to_owned())),
+            stays: true,
+            ..Question::default()
+        },
+    );
+    match answer {
+        Some(0) => {
+            if let Err(error) = install_pending(app, true) {
+                question::tell(app, labels.fill("update_failed", &[("error", &error)]));
+            }
+        }
+        Some(1) => app.state::<Pending>().0.lock().unwrap().defer(),
+        _ => {}
     }
 }
 

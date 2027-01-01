@@ -128,62 +128,77 @@ class StepPipeline(WholeSong):
             import mlx.core as mx
 
             mx.set_cache_limit(2 * 1024**3)
-            self.backend = "mlx"
-            self.device = self.lm_device = "gpu"
-            self.bits = args.bits or 4
+            self.device = "gpu"
+            self.mlx_bits = args.bits or 4
         else:
             enable_gpu_compatibility()
             from ..pytorch.worker import select_device
 
             self.device = str(select_device(args.audio_device))
-            self.lm_device = args.lm_device or self.device
-            self.backend = args.lm_backend or "transformers"
 
         self.on_load = on_load
         self.root = args.models / "step15"
         self.path = self.root / f"acestep-5Hz-lm-{args.step_lm}"
         self.dit = args.step_dit
         self.vae = getattr(args, "step_vae", "official")
-        self.staged = args.staged
+        self.asked_staged = args.staged
         self.tokenizer = step15.load_tokenizer(self.path)
         self.allowed = step15.audio_ids(self.tokenizer)
         self.lm = self.pipe = None
+        if self.device != "gpu":
+            self.lm = step15.language_model(
+                self.path,
+                args.lm_device or self.device,
+                audio=step15.audio_bytes(self.root, self.dit, self.vae),
+                logs=args.out / "logs",
+                runtime=args.lm_backend,
+                bits=args.bits,
+                leaves=self.asked_staged,
+                cache=args.kv_cache_memory_bytes,
+                share=args.gpu_memory_utilization,
+                make_room=self.unload_audio,
+            )
         if self.staged:
-            if self.backend == "vllm":
-                raise ValueError("Staged generation requires Transformers")
             step15.recipe(step15.audio_path(self.root, self.dit), self.dit)
             if getattr(args, "lora", None):
                 # Validate against the actual DiT before confirming a model switch.
                 # Release it again before the LM uses this memory.
                 self.load_audio()
-                self.close()
+                self.rest()
         else:
-            self.load_lm(args)
-            self.load_audio()
+            self.load_lm()
+            # PyTorch may have taken over, which needs more memory for the LM.
+            if self.staged:
+                self.rest()
+            else:
+                self.load_audio()
 
-    def load_lm(self, args=None):
+    @property
+    def staged(self):
+        """Whether the LM and the audio models take turns on the card. Also where nobody asked for
+        it: the card may be too small for both, and is when PyTorch takes over from vLLM."""
+        return self.asked_staged if self.device == "gpu" or self.lm is None else self.lm.leaves
+
+    @property
+    def backend(self):
+        return "mlx" if self.device == "gpu" else self.lm.backend
+
+    @property
+    def bits(self):
+        return self.mlx_bits if self.device == "gpu" else self.lm.bits
+
+    @property
+    def away(self):
+        return self.lm is None if self.device == "gpu" else self.lm.away
+
+    def load_lm(self):
         with report_model_loads(self.on_load, self.backend), model_load("Language model", self.path):
-            if self.backend == "mlx":
-                from .mlx import CodeModel
-
-                self.lm = CodeModel(self.path, self.bits)
+            if self.device != "gpu":
+                self.lm.load()
                 return
-            if self.backend != "vllm":
-                self.lm = step15.load_lm(self.path, self.lm_device)
-                return
-            import torch
-            from ..vllm_budget import budget
+            from .mlx import CodeModel
 
-            # Use one ordinary causal request, with room left for the DiT and VAE.
-            if not torch.cuda.is_available() or self.lm_device not in ("cuda", "cuda:0"):
-                raise ValueError("ACE-Step vLLM requires a GPU. Use Transformers for CPU inference.")
-            cache, share = budget(torch.cuda.get_device_properties(0).total_memory)
-            self.lm = step15.load_vllm(
-                self.path,
-                16384,
-                kv_cache_memory_bytes=args.kv_cache_memory_bytes or cache,
-                gpu_memory_utilization=args.gpu_memory_utilization or share,
-            )
+            self.lm = CodeModel(self.path, self.mlx_bits)
 
     def load_audio(self):
         path = step15.audio_path(self.root, self.dit)
@@ -198,10 +213,29 @@ class StepPipeline(WholeSong):
             self.pipe, self.params = step15.load_audio(self.root, self.dit, self.device, vae=self.vae)
         self.pipe.set_progress_bar_config(disable=True)
 
+    def rest(self):
+        """Leave the card, for the other half of a song or between songs."""
+        if self.device != "gpu":
+            self.lm.rest()
+        if not self.staged:
+            return
+        if self.device == "gpu":
+            self.lm = None
+        self.unload_audio()
+
+    def unload_audio(self):
+        self.pipe = None
+        self.collect()
+
     def close(self):
+        if self.device != "gpu":
+            self.lm.close()
         self.lm = self.pipe = None
+        self.collect()
+
+    def collect(self):
         gc.collect()
-        if self.backend == "mlx":
+        if self.device == "gpu":
             import mlx.core as mx
 
             mx.clear_cache()
@@ -226,7 +260,7 @@ class StepPipeline(WholeSong):
             # A cover takes its codes from the recording, so there is nothing to plan.
             meta = dict(given, caption=options["caption"])
         else:
-            if self.lm is None:
+            if self.away:
                 self.load_lm()
             start = perf_counter()
             meta, count = write_plan(
@@ -251,13 +285,12 @@ class StepPipeline(WholeSong):
         from .words import write_words
 
         try:
-            if self.lm is None:
+            if self.away:
                 self.load_lm()
             args = SimpleNamespace(backend=self.backend, seed=request["seed"])
             return write_words(args, self.tokenizer, self.lm, self.allowed, request, cancelled)
         finally:
-            if self.staged:
-                self.close()
+            self.rest()
 
     def sample_codes(self, session, prompt, live):
         """Sample the song's codes. When they get stuck, go back and write on, or start over.
@@ -266,7 +299,11 @@ class StepPipeline(WholeSong):
         them.
         """
         total = session.state["metadata"]["duration"] * step15.RATE
-        kept = []
+        # A resumed stream writes on from the codes that were heard. Written anew they could
+        # differ, for instance on another runtime than the one that began the song.
+        kept = list(live.saved) if live else []
+        for code in kept:
+            live.push(code)
         for attempt in range(REPEAT_RETRIES + 1):
             ids = prompt + [self.allowed.start + code for code in kept]
             watch = live is None and attempt < REPEAT_RETRIES
@@ -316,11 +353,14 @@ class StepPipeline(WholeSong):
             return None
 
         prompt = step15.prompt_ids(self.tokenizer, options["caption"], lyrics, meta)
-        if self.lm is None:
+        if self.away:
             self.load_lm()
+        if self.device != "gpu":
+            # A song that is too long for vLLM: PyTorch may need the place of the audio models.
+            self.lm.load(len(prompt) + meta["duration"] * step15.RATE)
         session.state = dict(session.state or {}, format=step15.FORMAT, metadata=meta, lyrics=lyrics)
         live = None
-        if options["streaming"] and not self.staged:
+        if options["streaming"] and not self.staged and self.pipe is not None:
             live = StepStream(session, self.pipe, self.params)
         start = perf_counter()
         codes = self.sample_codes(session, prompt, live)
@@ -337,8 +377,8 @@ class StepPipeline(WholeSong):
         live = None
         if not session.state or ("codes" not in session.state and session.state.get("think", True)):
             live = self.write_codes(session)
-            if self.staged and not session.options.get("reference_id"):
-                self.close()
+            if not session.options.get("reference_id"):
+                self.rest()
         if self.pipe is None:
             self.load_audio()
         if session.options["streaming"]:

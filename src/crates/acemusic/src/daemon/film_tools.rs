@@ -1,13 +1,13 @@
 //! The changes of `edit_project`, each as a tool of its own. A large model writes a list of
 //! changes in one go; the small ones that run on a home computer lose their way in it, and use
 //! tools with a few plain fields well. Every tool here becomes one change of that list.
-use super::project_edits::{EFFECTS, JOINS, STYLES};
+use super::project_edits::{EFFECTS, FILTERS, JOINS, STYLES};
 use anyhow::{Result, bail};
 use serde_json::{Map, Value, json};
 
-const LOOKS: [&str; 15] = [
+const LOOKS: [&str; 17] = [
     "volume", "fadeIn", "fadeOut", "speed", "x", "y", "scale", "angle", "opacity", "bright",
-    "contrast", "color", "enter", "leave", "off",
+    "contrast", "color", "warmth", "filter", "enter", "leave", "off",
 ];
 
 fn tool(name: &str, about: &str, needed: &[&str], fields: Value) -> Value {
@@ -21,6 +21,7 @@ pub(super) fn tools() -> Vec<Value> {
     let track = json!({"type": "string", "description": "Id of an existing track. Usually left out: a fitting track is found or made"});
     let moves = [
         "fade", "soft", "grow", "shrink", "toleft", "toright", "toup", "todown", "spin", "pop",
+        "type", "letters",
     ];
     vec![
         tool(
@@ -75,8 +76,9 @@ pub(super) fn tools() -> Vec<Value> {
                 "x": number("From the middle, in widths of the frame: -0.5 is the left edge"),
                 "y": number("From the middle, in heights of the frame: 0.5 is the lower edge"),
                 "scale": number("1 is the usual size"), "angle": number("Degrees"), "opacity": number("0 to 1"),
-                "bright": number("1 is unchanged"), "contrast": number("1 is unchanged"), "color": number("Saturation; 1 is unchanged"),
-                "enter": {"type": "string", "enum": moves, "description": "How it comes, for the time of fadeIn"},
+                "bright": number("1 is unchanged"), "contrast": number("1 is unchanged"), "color": number("Saturation; 1 is unchanged"), "warmth": number("-1 is cold, 1 is warm, 0 is unchanged"),
+                "filter": {"type": "string", "enum": FILTERS, "description": "A look for the colors"},
+                "enter": {"type": "string", "enum": moves, "description": "How it comes, for the time of fadeIn; type and letters are for texts"},
                 "leave": {"type": "string", "enum": moves, "description": "How it goes, for the time of fadeOut"},
                 "off": {"type": "boolean", "description": "true hides and silences it"},
             }),

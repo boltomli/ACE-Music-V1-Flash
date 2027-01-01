@@ -6,8 +6,13 @@ import re
 import numpy as np
 
 from . import TAIL, load_yue2
+from ..fp16 import number_format
+from ..song_checkpoint import GIB, Checkpoint, weight_bytes
+from ..song_lm import SongLM
+from ..song_worker import Sampling
 from ..whole_song import WholeSong, assignment, audio_options
 from ...host.logging_setup import get_logger
+from ...lora import merge_torch
 from ...timeline import FRAME_RATE, SAMPLES_PER_FRAME
 
 MODEL = "yue2"
@@ -28,11 +33,15 @@ def normalize(values):
 
         if not isinstance(score, str) or not completed_abc_prefix(score):
             raise ValueError("The musical score needs a K: header and at least one complete bar")
+        # For a cover in another voice, as Flash moves it.
+        from ...cover.transpose import for_voice
+
+        score = for_voice(score.strip(), values)
         values = dict(values, abc=False, score=None)
     options = audio_options(values, 1, 360)
     options["yue2_cot"] = mode
     if score:
-        options["score"] = score.strip()
+        options["score"] = score
     if any(options.get(key) is not None for key in ("bpm", "keyscale", "timesignature")):
         raise ValueError("For native YuE2, include tempo, key and meter in the description")
     # Sampling settings are defined by the native YuE2 package.
@@ -92,6 +101,38 @@ WHOLE_MODEL_GIB = 11.5
 SMALLEST_GPU_GIB = 7.5
 
 
+def checkpoint(root):
+    return Checkpoint(
+        MODEL,
+        root,
+        # Six minutes are 9,000 music tokens, after a score of up to 4,096 and at most 4,096
+        # characters of text. PyTorch writes the rare song with a longer score of its own.
+        longest=18_432,
+        shortest=14_336,
+        # PyTorch reads the finished tokens with the whole model.
+        audio=weight_bytes(root.glob("*.safetensors")) + int(2.5 * GIB),
+    )
+
+
+def shared_sampling(sampling, seed, phase):
+    """The package's sampling of a phase, in the words of ``song_lm``."""
+    from yue2.protocol import ABC_END, CODEC_OFFSET, CODEC_SIZE, EOD, MUSIC_END
+
+    score = phase == "abc"
+    return Sampling(
+        allowed=range(EOD) if score else range(CODEC_OFFSET, CODEC_OFFSET + CODEC_SIZE),
+        end=ABC_END if score else MUSIC_END,
+        seed=seed,
+        min_tokens=sampling.min_tokens,
+        max_tokens=sampling.max_tokens,
+        temperature=sampling.temperature,
+        top_p=sampling.top_p,
+        top_k=sampling.top_k,
+        penalty=sampling.repetition_penalty,
+        window=sampling.penalty_window,
+    )
+
+
 def place(model, device, stage):
     """Keep on ``device`` the weights ``stage`` reads ("ar" or "nar") and those both share."""
     arriving = []
@@ -116,23 +157,58 @@ def place(model, device, stage):
         module.to(device)
 
 
-def staged_pipeline():
-    """YuE2's pipeline for a small GPU. Defined on demand, for the package is loaded late."""
+def song_pipeline(language, *, staged):
+    """YuE2's pipeline with the language model of ``song_lm`` and this project's memory use.
+
+    ``staged`` keeps only the weights of the present stage on the card. Defined on demand, for
+    the package is loaded late.
+    """
     import torch
     from yue2.modeling_yue2 import YuE2ForCausalLM
     from yue2.nar import CachedNAR, song_chunks
     from yue2.pipeline import YuE2Pipeline
 
-    class StagedPipeline(YuE2Pipeline):
+    class Pipeline(YuE2Pipeline):
         def _load_model(self, for_nar=False):
             if self._model is None:
                 self._model = YuE2ForCausalLM.from_pretrained(
-                    self.model_dir, local_files_only=True, torch_dtype=torch.bfloat16, low_cpu_mem_usage=True
+                    self.model_dir,
+                    local_files_only=True,
+                    torch_dtype=number_format(self.device),
+                    low_cpu_mem_usage=True,
                 ).eval()
-            place(self._model, self.device, "nar" if for_nar else "ar")
+                merge_torch(MODEL, self._model)
+            if staged:
+                place(self._model, self.device, "nar" if for_nar else "ar")
+            else:
+                self._model.to(self.device)
             return self._model
 
+        def _generate(self, prefix, sampling, seed, phase, *, cfg_scale=1.0, cancelled=None, on_token=None, **others):
+            # Guidance (songs without a plan) computes every token twice, which only PyTorch does.
+            ids = None
+            if cfg_scale == 1:
+                if self._model is not None and language.leaves:
+                    self._model.to("cpu")
+                wanted = shared_sampling(sampling, seed, phase)
+
+                def publish(tokens):
+                    for token in tokens:
+                        on_token(phase, token)
+
+                ids = language.write(prefix, wanted, on_token and publish, cancelled)
+            if ids is not None:
+                ended = ids[-1:] == [wanted.end]
+                return ids[:-1] if ended else ids, {}, not ended
+            language.rest()
+            return super()._generate(
+                prefix, sampling, seed, phase, cfg_scale=cfg_scale, cancelled=cancelled, on_token=on_token, **others
+            )
+
         def synthesize(self, semantic, *, cancelled=None):
+            language.rest()
+            if not staged:
+                return super().synthesize(semantic, cancelled=cancelled)
             config = self.generation_config
             request = semantic.plan.request
             latents = []
@@ -149,11 +225,21 @@ def staged_pipeline():
                     solver.close()
             return torch.cat(latents).numpy()
 
-    return StagedPipeline
+        def close(self):
+            language.close()
+            super().close()
+
+    return Pipeline
 
 
 class NativePipeline(WholeSong):
-    backend = "pytorch"
+    @property
+    def backend(self):
+        return "vllm" if self.language.fast else "pytorch"
+
+    @property
+    def bits(self):
+        return self.language.bits
 
     def __init__(self, args):
         from ...host.accelerator import enable_gpu_compatibility
@@ -162,7 +248,6 @@ class NativePipeline(WholeSong):
         root = args.models / "yue2"
         load_yue2(root)
         import torch
-        from yue2.pipeline import YuE2Pipeline
         from yue2.protocol import GenerationConfig
 
         device = args.audio_device or "auto"
@@ -173,7 +258,7 @@ class NativePipeline(WholeSong):
         if cuda and not torch.backends.cuda.is_flash_attention_available():
             backend = "torch-eager"
 
-        pipeline, budget = YuE2Pipeline, {}
+        budget, staged = {}, False
         if cuda:
             index = torch.device(device).index if device != "auto" else None
             total = torch.cuda.get_device_properties(index or 0).total_memory / 2**30
@@ -185,9 +270,18 @@ class NativePipeline(WholeSong):
             if total < WHOLE_MODEL_GIB:
                 log.info("{:.1f} GiB GPU: YuE2's language model and acoustic model take turns on it", total)
                 # The package also decodes in smaller pieces when it knows the card is small.
-                pipeline, budget = staged_pipeline(), {"memory_budget_gib": total}
+                staged, budget = True, {"memory_budget_gib": total}
 
-        self.pipe = pipeline(
+        self.language = SongLM(
+            checkpoint(root),
+            device,
+            logs=args.out / "logs",
+            runtime=args.lm_backend,
+            bits=args.bits,
+            cache=args.kv_cache_memory_bytes,
+            share=args.gpu_memory_utilization,
+        )
+        self.pipe = song_pipeline(self.language, staged=staged)(
             root,
             root / "vae",
             device=device,
@@ -201,10 +295,13 @@ class NativePipeline(WholeSong):
             torch.cuda.set_per_process_memory_fraction(1 - 1 / total, self.pipe.device)
         self.device = str(self.pipe.device)
         if getattr(args, "lora", None):
-            from ...lora import merge_torch
+            # An adapter that does not fit has to fail now, before the switch to it is confirmed.
+            self.pipe._load_model()
+        if not self.language.leaves:
+            self.language.load()
 
-            # The pinned YuE2 wheel lazily creates one shared AR/NAR model.
-            merge_torch(MODEL, self.pipe._load_model())
+    def rest(self):
+        self.language.rest()
 
     def close(self):
         self.pipe.close()

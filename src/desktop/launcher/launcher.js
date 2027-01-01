@@ -61,7 +61,7 @@ function go(step) {
 // are, and its first start then goes straight on.
 // A release of fixes introduces nothing of its own: it shows this page to those who skipped the
 // release before it, and to nobody who has read it.
-const NEWS = { version: '0.4.1', releases: ['0.4.1', '0.4.2', '0.4.3'], items: ['online', 'edit', 'upload', 'step15'] };
+const NEWS = { version: '0.4.1', releases: ['0.4.1', '0.4.2', '0.4.3', '0.4.4'], items: ['online', 'edit', 'upload', 'step15'] };
 let news = null;
 
 /** The version to introduce: only after an update, never on a first setup or a second start. */
@@ -438,12 +438,15 @@ function audioSelections() {
   return Object.keys(onboarding.audio_models || {}).filter(id => $(id)?.checked);
 }
 
-// What sd.cpp draws and llama.cpp writes stands beside whatever makes the music; neither starts
-// the service. Each has its cards, its selection and its downloads under the same name.
+// What sd.cpp draws and llama.cpp writes stands beside whatever makes the music, and so does pi, which
+// speaks with language models that run online; none starts the service. Each has its cards, its selection
+// and its downloads under the same name.
 const BESIDE = {
   pictures: { kind: 'picture', engine: 'sd.cpp', ready: 'picture_engine_ready', system: 'models.sd.system', unsupported: 'models.sd.unsupported' },
   writers: { kind: 'text', engine: 'llama.cpp', ready: 'writer_engine_ready', system: 'models.llama.system', unsupported: 'models.llama.unsupported' },
+  online: { kind: 'text', engine: 'pi', about: 'models.pi.about', ready: 'online_ready', system: 'models.pi.system', unsupported: 'models.pi.unsupported' },
 };
+const ENGINES = ['audio.cpp', ...Object.values(BESIDE).map(({ engine }) => engine)];
 const besideModels = name => onboarding[name]?.models || {};
 const besideSelections = name => Object.keys(besideModels(name)).filter(id => $(id)?.checked);
 const besideSelected = () => Object.keys(BESIDE).flatMap(besideSelections);
@@ -487,6 +490,11 @@ function languageCodes(card) {
 
 // The entry of BESIDE that runs a family, if one does.
 const besideOf = family => family.variants[0][1].beside;
+
+function describe(family) {
+  const about = BESIDE[besideOf(family)]?.about;
+  return about ? t(about) : pictureDescription(family.description, language);
+}
 
 // What a family is for. The package kind decides the Studio tools; the family's declared
 // tasks and capabilities decide the rest.
@@ -747,7 +755,8 @@ function familyCard(family, active) {
   for (const [id, card] of variants) {
     const variant = card.label.replace(first.title, '').trim() || card.format.toUpperCase();
     menu.append(new Option(variant, id));
-    modelNames[id] = `${card.label} · ${beside ? BESIDE[beside].engine : 'audio.cpp'}`;
+    const engine = beside ? BESIDE[beside].engine : 'audio.cpp';
+    modelNames[id] = id === engine ? card.label : `${card.label} · ${engine}`;
   }
   let picked = false;
   function updatePackage() {
@@ -761,7 +770,7 @@ function familyCard(family, active) {
       if (here) menu.value = here[0];
     }
     const card = variants.find(([id]) => id === menu.value)[1];
-    description.textContent = pictureDescription(family.description, language);
+    description.textContent = describe(family);
     const absent = besideProblem(beside) || (card.memory ? t('models.memory', { needed: Math.ceil(gib(card.size)), memory: Math.round(gib(card.memory)) }) : '');
     check.disabled = Boolean(absent);
     if (absent && check.checked) check.checked = false;
@@ -773,7 +782,7 @@ function familyCard(family, active) {
     menu.title = card.label;
     link.href = card.page || 'https://huggingface.co/' + card.repo;
     link.title = link.href.replace('https://huggingface.co/', '');
-    link.setAttribute('aria-label', family.title + ' · Hugging Face');
+    link.setAttribute('aria-label', family.title + ' · ' + (link.hostname === 'github.com' ? 'GitHub' : 'Hugging Face'));
     tags.replaceChildren();
     for (const use of family.uses) {
       const tag = element('span', 'use', t('models.use.' + use));
@@ -869,8 +878,8 @@ function setupAudioCards(saved, explicit) {
 function catalogText() {
   for (const family of families) {
     family.text = [family.name, family.title, family.description, ...family.variants.flatMap(([id, c]) => [id, c.package, c.label, c.repo, c.license]),
-      { pictures: 'sd.cpp stable-diffusion.cpp', writers: 'llama.cpp' }[besideOf(family)] || 'audio.cpp',
-      pictureDescription(family.description, language),
+      { pictures: 'sd.cpp stable-diffusion.cpp', writers: 'llama.cpp', online: 'api key' }[besideOf(family)] || 'audio.cpp',
+      describe(family),
       ...family.uses.map(use => t('models.use.' + use)), ...family.caps.map(cap => t('models.cap.' + cap)),
       ...family.langs.map(languageName)].join(' ').toLowerCase();
   }
@@ -962,7 +971,8 @@ function showModels(preferred) {
     if (!chosen.length) continue;
     const there = inspection?.[ready];
     extras.push([`${engine} · ${onboarding[name].version || onboarding[name].pin}`, there, there, 'models.pending_engine']);
-    for (const id of chosen) {
+    // pi is its own engine: one row, not two.
+    for (const id of chosen.filter(id => id !== engine)) {
       const installed = inspection?.[name]?.includes(id);
       extras.push([modelNames[id], installed, installed, 'models.pending_weights']);
     }
@@ -971,7 +981,8 @@ function showModels(preferred) {
     && inspection.dit && inspection.decoder);
   const filesFound = flashReady && extras.every(([, present]) => present);
   const ready = playableModels().length > 0 && filesFound && extras.every(([, , usable]) => usable);
-  $('third-party').hidden = !audio.length && !besideSelected().length && !sheet && !encoder && !step.step_lm && !step10 && !native;
+  // pi is a program and comes from GitHub.
+  $('third-party').hidden = !audio.length && besideSelected().every(id => id === 'pi') && !sheet && !encoder && !step.step_lm && !step10 && !native;
   // Show each license only once, including dependencies of the selected recipe.
   $('weight-licenses').hidden = !flash && !sheet && !encoder && !step.step_lm && !step10 && !native
     && !audio.some(id => id.startsWith('flash-') || id === 'supertonic' || id === 'moss-sfx');
@@ -1103,6 +1114,7 @@ const downloadRequest = () => ({
   audiocpp: audioSelections(),
   pictures: besideSelections('pictures'),
   writers: besideSelections('writers'),
+  pi: besideSelections('online').length > 0,
   path: $('models').value.trim(),
   precision: mlx() ? (mlxBits() === 16 ? 'bf16' : `int${mlxBits()}`) : onboarding.recommended ? formChoices().precision : null,
   yue2: $('yue2').checked,
@@ -1159,7 +1171,7 @@ function showOffer(error = failure) {
   $('download-size').textContent = !offer.unknown_size && offer.remaining_bytes ? amount(offer.remaining_bytes) : '';
   showNextAction();
   const folders = (offer.folders || []).map(id => onboarding.audio_models?.[id]?.label || modelNames[id] || id).join(t('separator'));
-  if (offer.folders?.some(name => ['audio.cpp', 'sd.cpp', 'llama.cpp'].includes(name))) {
+  if (offer.folders?.some(name => ENGINES.includes(name))) {
     // An engine is installed separately from the user's weights folder.
     $('download-text').textContent = t('download.selection') + ' · ' + folders;
     return;
@@ -1206,6 +1218,7 @@ function showDownloading(on) {
   $('download-choices').hidden = on;
   $('download-progress').hidden = !on;
   ['models', 'browse', 'components'].forEach((id) => { $(id).disabled = on; });
+  $('runtime-change').disabled = on || onboarding.runtime.fixed;
   if (on) $('begin').disabled = true;
   showNextAction();
 }
@@ -1234,7 +1247,7 @@ async function followDownload() {
   const { progress } = status;
   if (status.running) {
     $('download-bar').style.width = `${progress.bytes ? (100 * progress.bytes_done) / progress.bytes : 0}%`;
-    const phase = ['audio.cpp', 'sd.cpp', 'llama.cpp'].find(name => progress.file?.startsWith(name + ' · ')) || t('step.models');
+    const phase = ENGINES.find(name => progress.file?.startsWith(name + ' · ')) || t('step.models');
     $('download-message').textContent = $('begin-hint').textContent = status.installing || phase + ' · ' + downloadMessage(progress);
     setTimeout(() => followDownload().catch((error) => { showDownloading(false); showOffer(error); }), 500);
     return;
@@ -1323,6 +1336,8 @@ async function showWizard() {
   onboarding = await invoke('onboarding_state');
   reached = 0;
   $('models').value = onboarding.settings.models || '';
+  $('runtime-folder').textContent = onboarding.runtime.folder;
+  $('runtime-change').disabled = onboarding.runtime.fixed;
   const installed = onboarding.models;
   const launch = onboarding.settings.launch || {};
   const request = new URLSearchParams(location.search);
@@ -1417,6 +1432,22 @@ $('browse').addEventListener('click', async () => {
     $('models').value = folder;
     await inspect();
   }
+});
+// Where Python goes is saved at once: a download may already install it.
+$('runtime-change').addEventListener('click', async () => {
+  const note = $('runtime-note');
+  try {
+    const chosen = await invoke('pick_runtime_folder');
+    if (!chosen) return;
+    $('runtime-folder').textContent = chosen.folder;
+    note.textContent = chosen.left ? t('runtime.left', { folder: chosen.left }) : '';
+    note.classList.remove('warning');
+    await inspect();
+  } catch (error) {
+    note.textContent = localize(String(error));
+    note.classList.add('warning');
+  }
+  note.hidden = !note.textContent;
 });
 $('begin').addEventListener('click', () =>
   begin('apply_setup', { models: $('models').value.trim() || null, sheetsage2: $('sheetsage2').checked, launch: launchChoices() }));

@@ -190,7 +190,7 @@ impl Client<'_> {
     }
 
     pub(super) fn export(&self) -> Result<()> {
-        self.ensure()?;
+        self.service.for_media(self.quiet)?;
         let key = self.song_id(self.required("song"))?;
         let song = self.details(&key)?;
         let (output, kind) = self.audio_target(string(&song["title"]), &key)?;

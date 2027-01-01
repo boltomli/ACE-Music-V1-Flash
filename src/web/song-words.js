@@ -3,6 +3,7 @@
 // writes or changes the lyrics, and Spin's ingredients are offered as tags.
 import {language, serverText, t} from "/i18n.js";
 import {GENRES, INSTRUMENTS, VIBES} from "/spin-mix.js";
+import {steady} from "/steady.js";
 import {SUBJECTS, shuffled} from "/spin-words.js";
 
 const $ = (id) => document.getElementById(id);
@@ -62,9 +63,9 @@ const CHANGES = {
 };
 
 export class SongWords {
-  /** `ask` speaks to the service, `helper` knows the models, `changed` is told when Generate may have changed, `add` opens the place where a model is downloaded. */
-  constructor({ask, helper, changed, add}) {
-    Object.assign(this, {ask, helper, changed, add, writing: "", sings: true, before: {}, missing: ""});
+  /** `ask` speaks to the service, `helper` knows the models, `changed` is told when Generate may have changed, `add` opens the place where a model is downloaded, `tempo` is that of a song that is covered. */
+  constructor({ask, helper, changed, add, tempo = () => 0}) {
+    Object.assign(this, {ask, helper, changed, add, tempo, writing: "", sings: true, before: {}, missing: ""});
     const {caption, lyrics} = this.fields, idea = $("idea");
     this.mode = this.stored("mode") === "simple" ? "simple" : "advanced";
     for (const choice of document.querySelectorAll("#mode input")) choice.onchange = () => this.choose(choice.value);
@@ -90,7 +91,7 @@ export class SongWords {
     // Asked again each time: a program with models may have been started since.
     $("writer-model").onclick = () => { this.open = $("writer-switcher").hidden; this.helper.refresh().catch(() => {}); this.show(); };
     $("writer-add").onclick = () => this.add();
-    helper.onmodels = () => this.show();
+    helper.hear(() => this.show());
     this.choose(this.mode);
     this.tags(true);
   }
@@ -128,7 +129,8 @@ export class SongWords {
   }
 
   // The simple form needs a writer unless nothing is sung.
-  writes() { return this.sings && !$("idea-instrumental").checked; }
+  writes() { return this.sings && !this.quiet; }
+  get quiet() { return $("idea-instrumental").checked; }
 
   show() {
     const music = this.music !== false, form = $("form"), {lyrics} = this.fields;
@@ -186,12 +188,19 @@ export class SongWords {
     }})));
   }
 
-  /** An idea for the simple form. */
+  /** An idea for the simple form that somebody chose. `quiet` says whether it has no voice, when that is known. */
+  take(idea, quiet) {
+    $("idea").value = idea;
+    this.keep("idea", idea);
+    if (quiet !== undefined) $("idea-instrumental").checked = quiet;
+    this.show();
+  }
+
+  /** An idea made up for the simple form. */
   random() {
     const pick = (list) => list[Math.floor(Math.random() * list.length)];
     const tags = [t(`spin.subject.${pick(SUBJECTS)}`), t(`spin.genre.${pick(KINDS.genre)}`), t(`spin.vibe.${pick(KINDS.vibe)}`)];
-    $("idea").value = tags.reduce((text, tag) => tagged(text, tag, language), "");
-    this.keep("idea", $("idea").value);
+    this.take(tags.reduce((text, tag) => tagged(text, tag, language), ""));
   }
 
   // ── Writing ───────────────────────────────────────────────────────────
@@ -209,8 +218,9 @@ export class SongWords {
         const now = seen.draft || seen.messages?.findLast(({role}) => role === "assistant")?.text;
         if (now) { text = now; show(text); }
         if (!seen.state) break;
+        note.textContent = t(seen.state === "waiting" ? "helper.waiting" : "words.writing");
         await rest(BUSY);
-        seen = {...seen, ...await this.ask(`/api/assistant?place=write&since=${seen.revision}`)};
+        seen = {...seen, ...await steady(() => this.ask(`/api/assistant?place=write&since=${seen.revision}`))};
       }
       if (seen.error) throw new Error(seen.error);
       note.textContent = "";
@@ -251,7 +261,7 @@ export class SongWords {
     if (this.writing) { this.stop(); return; }
     const {caption, lyrics} = this.fields, idea = caption.value.trim();
     if (!idea) { caption.focus(); return; }
-    if (await this.ready("caption")) await this.fill("caption", {text: idea, want: "caption", lyrics: lyrics.value}, described);
+    if (await this.ready("caption")) await this.fill("caption", {text: idea, want: "caption", lyrics: lyrics.value, tempo: this.tempo()}, described);
   }
 
   async lyric(asked) {
@@ -278,7 +288,7 @@ export class SongWords {
     const words = quiet ? this.sings ? INSTRUMENTAL : "" : lyrics;
     // An idea is description enough when nothing has to be sung.
     if (!this.chosen) { this.show(); return quiet ? {caption: idea, lyrics: words} : null; }
-    const text = await this.write("idea", {text: idea, ...(quiet ? {instrumental: true} : words ? {want: "description", lyrics: words} : {})});
+    const text = await this.write("idea", {text: idea, ...(quiet ? {instrumental: true} : words ? {want: "description", lyrics: words} : {}), tempo: this.tempo()});
     if (!text) return null;
     const song = quiet || words ? {caption: described(text), lyrics: words} : written(text);
     if (!song.caption || (!quiet && !song.lyrics)) { $("idea-note").textContent = t("words.none"); $("idea-note").classList.add("error"); return null; }
@@ -323,6 +333,7 @@ export class SongWords {
       }
     }
     if (!rows.length) rows.push(el("h4", {textContent: t("create.local")}), el("p", {className: "hint", textContent: t("create.missing")}));
+    if (this.helper.gone) rows.unshift(el("p", {className: "hint", textContent: t("helper.gone", {name: this.helper.gone})}));
     const {pull} = models;
     if (pull?.running) rows.push(el("p", {className: "hint", textContent: `${models.library?.models[pull.model]?.name || pull.model} · ${new Intl.NumberFormat(language, {style: "percent"}).format(pull.total ? pull.done / pull.total : 0)}`}));
     list.replaceChildren(...rows);

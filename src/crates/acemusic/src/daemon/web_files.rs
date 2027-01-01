@@ -1,9 +1,11 @@
 //! The web page's files, compiled into the program, and a version that changes when any of them does.
 
 /// Every file `static_file` serves.
-const STATIC_PATHS: [&str; 109] = [
+const STATIC_PATHS: [&str; 127] = [
     "/",
     "/app.js",
+    "/ask.js",
+    "/steady.js",
     "/stage-timeline.js",
     "/profile.js",
     "/i18n.js",
@@ -18,6 +20,7 @@ const STATIC_PATHS: [&str; 109] = [
     "/spin-swirl.js",
     "/spin-film.js",
     "/studio.js",
+    "/timed-lyrics.js",
     "/studio-roll.js",
     "/studio-synth.js",
     "/score-worker.js",
@@ -27,6 +30,16 @@ const STATIC_PATHS: [&str; 109] = [
     "/project-joins.js",
     "/project-pace.js",
     "/project-pen.js",
+    "/project-lines.js",
+    "/project-bin.js",
+    "/project-cuts.js",
+    "/project-export.js",
+    "/project-files.js",
+    "/project-loud.js",
+    "/project-menu.js",
+    "/project-type.js",
+    "/project-color.js",
+    "/project-adjust.js",
     "/project-compound.js",
     "/project-hear.js",
     "/project-recorder.js",
@@ -60,6 +73,9 @@ const STATIC_PATHS: [&str; 109] = [
     "/visuals-song.js",
     "/assistants.js",
     "/local-ai.js",
+    "/assistant.js",
+    "/assistant-text.js",
+    "/assistant-cards.js",
     "/song-words.js",
     "/song-options.js",
     "/visuals-make.js",
@@ -88,6 +104,7 @@ const STATIC_PATHS: [&str; 109] = [
     "/pictures.js",
     "/video-models.js",
     "/providers.js",
+    "/language-providers.js",
     "/encoder.js",
     "/clip-frames.js",
     "/style-guide.js",
@@ -96,6 +113,7 @@ const STATIC_PATHS: [&str; 109] = [
     "/player.js",
     "/compare.js",
     "/editor.js",
+    "/passage.js",
     "/worklet.js",
     "/style.css",
     "/examples.json",
@@ -176,6 +194,10 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/studio.js"),
         ),
+        "/timed-lyrics.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/timed-lyrics.js"),
+        ),
         "/studio-roll.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/studio-roll.js"),
@@ -216,9 +238,25 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/visuals-song.js"),
         ),
+        "/language-providers.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/language-providers.js"),
+        ),
         "/local-ai.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/local-ai.js"),
+        ),
+        "/assistant.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/assistant.js"),
+        ),
+        "/assistant-text.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/assistant-text.js"),
+        ),
+        "/assistant-cards.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/assistant-cards.js"),
         ),
         "/song-words.js" => (
             "text/javascript; charset=utf-8",
@@ -304,9 +342,49 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/project-pace.js"),
         ),
+        "/project-color.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-color.js"),
+        ),
+        "/project-adjust.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-adjust.js"),
+        ),
         "/project-pen.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/project-pen.js"),
+        ),
+        "/project-lines.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-lines.js"),
+        ),
+        "/project-bin.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-bin.js"),
+        ),
+        "/project-cuts.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-cuts.js"),
+        ),
+        "/project-files.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-files.js"),
+        ),
+        "/project-export.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-export.js"),
+        ),
+        "/project-loud.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-loud.js"),
+        ),
+        "/project-menu.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-menu.js"),
+        ),
+        "/project-type.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/project-type.js"),
         ),
         "/project-compound.js" => (
             "text/javascript; charset=utf-8",
@@ -512,6 +590,10 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/editor.js"),
         ),
+        "/passage.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/passage.js"),
+        ),
         "/worklet.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/worklet.js"),
@@ -535,6 +617,14 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/wsb.json" => (
             "application/json; charset=utf-8",
             include_bytes!(concat!(env!("OUT_DIR"), "/wsb.json")),
+        ),
+        "/ask.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/ask.js"),
+        ),
+        "/steady.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/steady.js"),
         ),
         "/prompts.js" => (
             "text/javascript; charset=utf-8",

@@ -762,7 +762,7 @@ impl App {
         {
             bail!("The audio encoder requires Flash");
         }
-        self.writer.make_way();
+        let _held = self.take_card();
         let result = self.engine().call(
             "encode",
             json!({
@@ -819,8 +819,12 @@ impl App {
                 task["lyrics"] = json!(lyrics);
             }
         }
-        self.writer.make_way();
-        let clip = self.engine().call("make_reference", task)?;
+        let _held = self.take_card();
+        let mut clip = self.engine().call("make_reference", task)?;
+        if !data["start"].is_null() {
+            // Somebody's own choice, which is offered again with this song.
+            clip["chosen"] = json!(true);
+        }
         let _store = self.store.lock().unwrap();
         let mut references = read_references(&directory);
         references[kind] = clip;

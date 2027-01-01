@@ -53,10 +53,31 @@ const AUDIO = {
   stream_chunk_policy: ["more", "task.window"], stream_frames_per_event: ["more", "task.frames"],
 };
 
+// Where the tone is made of words that only the model knows, they are chosen: a list for each group
+// of them, by its name, and what a word is called here.
+const WORDS = {
+  voice: "task.voice", female: "spin.voice.female", male: "spin.voice.male",
+  age: "task.age", child: "task.age.child", teenager: "task.age.teenager", "young adult": "task.age.young",
+  "middle-aged": "task.age.middle", elderly: "task.age.elderly",
+  pitch: "spin.pitch", "very low pitch": "spin.pitch.0", "low pitch": "spin.pitch.1", "moderate pitch": "spin.pitch.2",
+  "high pitch": "spin.pitch.3", "very high pitch": "spin.pitch.4",
+  delivery: "create.tone", whisper: "task.whisper", accent: "task.accent",
+};
+const ACCENTS = {
+  "american accent": "en-US", "british accent": "en-GB", "australian accent": "en-AU", "canadian accent": "en-CA", "indian accent": "en-IN",
+  "chinese accent": "zh", "japanese accent": "ja", "korean accent": "ko", "portuguese accent": "pt", "russian accent": "ru",
+};
+/** What a word of a model is called; the dialects of Chinese keep their own names. */
+export function wordName(word, t, language) {
+  if (WORDS[word]) return t(WORDS[word]);
+  return ACCENTS[word] ? new Intl.DisplayNames(language, {type: "language"}).of(ACCENTS[word]) : word;
+}
+
 /** The rows for the fields a model of audio.cpp offers. */
 export function audioRows(fields) {
-  return Object.entries(fields || {}).map(([key, spec]) => {
+  return Object.entries(fields || {}).flatMap(([key, spec]) => {
     const [group, label] = AUDIO[key] || ["more", ""];
+    if (spec.words) return Object.entries(spec.words).map(([name, values]) => ({key, spec: {type: "word", values}, group, label: WORDS[name], name}));
     return {key, spec, group, label, name: key.replaceAll("_", " ")};
   });
 }

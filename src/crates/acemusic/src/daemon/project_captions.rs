@@ -38,13 +38,9 @@ pub(super) fn route(app: &Arc<App>, method: &str, project: &str, data: &Value) -
             }),
         "'language' is its English name, such as Chinese"
     );
-    let known = audiocpp::tools(&models, "asr");
     let model = match data["model"].as_str() {
         Some(model) => model.to_owned(),
-        None => known
-            .as_object()
-            .and_then(|list| list.iter().find(|(_, model)| model["available"] == true))
-            .map(|(id, _)| id.clone())
+        None => audiocpp::usual(&models, "asr")
             .context("Install a lyrics transcription model first: `acemusic download` lists them, and Settings, Models has them too")?,
     };
     let plan = audiocpp::resolve_tool(&models, &model, "asr", project_make::build(app).as_deref())?;
@@ -88,11 +84,12 @@ pub(super) fn route(app: &Arc<App>, method: &str, project: &str, data: &Value) -
         }
     };
     let job = data["job"].as_str().map_or_else(new_id, str::to_owned);
-    app.make_way();
+    let held = app.take_card();
     let heard = app.engine().call(
         "listen",
         json!({"job": job, "recipe": plan["recipe"], "server": plan["server"], "file": path, "language": language}),
     );
+    drop(held);
     let _ = fs::remove_file(&path);
     let mut heard = heard?;
     heard["model"] = json!(model);

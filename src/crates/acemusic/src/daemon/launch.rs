@@ -29,6 +29,8 @@ pub struct Flags {
     pub explicit_device: bool,
     /// A backend, worker commands or a proxy that the plan does not describe.
     pub other_runtime: bool,
+    /// What an earlier start could not hold in memory (`fallback.rs`).
+    pub smaller: super::fallback::Smaller,
 }
 
 pub struct Launch {
@@ -52,21 +54,20 @@ pub fn music_mlx_bits(step_lm: Option<&str>, staged: bool, ram: Option<u64>) -> 
     }
 }
 
-/// ACE-Step 1.5 stages the LM and DiT whenever vLLM is not active and either the caller,
-/// the saved or recommended plan, or the unified-memory floor asks to keep peak memory down.
+/// ACE-Step 1.5 stages the LM and DiT when the caller, the saved or recommended plan, or the
+/// unified-memory floor asks to keep peak memory down. On other cards the model process also
+/// does so by itself where the two do not fit together (`song_lm.py`).
 pub fn step15_staged(
-    vllm: bool,
     cli_staged: bool,
     planned_staged: bool,
     low_vram: bool,
     auto_mlx: bool,
     ram: Option<u64>,
 ) -> bool {
-    !vllm
-        && (cli_staged
-            || low_vram
-            || planned_staged
-            || (auto_mlx && ram.is_some_and(|bytes| bytes < 24 << 30)))
+    cli_staged
+        || low_vram
+        || planned_staged
+        || (auto_mlx && ram.is_some_and(|bytes| bytes < 24 << 30))
 }
 
 /// Each depth uses its own cache layout. Resolve the choice before starting workers.
@@ -154,8 +155,8 @@ pub fn decide(
         applied.insert("language_model".into(), json!("vllm"));
         applied.insert("audio".into(), json!("pytorch"));
         let drafter = models.join("drafter");
-        if flags.explicit_drafter {
-            // The caller named one; the executor already has the flag.
+        if flags.explicit_drafter || flags.smaller.no_drafter {
+            // The caller named one, and the executor already has the flag; or it failed.
         } else if drafter.join("model.safetensors").is_file()
             && drafter.join("config.json").is_file()
         {
@@ -167,7 +168,7 @@ pub fn decide(
             notes
                 .push("No draft model in MODELS/drafter; the language model decodes alone.".into());
         }
-        launch.staged = flags.staged;
+        launch.staged = flags.staged || flags.smaller.staged;
         applied.insert("staged".into(), json!(launch.staged));
         report["applied"] = Value::Object(applied);
         report["notes"] = json!(notes);
@@ -183,7 +184,11 @@ pub fn decide(
     let mlx = recommended
         .as_ref()
         .is_some_and(|plan| plan.runtime == Runtime::Mlx);
-    let saved_bits = flags.mlx_bits.filter(|bits| mlx_precision(*bits).is_some());
+    let saved_bits = if flags.smaller.precision {
+        Some(4)
+    } else {
+        flags.mlx_bits.filter(|bits| mlx_precision(*bits).is_some())
+    };
     let width = if mlx && !flags.other_runtime && !flags.bits {
         acemusic::models::flash_mlx_width(models, saved_bits, flags.target.is_some())
             .filter(|bits| saved_bits.is_some() || *bits != 4)
@@ -223,6 +228,28 @@ pub fn decide(
                 }
             }
         }
+    }
+    if flags.smaller.staged {
+        // The plan's budgets, which are replaced here.
+        notes.retain(|note| !note.starts_with("The KV cache is limited to"));
+        let total = hardware.gpu().map(|gpu| gpu.total_bytes);
+        for (key, value) in plan::taking_turns(total).as_object().into_iter().flatten() {
+            // A small card has less for the audio models and vLLM already.
+            let least = |now: f64, new: f64| json!(now.min(new));
+            chosen[key] = match (chosen[key].as_f64(), value.as_f64()) {
+                (Some(now), Some(new)) if value.is_f64() && now > 0.0 => least(now, new),
+                _ => value.clone(),
+            };
+        }
+    }
+    if flags.smaller.precision
+        && let Some(now) = chosen["precision"].as_str().and_then(Precision::parse)
+        && let Some(lighter) = plan::lighter(models, now)
+    {
+        chosen["precision"] = json!(lighter);
+    }
+    if flags.smaller.no_drafter {
+        chosen["with_drafter"] = json!(false);
     }
     let with_drafter = chosen["with_drafter"].as_bool();
     let mut applied = serde_json::Map::new();
@@ -311,8 +338,12 @@ pub fn decide(
             // Nano-vLLM packs MODELS/lm at load time. Only pass an explicit choice:
             // otherwise a pre-packed checkpoint determines its own width.
             let wanted = flags.precision.or_else(|| {
-                if mode == "manual" && environment("ACEMUSIC_NANOVLLM_BITS").is_none() {
-                    saved["precision"].as_str().and_then(Precision::parse)
+                if mode == "manual"
+                    && saved["precision"].is_string()
+                    && environment("ACEMUSIC_NANOVLLM_BITS").is_none()
+                {
+                    // Lowered already when the models did not start with the saved one.
+                    chosen["precision"].as_str().and_then(Precision::parse)
                 } else {
                     None
                 }
@@ -423,10 +454,12 @@ pub fn decide(
                     .is_ok_and(|path| Some(path) == prepared.canonicalize().ok())
         });
     if prepared && with_drafter == Some(false) {
-        notes.push(
-            "The prepared drafter is off (with_drafter: false); the language model decodes alone."
-                .into(),
-        );
+        if !flags.smaller.no_drafter {
+            notes.push(
+                "The prepared drafter is off (with_drafter: false); the language model decodes alone."
+                    .into(),
+            );
+        }
     } else if !prepared && !flags.explicit_drafter && with_drafter == Some(true) {
         notes.push(
             "with_drafter is true, but no drafter is prepared for this language model; \
@@ -801,6 +834,91 @@ mod tests {
         flags.target = None;
         flags.explicit_drafter = true;
         assert_eq!(argument(&launch(&flags, json!({})), "--drafter"), None);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn what_did_not_start_is_given_up_step_by_step() {
+        use super::super::fallback::Smaller;
+        let root = models(&["lm", "lm-int8", "lm-int4"]);
+        let target = root.join("lm");
+        let cache = target.join(".acemusic/drafter");
+        std::fs::create_dir_all(&cache).unwrap();
+        std::fs::write(cache.join("model.safetensors"), []).unwrap();
+        std::fs::write(cache.join("config.json"), "{}").unwrap();
+        let start = |smaller: Smaller| {
+            let flags = Flags {
+                music_drafter_target: Some(target.clone()),
+                smaller,
+                ..Flags::default()
+            };
+            let card = computer(24, Family::Ada);
+            decide(&card, &flags, &json!({}), &root, &|_| None)
+        };
+        let mut steps = Smaller::default();
+        let full = start(steps);
+        assert_eq!(argument(&full, "--drafter"), cache.to_str());
+        assert!(!full.staged);
+
+        steps.no_drafter = true;
+        let alone = start(steps);
+        assert_eq!(argument(&alone, "--drafter"), None);
+        assert!(!alone.staged);
+        assert_eq!(alone.report["applied"]["precision"], "bf16");
+
+        steps.staged = true;
+        let turns = start(steps);
+        assert!(turns.staged);
+        assert_eq!(turns.report["applied"]["low_vram"], true);
+        assert_eq!(variable(&turns, "ACEMUSIC_LOW_VRAM"), Some("1"));
+        assert_eq!(variable(&turns, "ACEMUSIC_AUDIO_VRAM_GIB"), Some("4"));
+        // vLLM asks for as much of a large card as it does of one with 6 GB.
+        assert_eq!(argument(&turns, "--gpu-memory-utilization"), Some("0.125"));
+        assert_eq!(
+            argument(&turns, "--kv-cache-memory-bytes"),
+            Some("536870912")
+        );
+        assert_eq!(argument(&turns, "--target"), None);
+
+        steps.precision = true;
+        let least = start(steps);
+        assert_eq!(argument(&least, "--target"), root.join("lm-int4").to_str());
+        // Nothing is left, and what a small card has already is not raised.
+        let report = json!({"hardware": {}, "applied": least.report["applied"]});
+        let more = steps.next(
+            super::super::fallback::Kind::Graphics,
+            &report,
+            &root,
+            false,
+        );
+        assert_eq!(more, None);
+        let small = decide(
+            &computer(4, Family::Turing),
+            &Flags {
+                smaller: steps,
+                ..Flags::default()
+            },
+            &json!({}),
+            &root,
+            &|_| None,
+        );
+        assert_eq!(variable(&small, "ACEMUSIC_AUDIO_VRAM_GIB"), Some("3"));
+
+        // An AMD card gets vLLM's small share as well, and the log does not name the old one.
+        let mut amd = computer(48, Family::Unknown);
+        amd.gpus[0].vendor = "amd";
+        amd.os = "linux";
+        let flags = Flags {
+            smaller: Smaller {
+                staged: true,
+                ..Smaller::default()
+            },
+            ..Flags::default()
+        };
+        let turns = decide(&amd, &flags, &json!({}), &root, &|_| None);
+        assert!(turns.staged);
+        assert_eq!(argument(&turns, "--gpu-memory-utilization"), Some("0.063"));
+        assert!(!turns.report["notes"].to_string().contains("memory share"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -1254,6 +1372,20 @@ mod tests {
             assert_eq!(argument(&manual, "--target"), None);
             assert_eq!(manual.report["applied"]["precision"], precision);
         }
+        // One that did not start is followed by a lighter one.
+        let lighter = Flags {
+            smaller: super::super::fallback::Smaller {
+                precision: true,
+                ..Default::default()
+            },
+            ..Flags::default()
+        };
+        std::fs::create_dir(root.join("lm-int4")).unwrap();
+        std::fs::write(root.join("lm-int4/config.json"), "{}").unwrap();
+        let saved = json!({"mode":"manual", "precision":"bf16"});
+        let lowered = launch(&lighter, saved, None);
+        assert_eq!(argument(&lowered, "--bits"), Some("4"));
+        assert_eq!(lowered.report["applied"]["precision"], "int4");
         let saved = json!({"mode":"manual", "precision":"int8"});
         let cli = Flags {
             precision: Some(Precision::Bf16),
@@ -1580,30 +1712,14 @@ mod tests {
     }
 
     #[test]
-    fn step15_staging_honors_manual_cuda_and_blocks_vllm() {
+    fn step15_staging_honors_the_plan_and_small_unified_memory() {
         // Manual or planned staged mode applies on CUDA/ROCm even when low_vram is off.
-        assert!(step15_staged(false, false, true, false, false, None));
-        assert!(step15_staged(false, false, false, true, false, None));
-        assert!(step15_staged(false, true, false, false, false, None));
-        assert!(!step15_staged(false, false, false, false, false, None));
+        assert!(step15_staged(false, true, false, false, None));
+        assert!(step15_staged(false, false, true, false, None));
+        assert!(step15_staged(true, false, false, false, None));
+        assert!(!step15_staged(false, false, false, false, None));
         // Automatic MLX stages below 24 GiB unified memory and stays resident at 24 GiB+.
-        assert!(step15_staged(
-            false,
-            false,
-            false,
-            false,
-            true,
-            Some(16 << 30)
-        ));
-        assert!(!step15_staged(
-            false,
-            false,
-            false,
-            false,
-            true,
-            Some(24 << 30)
-        ));
-        // vLLM cannot be staged because StepPipeline requires Transformers for staged mode.
-        assert!(!step15_staged(true, true, true, true, true, Some(12 << 30)));
+        assert!(step15_staged(false, false, false, true, Some(16 << 30)));
+        assert!(!step15_staged(false, false, false, true, Some(24 << 30)));
     }
 }

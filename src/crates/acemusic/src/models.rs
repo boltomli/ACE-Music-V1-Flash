@@ -2,7 +2,7 @@
 use crate::addons::Addons;
 use crate::plan::{self, Precision};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// A reused weights directory can be complete before any Python environment exists.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -99,6 +99,49 @@ pub fn saved_mlx_width(settings: &serde_json::Value) -> Option<u8> {
         .filter(|bits| mlx_precision(*bits).is_some())
 }
 
+/// The folder with models that somebody means by this one: itself, or the one in it that has them,
+/// as when the folder around several is named. Flash comes before everything else.
+pub fn holder(folder: &Path) -> Option<PathBuf> {
+    let flash = |folder: &Path| inspect(folder, None).complete;
+    let any = |folder: &Path| {
+        let Weights {
+            step15,
+            step10,
+            yue2,
+            sheetsage2,
+            audio_encoder,
+        } = inspect(folder, None).weights;
+        !step15.is_empty()
+            || step10
+            || yue2
+            || sheetsage2
+            || audio_encoder
+            || !crate::llama::installed(folder).is_empty()
+            || !crate::pictures::installed(folder, false).is_empty()
+            || !crate::pictures::installed(folder, true).is_empty()
+            || !crate::audio_catalog::installed(folder).is_empty()
+    };
+    if flash(folder) {
+        return Some(folder.into());
+    }
+    let mut inside: Vec<_> = std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir())
+        .take(200)
+        .collect();
+    inside.sort();
+    let found = inside.iter().position(|path| flash(path));
+    if let Some(at) = found {
+        return Some(inside.swap_remove(at));
+    }
+    if any(folder) {
+        return Some(folder.into());
+    }
+    inside.into_iter().find(|path| any(path))
+}
+
 pub fn inspect(folder: &Path, wanted: Option<Precision>) -> Inspection {
     let has = |name: &str| folder.join(name).join("config.json").is_file();
     let precisions: Vec<Precision> = Precision::ALL
@@ -188,6 +231,21 @@ pub fn inspect(folder: &Path, wanted: Option<Precision>) -> Inspection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_around_the_models_leads_to_them() {
+        let root = tempfile::tempdir().unwrap();
+        let own = root.path().join("Flash");
+        assert_eq!(holder(root.path()), None);
+        assert_eq!(holder(&own), None);
+        for part in ["lm-int4", "dit", "decoder"] {
+            assert_eq!(holder(root.path()), None);
+            std::fs::create_dir_all(own.join(part)).unwrap();
+            std::fs::write(own.join(part).join("config.json"), "{}").unwrap();
+        }
+        assert_eq!(holder(root.path()), Some(own.clone()));
+        assert_eq!(holder(&own), Some(own));
+    }
 
     #[test]
     fn a_folder_is_complete_with_a_language_model_the_dit_and_the_decoder() {

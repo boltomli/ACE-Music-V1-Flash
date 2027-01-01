@@ -94,7 +94,8 @@ class SongApi:
                     state["status"] = "running"
                     if params.get("stream"):
                         state |= {"status": "streaming", "result": {"songs": [{"stream_url": f"{api.url}/stream/{name}"}]}}
-                if age >= api.queued + api.working:
+                # A failure comes in the middle of the work.
+                if age >= api.queued + api.working * (0.5 if failure else 1):
                     if failure:
                         state |= {"status": "failed", "result": None, "error": failure}
                     else:

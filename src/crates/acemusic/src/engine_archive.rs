@@ -1,10 +1,17 @@
 //! A published build of an engine that runs beside the music models: what it needs of this
 //! computer, its download with a pinned size and checksum, and a first start that shows a
 //! missing system library before gigabytes of weights are fetched for it.
-use crate::fetch::{self, Progress};
+use crate::fetch::{self, Cancelled, Progress};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
-use std::{path::Path, process::Command, sync::atomic::AtomicBool};
+use std::{
+    io::Read,
+    path::Path,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
+};
 
 #[derive(Deserialize, Clone)]
 pub struct Archive {
@@ -76,26 +83,59 @@ fn macos_major() -> Option<u32> {
     None
 }
 
+/// How long an engine may take to say its version. A virus scanner reads all of it first.
+pub const START: Duration = Duration::from_secs(120);
+
 /// Start the engine once: a missing system library shows now, with its name.
 ///
 /// `engine` begins the sentences somebody reads: "The picture engine".
-pub fn try_start(engine: &str, program: &Path) -> Result<()> {
+pub fn try_start(
+    engine: &str,
+    program: &Path,
+    patience: Duration,
+    cancel: &AtomicBool,
+) -> Result<()> {
     let mut command = Command::new(program);
     crate::runtime::quiet_console(&mut command);
-    let output = command
+    let mut child = command
         .arg("--version")
-        .stdin(std::process::Stdio::null())
-        .output()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
         .with_context(|| format!("{engine} could not be started"))?;
-    if output.status.success() {
+    let mut errors = child.stderr.take().expect("the errors are piped");
+    let reader = thread::spawn(move || {
+        let mut said = Vec::new();
+        let _ = errors.read_to_end(&mut said);
+        said
+    });
+    let since = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        let stopped = cancel.load(Ordering::Relaxed);
+        if stopped || since.elapsed() > patience {
+            let _ = child.kill();
+            let _ = child.wait();
+            if stopped {
+                return Err(Cancelled.into());
+            }
+            bail!("{engine} does not start on this computer: it does not answer");
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    if status.success() {
         return Ok(());
     }
-    let errors = String::from_utf8_lossy(&output.stderr);
+    let errors = reader.join().unwrap_or_default();
+    let errors = String::from_utf8_lossy(&errors);
     let reason = errors
         .lines()
         .find(|line| !line.trim().is_empty())
         .map_or_else(
-            || output.status.to_string(),
+            || status.to_string(),
             |line| {
                 // "/long/path/sd-cli: error while loading shared libraries: ..."
                 line.split_once(": ")

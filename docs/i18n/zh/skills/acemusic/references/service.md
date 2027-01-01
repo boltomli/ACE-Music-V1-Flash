@@ -65,6 +65,7 @@ acemusic service start \
 | `--bits 4`、`8`、`16` | MLX 语言模型和草稿模型的精度 | 默认 4；不会量化 DiT 或解码器。已由 MLX 量化的语言模型（`src/tools/quantize_lm_mlx.py`）按写入时的位宽加载，指定其他 `--bits` 会被拒绝 |
 | C++ 下的 `--bits 4`、`8`、`16` | `lm-Q4_K_M.gguf`、`lm-Q8_0.gguf`、`lm.gguf` | 默认 4；由于语言模型与音频模型共用显卡，会回退到已安装的转换文件中最小的一个 |
 | vLLM 下的 `--bits 4`、`8`、`16` | `lm-int4`、`lm-int8`、`lm` | vLLM 加载时不做量化，位宽决定使用哪个文件夹。不设置时由启动配置选择。FP8 和 MXFP8 通过 `--precision` 或 `--target` 选择 |
+| ACE-Step 1.5 或 YuE2 在 vLLM 下的 `--bits 4`、`8`、`16` | 加载时压缩原始权重 | 不设置时按显存选择；选 4 位时，ACE-Step 1.5 的前六层保持 8 位 |
 | Transformers 基线下的 `--bits` | 可不设置，或设为 16 | 基线运行 BF16 检查点；量化是 MLX 提供的选项 |
 | nanovllm 运行时下的 `--bits` | 4、8、16 | 为解码步骤打包线性层：默认 4，速度最快、占用最小，所得 logits 与 BF16 的余弦相似度为 0.992；设为 8 时为 0.9998，速度慢三分之一；设为 16 时保留 BF16 |
 | `--draft-text N`、`--draft-music N` | 草稿模型每轮为文本（构思和乐谱）及音乐 token 提出的候选数量 | 范围为 0 到 8；0 表示禁用该阶段的候选生成。两项均为 0 时，MLX 和 C++ 不加载草稿模型。默认值由各后端自行决定；请在你的环境中实测 |
@@ -115,6 +116,8 @@ acemusic download --models /path/to/models --source modelscope --precision int4
 | 24 GB 及以上 | BF16 | 流式 | 无 | 估计 |
 
 服务会在模型目录中查找对应精度：`lm`（BF16）、`lm-int8`、`lm-int4`、`lm-fp8`、`lm-mxfp8`。所选精度未安装时，先加载内存需求不高于它、且最接近它的版本，再回退到 `lm`，并在日志中说明。FP8 和 MXFP8 根据 GPU 名称选择；目前尚不会检查已安装的 vLLM 是否能运行它们。运行 `acemusic setup --with-drafter` 可准备可选的 vLLM 草稿模型。使用 `--models DIR` 可选择已有的模型安装目录。LM 或草稿模型缺失时，安装过程会通过模型下载器获取所需检查点。在新机器上，使用 `acemusic download` 下载音频模型。Python 环境和两个源检查点均已就绪后，安装过程便可离线准备缓存。下次自动启动服务时，会将该缓存与匹配的 LM 一起使用。显式指定 `--drafter PATH` 会覆盖缓存。
+
+因内存或显存不足、显卡驱动出错而启动失败时，服务会自动重新开始：先不用草稿模型，再改为分阶段生成并打开 6 GB 显卡的内存开关，最后换成已安装的更轻的语言模型。期间 `readiness` 保持 `warming`，`service start` 会继续等待并显示原因。成功的配置会用于下次启动，直到驱动、启动参数、已保存的选择或版本有变化，或者空闲显存变多。`GET /api/info` 在 `smaller` 中报告它；`POST /api/launch` `{"recommended": true}` 会再试一次推荐配置。
 
 在 Apple 芯片上，服务只根据芯片名称选择流式或分阶段生成。位宽由 `--bits` 或页面上的精度开关决定。装有对应位宽的 `lm-mlx-4bit` 或 `lm-mlx-8bit`（由 `src/tools/quantize_lm_mlx.py` 写出）时，MLX 直接加载它，否则在加载 `lm` 时进行量化；用 `--target` 指定的模型按原样加载。内存相关开关属于 NVIDIA 运行时。
 
@@ -196,7 +199,7 @@ acemusic run "Instrumental jazz trio" -o jazz.flac --json
 | `ps` 报告 `running: false` | 没有服务响应；首次请求前出现这种情况可以是正常的 |
 | `readiness: warming` | 等待该服务就绪；加载进度停滞时，检查其日志 |
 | 服务未完成启动就退出 | 阅读 `service.log`；检查依赖能否导入、模型路径是否正确、端口是否被占用 |
-| `readiness: failed` | 重试前阅读服务和工作进程日志，记录底层错误 |
+| `readiness: failed` | 先看 `acemusic ps --json` 中的 `failure.cause`；服务已经试过更小的配置。重试前再阅读服务和工作进程日志 |
 | 工作进程被终止 / 内存耗尽 | 检查其他常驻服务；停止不需要且由你管理的服务、降低 LM 精度，或考虑分阶段模式 |
 | 相同随机种子得到不同结果 | 记录模型权重、后端、精度、采样设置和并发数；仅靠随机种子无法保证音频完全相同 |
 | SheetSage2 不可用 | 用 `acemusic sheetsage2` 检查安装配置；转谱有独立的环境和内存需求 |

@@ -14,7 +14,7 @@
 
 在 Apple 芯片的 Mac 上，Flash、ACE-Step 1.0、1.5 和 YuE2 共用 MLX 环境。从源码安装时选用 `mlx` 可选依赖组即可，下文各模型的 Torch 依赖仅用于 PyTorch 路径。切换后端直接复用原版权重，无需转换或重复下载。SheetSage2 继续使用独立环境。
 
-在 MLX 自动模式下，ACE-Step 1.5 的 0.6B 语言模型始终使用 8 位投影层，内存至少 24 GiB 的 Mac 上其他语言模型也用 8 位。内存低于 24 GiB 时，1.5 分阶段运行。分阶段运行的 4B 语言模型和 YuE2 在至少 16 GiB 时使用 8 位，否则使用 4 位。内存分界为估算值。可用 `--bits 4`、`--bits 8` 或 `--bits 16` 手动指定。量化在内存中完成，音频模型和磁盘文件保持原样。ACE-Step 1.0 没有音乐语言模型。用 `--backend pytorch` 可指定 PyTorch。在 Linux NVIDIA 上，如果已安装 vLLM 环境、可用显存至少 24 GiB，且未手动指定设备或分阶段加载，1.5 可自动使用 vLLM。其余 PyTorch 配置默认使用 Transformers。C++ 和 GGUF 仍限 Flash 使用。
+在 MLX 自动模式下，ACE-Step 1.5 的 0.6B 语言模型始终使用 8 位投影层，内存至少 24 GiB 的 Mac 上其他语言模型也用 8 位。内存低于 24 GiB 时，1.5 分阶段运行。分阶段运行的 4B 语言模型和 YuE2 在至少 16 GiB 时使用 8 位，否则使用 4 位。内存分界为估算值。可用 `--bits 4`、`--bits 8` 或 `--bits 16` 手动指定。量化在内存中完成，音频模型和磁盘文件保持原样。ACE-Step 1.0 没有音乐语言模型。用 `--backend pytorch` 可指定 PyTorch。在 NVIDIA 显卡上，ACE-Step 1.5 和 YuE2 的语言模型用 vLLM 运行，安装模型时会一并装好；vLLM 无法运行时改用 Transformers。权重保持 16 位，或改用 8 位，只要这样能和音频模型一起留在显卡上。显卡较小时两者轮流使用，语言模型用 8 位，8 位放不下时用 4 位。这里同样可用 `--bits` 指定位宽，磁盘文件也保持原样。C++ 和 GGUF 仍限 Flash 使用。
 
 <a id="check-the-pytorch-audio-models-independently"></a>
 
@@ -311,6 +311,25 @@ vLLM 启动时会检查，GPU 的空闲显存是否达到 `--gpu-memory-utilizat
 `--target` 也可指定语言模型的 compressed-tensors 检查点：投影权重以 32 个值为一组打包，采用非对称 INT4 或对称 INT8，嵌入保留 BF16。vLLM 使用 Marlin 内核运行这类检查点。`src/tools/quantize_lm.py` 可从 BF16 检查点生成此格式，无需校准数据。使用 vLLM 语言模型时，`--bits 4` 或 `--bits 8` 会选择一个这样的检查点：`--target` 本身就是该位宽时用它，否则用 `MODELS/lm-int4` 或 `MODELS/lm-int8`，与性能测试和桌面版安装向导使用的目录相同。vLLM 不会在加载时量化，因此缺少检查点时会报错并给出 `quantize_lm.py` 命令，不会悄悄改用 BF16 运行。`--bits 8` 指 INT8：发布的 `lm-fp8` 和 `lm-mxfp8` 虽然也以 8 位存储权重，但格式不同，需用 `--target`（或服务的 `--precision fp8` / `mxfp8`）加载；`--target` 的格式与 `--bits` 不符时会拒绝运行，不会自行替换。语言模型将它们报告为 `FP8` 和 `MXFP8`，而不是 `8-bit`，因此一首歌不会换到另一种格式的模型上继续生成。
 
 `src/tools/generate.ps1` 为 PowerShell 封装了生成命令：设置两个环境变量，接收权重目录和 Python 解释器作为参数，并通过 `-LowVram` 选择低显存模式。
+
+<a id="the-language-models-of-ace-step-15-and-yue2"></a>
+
+## ACE-Step 1.5 和 YuE2 的语言模型
+
+两者都在 Flash 的语言模型进程里运行：一个装着 vLLM 的独立进程，启动、请求、取消和重启的方式都一样。`pytorch/lm.py` 里是所有模型共用的引擎（`VllmEngine`），`pytorch/lm_song.py` 是这两个模型的工作进程。Flash 另有自己的循环网络、草稿模型和分阶段生成；这两个是普通的 Qwen3 模型，一次回答一个提示词。`song_lm.py` 按模型大小决定权重位宽和显存占比，因为 Flash 表格里的固定数值对它们来说太小；显卡装不下时，它让语言模型与音频模型轮流使用显卡，vLLM 无法运行时改由 PyTorch 写歌。
+
+INT8 和 INT4 权重用的是 `src/tools/quantize_lm.py` 给 Flash 量化的同一个函数，在加载原始权重时完成；Flash 的则是现成文件。用它处理 Flash 自己的权重，得到的 INT8 与已发布的文件逐字节相同。INT4 在处理器上抽查了九个矩阵，同样逐字节相同；在 GPU 上有不到 1% 的字节因舍入而不同。
+
+下表是各位宽的代价：用 16 位模型写出的编码（ACE-Step 600 个，YuE2 900 个）计算平均损失（负对数概率，单位 nat），以及权重大小。16 位的 YuE2 与未经修改的 vLLM 数值相同。在 H100 上测得。
+
+| 模型 | 16 位 | INT8 | INT4 |
+| --- | --- | --- | --- |
+| ACE-Step 1.5 4B | 8.129 / 7.80 GiB | 8.137 / 4.63 GiB | 8.232 / 3.27 GiB |
+| YuE2 | 3.691 / 4.03 GiB | 3.691 / 2.80 GiB | 3.708 / 2.17 GiB |
+
+- **ACE-Step 1.5 的 INT4** 在前六层保留 INT8，与 MLX 上的做法相同。不这样做，损失为 9.15。
+- **FP16** 用于 RTX 30 系列之前的显卡，损失相差不到 0.02。ACE-Step 模型内部的数值可达 1,100,000，而 FP16 的上限是 65,504，所以 `fp16.py` 把加进隐藏状态的内容都缩小到 1/128，再由归一化层抵消。另外两个模型本来就在范围内：YuE2 为 19,115，Flash 为 1,154。
+- **还没有测过：** 真正不支持 BF16 的显卡、Windows，以及 ACE-Step 的 0.6B 和 1.7B 模型在 vLLM 中的运行。也还没有人试听比较过各种位宽。
 
 <a id="replay-a-real-song"></a>
 

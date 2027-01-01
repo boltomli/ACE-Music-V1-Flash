@@ -9,6 +9,9 @@ const STEP = 260, SHOWN = 8, REST = 6000;
 const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const POINTER = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 1.5 13.5 8 8.2 9.3 5.6 14.2z"/></svg>';
 
+/** The program's own assistant has a name in the language of the page; the others call themselves what they like. */
+export const named = (name) => name === "Assistant" ? t("helper.title") : name;
+
 /** The same name always has the same colour, and two at work never share one while there are enough. */
 export function colorsOf(names, known = new Map()) {
   for (const name of names) {
@@ -31,7 +34,7 @@ export class Crew {
     if (key === this.shown) return;
     this.shown = key;
     this.editor.team.replaceChildren(...agents.map(({name, doing, idle}) => {
-      const node = el("span", {className: "project-agent", title: doing ? `${name} · ${doing}` : name}, el("i"), el("b", {textContent: name}), doing ? el("small", {textContent: doing}) : "");
+      const node = el("span", {className: "project-agent", title: doing ? `${named(name)} · ${doing}` : named(name)}, el("i"), el("b", {textContent: named(name)}), doing ? el("small", {textContent: doing}) : "");
       node.style.setProperty("--who", this.colors.get(name)); node.toggleAttribute("data-idle", idle > 60);
       return node;
     }));
@@ -42,7 +45,7 @@ export class Crew {
     let hand = this.hands.get(name);
     if (!hand) {
       colorsOf([name], this.colors);
-      const node = el("div", {className: "project-hand", innerHTML: POINTER}, el("span", {textContent: name}));
+      const node = el("div", {className: "project-hand", innerHTML: POINTER}, el("span", {textContent: named(name)}));
       node.style.setProperty("--who", this.colors.get(name));
       this.layer.append(node);
       const box = this.editor.team.getBoundingClientRect();

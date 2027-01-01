@@ -40,6 +40,12 @@ impl Client<'_> {
             "busy": info["busy"],
             "generating": active,
         });
+        // Why there are no models, or why they run with less than recommended.
+        for key in ["failure", "smaller"] {
+            if info[key].is_object() {
+                value[key] = json!({"cause": info[key]["cause"], "kind": info[key]["kind"]});
+            }
+        }
         // Made by the ACE Music API: each song costs the user money.
         if let Some(model) = info["api_model"].as_str() {
             value["online"] = json!(model);

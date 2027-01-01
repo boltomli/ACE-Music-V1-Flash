@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from acemusic.backend import step15
 from acemusic.backend.step15 import pipeline as step15_pipeline
 from acemusic.backend.whole_song import WholeSong
 from acemusic.backend.yue2 import native
 from acemusic.engine import Computation, Executor
+from acemusic.options import validate_options
 
 
 class WholeSongTest(unittest.TestCase):
@@ -112,10 +112,13 @@ class WholeSongTest(unittest.TestCase):
                 name = "NativePipeline" if use_native else "StepPipeline"
                 executor = Executor(args, Mock())
                 with patch.object(adapter, name) as factory, patch.object(executor, "report_hardware"):
-                    factory.return_value = SimpleNamespace(backend="pytorch", staged=not use_native, device="cpu")
+                    factory.return_value = SimpleNamespace(
+                        backend="pytorch", bits=8, staged=not use_native, device="cpu"
+                    )
                     executor.bootstrap()
                 info = executor.capabilities()
                 self.assertEqual((info["mode"], info["readiness"], info["model"]), ("live", "ready", adapter.MODEL))
+                self.assertEqual(info["lm_precision"], "8-bit")
                 self.assertEqual(info["streaming"], not use_native)
                 self.assertEqual(info["staged"], not use_native)
                 self.assertIsNone(info["dit_window_frames"])
@@ -191,14 +194,44 @@ class WholeSongTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "PCM length"):
                 final.load(resumed.checkpoint.name)
 
-    def test_cancel_aborts_only_the_vllm_request(self):
-        engine = Mock()
-        engine.has_unfinished_requests.return_value = True
-        tokens = step15.stream_vllm(engine, {}, Mock(), None, cancelled=lambda: True)
-        self.assertEqual(tokens, [])
-        engine.step.assert_not_called()
-        request_id = engine.add_request.call_args.args[0]
-        engine.abort_request.assert_called_once_with([request_id])
+    def test_a_song_that_fails_keeps_what_was_heard(self):
+        class Breaks(WholeSong):
+            staged = True
+            close = Mock()
+
+            def render(self, session):
+                session.append(0, np.ones((8, 2), dtype=np.float32))
+                session.timeline.committed = 8
+                raise error
+
+        options = native.normalize({"caption": "Piano"})["options"]
+        # The second is a model that was interrupted though nobody paused the song.
+        for error in (RuntimeError("the model ended"), InterruptedError()):
+            with TemporaryDirectory() as folder:
+                events = []
+                song = Computation(Path(folder), options, "song", "1", events.append)
+                with self.assertRaises(type(error)):
+                    Breaks().run(song)
+                Breaks.close.assert_called()
+                saved = [event for event in events if event["kind"] == "checkpoint"]
+                self.assertEqual([(event["samples"], event["status"]) for event in saved], [(8, "failed")])
+                # The engine says why before it says that the song is over.
+                self.assertFalse([event for event in events if event["kind"] == "finished"])
+                again = Computation(Path(folder), options, "song", "2", events.append)
+                again.load(song.checkpoint.name)
+                self.assertEqual(again.timeline.committed, 8)
+
+    def test_yue2_covers_are_sung_in_the_chosen_range(self):
+        score = 'X:1\nL:1/8\nV: Vocal\nV: Ins\nK:C\nV: Vocal\n"C"C2 E2 G4|\nV: Ins\n"C"C,2 E,2 G,4|'
+        flash = lambda **shift: validate_options(dict(caption="Pop", score=score, **shift))["score"].strip()  # noqa: E731
+        for shift in (dict(score_octaves=1), dict(score_semitones=5), dict(score_semitones="-3", score_octaves="1")):
+            moved = native.normalize(dict(caption="Pop", score=score, **shift))["options"]["score"]
+            self.assertNotEqual(moved, score)
+            self.assertEqual(moved, flash(**shift))
+        self.assertEqual(native.normalize(dict(caption="Pop", score=score, score_octaves=0))["options"]["score"], score)
+        for wrong in (dict(score_octaves=3), dict(score_semitones=13), dict(score_semitones=0.5)):
+            with self.assertRaisesRegex(ValueError, "whole number"):
+                native.normalize(dict(caption="Pop", score=score, **wrong))
 
     def test_explicit_streaming_and_replay(self):
         from acemusic.backend.step15.streaming import LiveCodes

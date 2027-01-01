@@ -67,14 +67,20 @@ class WholeSong:
             elif not session.timeline.committed:
                 raise ValueError("Empty audio stream")
             session.status = "complete"
-        except InterruptedError:
-            if not session.cancelled.is_set():
+        except Exception as error:
+            if not (isinstance(error, InterruptedError) and session.cancelled.is_set()):
+                # What was heard stays part of the song. The engine says why it ended.
+                session.save(status="failed")
                 raise
             session.status = "paused"
         finally:
-            if self.staged:
-                self.close()
+            self.rest()
         session.save()
+
+    def rest(self):
+        """Between songs: models that take turns on the card leave it."""
+        if self.staged:
+            self.close()
 
 
 class MetalOwner:

@@ -1,7 +1,7 @@
 //! Setup and the standalone installer share pinned weights and recipe names.
 //! Only IDs cross the webview boundary. URLs and digests come from the package.
-use acemusic::audio_install::catalog_path;
-use acemusic::fetch::{self, Hub, Progress, RemoteFile, Source};
+use crate::audio_install::catalog_path;
+use crate::fetch::{self, Hub, Progress, RemoteFile, Source};
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
@@ -21,7 +21,7 @@ struct Entry {
     aligner: Option<Value>,
 }
 
-pub(super) struct Model {
+pub struct Model {
     id: &'static str,
     directory: PathBuf,
     recipe: Value,
@@ -37,7 +37,7 @@ fn catalog() -> BTreeMap<&'static str, Entry> {
     let build: Value = serde_json::from_slice(&bytes).unwrap_or_default();
     if !build["revision"]
         .as_str()
-        .is_some_and(|r| r.starts_with(acemusic::audio_install::PIN))
+        .is_some_and(|r| r.starts_with(crate::audio_install::PIN))
         || !matches!(
             build["backend"].as_str(),
             Some("metal" | "cuda" | "vulkan" | "cpu" | "hip")
@@ -66,13 +66,13 @@ fn catalog() -> BTreeMap<&'static str, Entry> {
 // Reopening Setup must not replace an explicitly chosen private engine with
 // the default. Only reuse the saved pair when the build still covers the recipe.
 pub fn saved_engine(settings: &Value) -> Option<(String, String)> {
-    use acemusic::audio_install::{PIN, executable, manifest_path};
+    use crate::audio_install::{PIN, executable, manifest_path};
     let launch = &settings["launch"];
     let version = launch["audiocpp_version"].as_str()?;
     let id = launch["audiocpp"].as_str()?;
     if launch["model"] != "audiocpp"
         || matches!(version, PIN | "external")
-        || !acemusic::settings::valid_audiocpp_id(version)
+        || !crate::settings::valid_audiocpp_id(version)
         || !executable(version).is_file()
     {
         return None;
@@ -111,7 +111,7 @@ pub fn cards() -> Value {
 
 impl Model {
     /// Singing synthesis also needs the Mandarin lyric reader in the Python environment.
-    pub(super) fn sings(&self) -> bool {
+    pub fn sings(&self) -> bool {
         self.recipe["kind"] == "svs"
     }
 
@@ -177,13 +177,13 @@ impl Model {
                 .is_ok_and(|m| m.is_file() && m.len() == self.remote.size)
     }
 
-    pub(super) fn preview(&self) -> Result<(&'static str, u64, u64, bool)> {
+    pub fn preview(&self) -> Result<(&'static str, u64, u64, bool)> {
         let configured = self.configured()?;
         let remaining = fetch::preview_bytes(&self.directory, std::slice::from_ref(&self.remote));
         Ok((self.id, self.remote.size, remaining, !configured))
     }
 
-    pub(super) fn install(
+    pub fn install(
         &self,
         token: Option<String>,
         cancel: &AtomicBool,
@@ -210,7 +210,7 @@ impl Model {
     }
 }
 
-pub(super) fn select(root: &Path, ids: &[String]) -> Result<Vec<Model>> {
+pub fn select(root: &Path, ids: &[String]) -> Result<Vec<Model>> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
@@ -266,32 +266,5 @@ mod tests {
                 .is_err()
         );
         assert_eq!(fs::read(model.path()).unwrap(), b"{}");
-    }
-
-    #[test]
-    #[ignore = "downloads Supertonic using a locally installed pinned engine"]
-    fn download_speech_model() {
-        let root = PathBuf::from(std::env::var_os("ACEMUSIC_TEST_AUDIO_ROOT").unwrap());
-        let request: crate::models::Request = serde_json::from_value(json!({
-            "path": root, "source": "auto", "addons_only": true,
-            "sheetsage2": false, "audiocpp": ["supertonic"]
-        }))
-        .unwrap();
-        let before = crate::models::offer(&request).unwrap();
-        assert_eq!(before["bytes"], cards()["supertonic"]["size"]);
-        let downloads = std::sync::Arc::new(crate::models::Downloads::default());
-        downloads.start(request.clone(), |_| Ok(()));
-        loop {
-            let status = downloads.status.lock().unwrap().clone();
-            if !status.running {
-                assert!(status.done, "{:?}", status.error);
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(200));
-        }
-        let after = crate::models::offer(&request).unwrap();
-        assert_eq!(after["remaining_bytes"], 0);
-        assert_eq!(after["needs_install"], false);
-        assert!(installed(&root).contains(&"supertonic"));
     }
 }

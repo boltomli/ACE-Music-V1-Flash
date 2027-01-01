@@ -93,6 +93,19 @@ def encode_aac(source, destination):
         temporary.unlink(missing_ok=True)
 
 
+def convert(source, destination, kind):
+    """Write a finished WAV file in another of FORMATS, sample for sample as it sounds."""
+    settings = FORMATS[kind][1]
+    if settings == "aac":
+        encode_aac(source, destination)
+        return
+    with soundfile.SoundFile(str(source)) as given:
+        shape = dict(samplerate=given.samplerate, channels=given.channels)
+        with soundfile.SoundFile(str(destination), "w", **shape, **(settings or dict(format="WAV"))) as output:
+            for block in given.blocks(BLOCK, dtype="float32", always_2d=True):
+                output.write(block)
+
+
 def _listening_samples(audio, start, end):
     """Bridge isolated corrupt samples without changing the recording or the other channel."""
     samples = audio[start:end]

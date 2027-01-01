@@ -1,61 +1,54 @@
-//! The assistant of the page: a language model on this computer that writes words for a song and
-//! works with the same tools as the assistants outside (`acemusic mcp`). Each project has its own
-//! conversation, the page beside it another, and one more place writes the song form. They last as
-//! long as the service.
+//! The assistant of the page: a language model that works with the same tools as the assistants
+//! outside (`acemusic mcp`), and writes the words of the song form. This file chooses the model and
+//! answers the page. The conversations are kept in `talks.rs`, and `turn.rs` does the work on what
+//! the user said.
 use super::{
-    App, film_tools,
-    pictures::models_root,
-    song_words::{Language, Request, Want},
+    App,
+    agent::Sight,
+    new_id, own_skills, pi,
+    pictures::{jpeg_size, models_root},
+    song_words::Request,
+    valid_id,
 };
 use acemusic::{
-    language::{self, Message, Model, Piece},
+    language::{self, Model},
     llama,
 };
 use anyhow::{Context, Result, bail, ensure};
+use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+use talks::{Said, Talk, Talks};
 
-/// The song form's place among the conversations.
+mod history;
+mod talks;
+mod turn;
+
+pub(super) use turn::wake;
+
+/// The song form's place among the conversations. It lasts as long as the service.
 const FORM: &str = "write";
 /// Replies in a row without a word from the user. A model that goes in circles ends here.
-const TURNS: usize = 30;
+pub(super) const TURNS: usize = 30;
 /// Errors in a row after which more tries only take time.
-const WRONG: usize = 6;
+pub(super) const WRONG: usize = 6;
 /// What a tool may tell, in letters.
 const TOLD: usize = 7_000;
+/// How many pictures can go with a message.
+const PICTURES: usize = 4;
 /// How much a model may think before one step, in bytes.
 const THOUGHT: usize = 12_000;
-const RULES: &str = "You are the assistant inside ACE Music, a program on the user's computer that makes songs, artwork and films. You work by calling tools; you cannot do anything you have no tool for, and then you say so. \
-Do what the user asks and nothing else. When something small is unclear, choose sensibly and say what you chose. Never say something is done before a tool said so. When a tool answers with an error, read it, correct the call and try again, at most three times. \
-Answer in the user's language, in one to three short sentences without headings, tables or ids.";
-const MUSIC: &str = "Songs: write the description yourself in English (style, instruments, mood, voice, tempo in BPM) and the lyrics in the language the user wants, each section under a tag on its own line such as [Verse], [Chorus] or [Bridge]. Leave lyrics out only for an instrumental. A finished song appears in the library by itself.";
-const FILM: &str = "You are in the editor, with one project open. Its tools change that project at once and the user sees it. Times are seconds. Use the clip and track ids of the project below exactly. To make a clip longer or shorter, trim it. When the steps of a request do not depend on each other, call their tools together. To take a change back use undo_project_change.";
-#[derive(Default)]
-struct Talk {
-    /// What the model is given, without the instructions.
-    messages: Vec<Message>,
-    /// What the user sees: `{"role": "user" | "assistant", "text"}` and the steps between.
-    shown: Vec<Value>,
-    draft: String,
-    /// `thinking`, `writing`, `working` or `asking`; nothing while it is the user's turn.
-    state: &'static str,
-    /// What a tool that takes long says about itself.
-    progress: String,
-    error: Option<String>,
-    revision: u64,
-    stop: Arc<AtomicBool>,
-    /// The user's answer to a song that costs money.
-    agreed: Option<bool>,
-}
+/// How long the end of the service waits for the turns at work. pi is given half of it to end.
+const END: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct Pull {
@@ -68,26 +61,41 @@ struct Pull {
 
 pub(super) struct LocalAi {
     port: u16,
-    talks: Mutex<HashMap<String, Talk>>,
+    talks: Talks,
+    /// How many turns are at work.
+    busy: AtomicUsize,
     pull: Mutex<Pull>,
     cancel: Mutex<Arc<AtomicBool>>,
 }
 
 impl LocalAi {
-    pub(super) fn new(port: u16) -> Self {
+    /// `library` is the folder the songs are in, which the conversations are kept beside.
+    pub(super) fn new(port: u16, library: &Path) -> Self {
+        pi::begin(port);
+        let talks = Talks::new(library.join("assistant"));
+        talks.place(FORM, Talk::new());
         Self {
             port,
-            talks: Mutex::default(),
+            talks,
+            busy: AtomicUsize::new(0),
             pull: Mutex::default(),
             cancel: Mutex::default(),
         }
     }
 
-    fn with<T>(&self, place: &str, act: impl FnOnce(&mut Talk) -> T) -> T {
-        let mut talks = self.talks.lock().unwrap();
-        let talk = talks.entry(place.into()).or_default();
-        talk.revision += 1;
-        act(talk)
+    /// The service is closing: a download goes on with the next one only when it is asked for.
+    pub(super) fn stop(&self) {
+        self.cancel.lock().unwrap().store(true, Ordering::Release);
+    }
+
+    /// The service ends: wait until the turns have written down how far they came. After this the
+    /// conversations belong to the next one.
+    pub(super) fn rest(&self) {
+        let since = Instant::now();
+        while self.busy.load(Ordering::Acquire) > 0 && since.elapsed() < END {
+            thread::sleep(Duration::from_millis(20));
+        }
+        self.talks.close();
     }
 }
 
@@ -117,16 +125,49 @@ fn song_model(app: &App) -> Option<Model> {
         .then(|| Model::of_songs("ace-step-1.5", "ACE-Step 1.5"))
 }
 
-/// Every model that can write now.
-fn everything(app: &App, saved: &Value) -> Vec<(language::Server, Option<Vec<Model>>)> {
-    language::all(own_models(app), song_model(app), own_address(saved))
+/// Every model that can write now, with those that run `online`.
+fn everything(
+    app: &App,
+    saved: &Value,
+    online: impl FnOnce() -> Vec<Model> + Send,
+) -> Vec<(language::Server, Option<Vec<Model>>)> {
+    language::all(own_models(app), song_model(app), online, own_address(saved))
+}
+
+/// The online model the user chose, by its id.
+fn chosen_online(saved: &Value) -> Option<&str> {
+    let chosen = &saved["language"];
+    (chosen["server"] == language::PI)
+        .then(|| chosen["model"].as_str())
+        .flatten()
+}
+
+/// The online models, and whether there will soon be more. While pi starts it is not known yet
+/// which there are; the chosen one is among them all the same, so that the page names no other.
+fn online_models(saved: &Value) -> (Vec<Model>, bool) {
+    let (mut list, starting) = pi::models_so_far();
+    if let Some(id) = chosen_online(saved)
+        && starting
+        && list.iter().all(|one| one.id != id)
+        && let Some((provider, model)) = id.split_once('/')
+        && acemusic::language_providers::shown(provider, model)
+    {
+        list.extend(pi::named(id));
+    }
+    (list, starting)
 }
 
 /// `GET /api/language`: the programs that answer, their models, the chosen one, what can be
-/// downloaded, and a download.
+/// downloaded, and a download. `starting`: the online models are not all known yet. `missing`: the
+/// online model that was chosen and is not there any more.
 pub(super) fn models(app: &App) -> Value {
     let saved = acemusic::settings::read();
-    let found = everything(app, &saved);
+    let starting = AtomicBool::new(false);
+    let found = everything(app, &saved, || {
+        let (list, more) = online_models(&saved);
+        starting.store(more, Ordering::Release);
+        list
+    });
     let chosen = language::choose(&found, &saved["language"]);
     let mut library = llama::cards();
     for (id, card) in library["models"].as_object_mut().into_iter().flatten() {
@@ -137,15 +178,38 @@ pub(super) fn models(app: &App) -> Value {
                 .is_some_and(|own| own.iter().any(|one| one.id == *id))
         );
     }
-    let pull = app.local_ai.pull.lock().unwrap();
     json!({
         "servers": found.iter().map(|(server, models)| server.shown(models.as_deref())).collect::<Vec<_>>(),
+        "missing": chosen_online(&saved).filter(|_| chosen.is_none()),
+        "starting": starting,
         "chosen": chosen.map(|one| json!({"server": one.server, "model": one.id, "name": one.title(), "tools": one.tools, "edits": one.edits()})),
         "address": own_address(&saved),
         "library": library,
-        "pull": (!pull.model.is_empty()).then(|| json!({"model": pull.model, "done": pull.done,
-            "total": pull.total, "running": pull.running, "error": pull.error})),
+        "pull": pull(app),
     })
+}
+
+/// Whether another conversation than the one that asks is being answered.
+pub(super) fn at_work(app: &App, asks: &str) -> bool {
+    let talks = app.local_ai.talks.list();
+    talks
+        .iter()
+        .any(|talk| talk["id"] != asks && talk["state"] != "" && talk["state"] != "leaving")
+}
+
+/// Whether a conversation waits for word from work that goes on after its tool.
+pub(super) fn waits(app: &App) -> bool {
+    app.local_ai.talks.waits()
+}
+
+/// The download that runs, or how the last one failed.
+pub(super) fn pull(app: &App) -> Value {
+    let pull = app.local_ai.pull.lock().unwrap();
+    if pull.model.is_empty() {
+        return Value::Null;
+    }
+    json!({"model": pull.model, "done": pull.done, "total": pull.total,
+        "running": pull.running, "error": pull.error})
 }
 
 /// `POST /api/language`: choose a model, enter an address, or download a model.
@@ -153,6 +217,7 @@ pub(super) fn configure(app: &Arc<App>, data: &Value) -> Result<Value> {
     let mut saved = language::saved_choice();
     if let (Some(server), Some(model)) = (data["server"].as_str(), data["model"].as_str()) {
         language::remember(server, model)?;
+        pi::choice_changed();
     } else if let Some(typed) = data["address"].as_str() {
         if typed.trim().is_empty() {
             saved.as_object_mut().unwrap().remove("address");
@@ -181,6 +246,8 @@ pub(super) fn configure(app: &Arc<App>, data: &Value) -> Result<Value> {
             };
             *app.local_ai.cancel.lock().unwrap() = cancel.clone();
         }
+        // `keep`: whoever writes now goes on, also a model nobody chose.
+        let keep = data["keep"] == true;
         let (app, model) = (app.clone(), model.to_owned());
         thread::spawn(move || {
             let done = llama::install(&model, &root, &cancel, &mut |step| {
@@ -188,7 +255,11 @@ pub(super) fn configure(app: &Arc<App>, data: &Value) -> Result<Value> {
                 (pull.done, pull.total) = (step.bytes_done, step.bytes);
             })
             // Who downloads a model wants to use it.
-            .and_then(|()| Ok(language::remember(language::OWN, &model)?));
+            .and_then(|()| match keep {
+                true => Ok(()),
+                false => Ok(language::remember(language::OWN, &model)?),
+            });
+            pi::choice_changed();
             let mut pull = app.local_ai.pull.lock().unwrap();
             match done {
                 Err(error) if !cancel.load(Ordering::Acquire) => {
@@ -210,123 +281,14 @@ pub(super) fn configure(app: &Arc<App>, data: &Value) -> Result<Value> {
     Ok(models(app))
 }
 
-fn place(value: Option<&str>, app: &App) -> Result<String> {
-    let place = value.unwrap_or_default();
-    ensure!(
-        place.is_empty()
-            || place == FORM
-            || (place
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-                && app.projects().join(place).is_dir()),
-        "Not found"
-    );
-    Ok(place.into())
-}
-
-fn view(app: &App, place: &str, since: Option<u64>) -> Value {
-    let talks = app.local_ai.talks.lock().unwrap();
-    let nothing = Talk::default();
-    let talk = talks.get(place).unwrap_or(&nothing);
-    if since == Some(talk.revision) {
-        return json!({"revision": talk.revision, "state": talk.state});
-    }
-    json!({"revision": talk.revision, "state": talk.state, "messages": talk.shown, "draft": talk.draft,
-        "progress": talk.progress, "error": talk.error})
-}
-
-/// `GET /api/assistant?place=…&since=…`: the conversation, or only its state while nothing is new.
-pub(super) fn talk(app: &App, query: &HashMap<String, String>) -> Result<Value> {
-    let place = place(query.get("place").map(String::as_str), app)?;
-    let since = query.get("since").and_then(|text| text.parse().ok());
-    Ok(view(app, &place, since))
-}
-
-/// `POST /api/assistant`: say something, answer a question about money, stop, or begin anew.
-pub(super) fn say(app: &Arc<App>, data: &Value) -> Result<Value> {
-    let place = place(data["place"].as_str(), app)?;
-    let ai = &app.local_ai;
-    if data["stop"] == true || data["clear"] == true {
-        ai.with(&place, |talk| {
-            talk.stop.store(true, Ordering::Release);
-            if data["clear"] == true {
-                // Whoever still works on it sees its own `stop` and leaves the new one alone.
-                *talk = Talk {
-                    revision: talk.revision,
-                    ..Talk::default()
-                };
-            }
-        });
-        if place == FORM && song_model(app).is_some() {
-            app.engine().call("write_words_cancel", json!({}))?;
-        }
-        return Ok(view(app, &place, None));
-    }
-    if let Some(agreed) = data["agree"].as_bool() {
-        ai.with(&place, |talk| {
-            if talk.state == "asking" {
-                talk.agreed = Some(agreed);
-            }
-        });
-        return Ok(view(app, &place, None));
-    }
-    let text = data["text"].as_str().unwrap_or_default().trim().to_owned();
-    ensure!(!text.is_empty(), "Say what you want");
-    ensure!(text.chars().count() <= 8_000, "This is too long");
-    Request::read(&text, data)?;
+/// The model that answers now, or why there is none.
+fn chosen(app: &App) -> Result<Model> {
     let saved = acemusic::settings::read();
-    let model = language::choose(&everything(app, &saved), &saved["language"])
-        .context("No language model was found on this computer")?;
-    let stop = ai.with(&place, |talk| {
-        ensure!(talk.state.is_empty(), "The assistant is still working");
-        if place == FORM {
-            // The form itself holds what was written before.
-            *talk = Talk {
-                revision: talk.revision,
-                ..Talk::default()
-            };
-        }
-        talk.stop = Arc::default();
-        (talk.state, talk.error, talk.agreed) = ("thinking", None, None);
-        talk.shown.push(json!({"role": "user", "text": text}));
-        Ok(talk.stop.clone())
-    })?;
-    let turn = Turn {
-        app: app.clone(),
-        place: place.clone(),
-        model,
-        stop,
-        tools: crate::mcp::Server::here(Some(acemusic::address::url(ai.port)))?,
-    };
-    let data = data.clone();
-    thread::spawn(move || {
-        let done = if turn.place == FORM {
-            turn.write(&text, &data)
-        } else {
-            turn.work(&text, &data)
-        };
-        turn.tell(|talk| {
-            let draft = std::mem::take(&mut talk.draft);
-            // What was said until the user stopped it stays.
-            if !draft.trim().is_empty() {
-                talk.shown.push(json!({"role": "assistant", "text": draft}));
-                talk.messages.push(Message::new("assistant", draft));
-            }
-            talk.state = "";
-            talk.progress.clear();
-            talk.error = done.err().map(|error| format!("{error:#}"));
-        });
-    });
-    Ok(view(app, &place, None))
-}
-
-/// The work on one request.
-struct Turn {
-    app: Arc<App>,
-    place: String,
-    model: Model,
-    stop: Arc<AtomicBool>,
-    tools: crate::mcp::Server,
+    // Of an online model only the name is known here. The turn waits for pi to tell the rest.
+    chosen_online(&saved)
+        .and_then(pi::named)
+        .or_else(|| language::choose(&everything(app, &saved, Vec::new), &saved["language"]))
+        .context("No language model was found on this computer")
 }
 
 fn short(text: &str, most: usize) -> String {
@@ -336,429 +298,300 @@ fn short(text: &str, most: usize) -> String {
     }
 }
 
-/// The tools for a place, without what is filled in here: which project, who works on it, where a
-/// file goes. Money is asked of the user, never of the model.
-fn tools(film: bool, sees: bool) -> Vec<Value> {
-    let wanted: &[&str] = if film {
-        &[
-            "read_project",
-            "make_for_project",
-            "look_at_project",
-            "undo_project_change",
-            "caption_project",
-            "export_project",
-            "list_songs",
-            "show_song",
-        ]
-    } else {
-        &[
-            "make_song",
-            "list_songs",
-            "show_song",
-            "draw_artwork",
-            "make_music_video",
-            "new_project",
-        ]
+/// `GET /api/assistant/talks`: the conversations, the newest first.
+pub(super) fn list(app: &App) -> Value {
+    // Whoever opens the assistant is about to say something.
+    pi::ahead();
+    json!({"talks": app.local_ai.talks.list()})
+}
+
+/// `GET /api/assistant?talk=…&since=…`: a conversation, or only its state while nothing is new.
+/// With `place=write` it is the song form.
+pub(super) fn talk(app: &App, query: &HashMap<String, String>) -> Result<Value> {
+    let since = query.get("since").and_then(|text| text.parse().ok());
+    let id = match query.get("place") {
+        Some(place) => form(place)?,
+        None => query.get("talk").context("Choose a conversation")?,
     };
-    let Value::Array(all) = crate::mcp::tools() else {
-        return Vec::new();
-    };
-    let own = if film {
-        film_tools::tools()
-    } else {
-        Vec::new()
-    };
-    own.into_iter()
-        .chain(all.into_iter().filter(|tool| {
-            let name = tool["name"].as_str().unwrap_or_default();
-            wanted.contains(&name) && (sees || name != "look_at_project")
-        }))
-        .map(|mut tool| {
-            let hidden = [
-                "project", "by", "folder", "paid", "note", "doing", "format", "base",
-            ];
-            let schema = &mut tool["inputSchema"];
-            if let Some(fields) = schema["properties"].as_object_mut() {
-                fields.retain(|name, _| !hidden.contains(&name.as_str()));
+    pi::ahead();
+    app.local_ai.talks.view(id, since)
+}
+
+fn form(place: &str) -> Result<&'static str> {
+    ensure!(place == FORM, "Not found");
+    Ok(FORM)
+}
+
+/// `POST /api/assistant`: say something, answer a question, stop, try again, or name or remove a
+/// conversation. Without `talk` a new one begins.
+pub(super) fn say(app: &Arc<App>, data: &Value) -> Result<Value> {
+    if let Some(place) = data["place"].as_str() {
+        form(place)?;
+        return write(app, data);
+    }
+    let talks = &app.local_ai.talks;
+    let id = data["talk"].as_str();
+    // The form has a conversation of its own, with other rules and without tools.
+    ensure!(id != Some(FORM), "Choose a conversation");
+    if let Some(text) = data["text"].as_str() {
+        let said = said(app, text, data)?;
+        let pictures = sent(&data["pictures"])?;
+        if pictures.is_empty() {
+            return speak(app, id, Some(said));
+        }
+        return show(app, id, said, pictures);
+    }
+    let id = id.context("Choose a conversation")?;
+    if data["delete"] == true {
+        talks.remove(id)?;
+        return Ok(list(app));
+    }
+    if data["again"] == true {
+        return speak(app, Some(id), None);
+    }
+    if data["stop"] == true {
+        // What waited is dropped: whoever stops the work wants no more of it. The page can put it
+        // back where it was written.
+        let unsaid = talks.keep(id, Talk::end)?;
+        let mut view = talks.view(id, None)?;
+        view["unsaid"] = unsaid.into_iter().map(|one| one.text).collect();
+        return Ok(view);
+    }
+    if let Some(agreed) = data["agree"].as_bool() {
+        talks.change(id, |talk| {
+            // An answer to an earlier question says nothing about this one.
+            if talk
+                .asking
+                .as_ref()
+                .is_some_and(|one| one["ask"] == data["ask"])
+            {
+                talk.agreed = Some(agreed);
             }
-            if let Some(needed) = schema["required"].as_array_mut() {
-                needed.retain(|name| !hidden.contains(&name.as_str().unwrap_or_default()));
-            }
-            tool
+        })?;
+    } else if let Some(title) = data["title"].as_str() {
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+        ensure!(!title.is_empty(), "Give it a name");
+        talks.keep(id, |talk| talk.title = title.chars().take(200).collect())?;
+    } else {
+        bail!("Say what you want");
+    }
+    talks.view(id, None)
+}
+
+/// What the user says, with the songs that go with it.
+fn said(app: &App, text: &str, data: &Value) -> Result<Said> {
+    let mut songs = Vec::new();
+    let store = app.store.lock().unwrap();
+    for id in data["songs"].as_array().into_iter().flatten() {
+        let song = store.get(id.as_str().unwrap_or_default())?;
+        songs.push(json!({"id": song.id, "title": song.song["title"]}));
+    }
+    let skills = data["skills"].as_array().into_iter().flatten();
+    let skills = skills.map(|name| own_skills::known(name.as_str().unwrap_or_default()));
+    Ok(Said {
+        text: checked(text)?,
+        songs,
+        skills: skills.collect::<Result<_>>()?,
+        pictures: Vec::new(),
+        sight: Sight::read(&data["sight"]),
+    })
+}
+
+/// The pictures that come with a message, each with its title.
+fn sent(given: &Value) -> Result<Vec<(String, Vec<u8>)>> {
+    let given = given.as_array().map(Vec::as_slice).unwrap_or_default();
+    ensure!(
+        given.len() <= PICTURES,
+        "At most {PICTURES} pictures can go with a message"
+    );
+    given
+        .iter()
+        .map(|one| {
+            let bytes = BASE64_STANDARD
+                .decode(one["data"].as_str().unwrap_or_default())
+                .ok()
+                .filter(|bytes| jpeg_size(bytes).is_some())
+                .context("The picture must be a JPEG file")?;
+            let title = one["title"].as_str().unwrap_or_default();
+            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            let title = match title.as_str() {
+                "" => "Picture".into(),
+                title => title.chars().take(120).collect(),
+            };
+            Ok((title, bytes))
         })
         .collect()
 }
 
-impl Turn {
-    fn stopped(&self) -> bool {
-        self.stop.load(Ordering::Acquire) || self.app.closing.load(Ordering::Acquire)
-    }
-
-    /// Change the conversation, unless it was begun anew meanwhile.
-    fn tell(&self, act: impl FnOnce(&mut Talk)) {
-        let mut talks = self.app.local_ai.talks.lock().unwrap();
-        if let Some(talk) = talks
-            .get_mut(&self.place)
-            .filter(|talk| Arc::ptr_eq(&talk.stop, &self.stop))
-        {
-            talk.revision += 1;
-            act(talk);
+/// `speak` with pictures, which are written down first. They go again when it was not heard.
+fn show(
+    app: &Arc<App>,
+    id: Option<&str>,
+    mut said: Said,
+    pictures: Vec<(String, Vec<u8>)>,
+) -> Result<Value> {
+    let talks = &app.local_ai.talks;
+    let own = match id {
+        Some(id) => {
+            talks.view(id, None)?;
+            id.to_owned()
         }
-    }
-
-    fn ask(&self, messages: &[Message], tools: &[Value], think: bool) -> Result<Message> {
-        self.tell(|talk| talk.state = "thinking");
-        let mut thought = 0;
-        let mut model = self.model.clone();
-        // Kept loaded until the reply is there.
-        let _using = if model.server == language::OWN {
-            let root = models_root(&self.app)?;
-            let using = self.app.writer.ready(&model.id, &root, || self.stopped())?;
-            model.server.clone_from(&using.address);
-            Some(using)
-        } else {
-            None
-        };
-        let said = language::reply(&model, messages, tools, think, |piece| {
-            match piece {
-                Piece::Text(text) => self.tell(|talk| {
-                    talk.state = "writing";
-                    talk.draft.push_str(text);
-                }),
-                Piece::Thought(text) => thought += text.len(),
-            }
-            !self.stopped() && thought < THOUGHT
-        })?;
-        let nothing = said.calls.is_empty() && said.text.trim().is_empty();
-        if think && nothing && !self.stopped() {
-            // Small models can think in circles. Without thinking they come to the point.
-            return self.ask(messages, tools, false);
+        None => {
+            chosen(app)?;
+            talks.begin()
         }
-        Ok(said)
-    }
-
-    /// Fill the song form.
-    fn write(&self, idea: &str, data: &Value) -> Result<()> {
-        let request = Request::read(idea, data)?;
-        if self.model.server == language::SONG_MODEL {
-            return self.write_with_the_song_model(&request);
+    };
+    let folder = talks.folder(&own);
+    let mut files = Vec::new();
+    let mut write = || -> Result<()> {
+        pi::private(&folder)?;
+        for (title, bytes) in &pictures {
+            let name = format!("picture-{}.jpg", new_id());
+            files.push(folder.join(&name));
+            std::fs::write(folder.join(&name), bytes)?;
+            said.pictures.push(json!({"title": title, "file": name}));
         }
-        let said = self.ask(
-            &[
-                Message::new("system", request.rules()),
-                Message::new("user", request.message()),
-            ],
-            &[],
-            false,
-        )?;
-        ensure!(
-            self.stopped() || !said.text.trim().is_empty(),
-            "The language model wrote nothing. Try again or choose another model"
-        );
-        self.tell(|talk| talk.draft = said.text);
         Ok(())
-    }
-
-    /// ACE-Step 1.5 answers at once, not piece by piece, after the song that is being made.
-    fn write_with_the_song_model(&self, request: &Request) -> Result<()> {
-        ensure!(
-            !request.changes(),
-            "{} writes new lyrics but cannot change them. Choose a writing model for that",
-            self.model.title()
-        );
-        self.tell(|talk| talk.state = "thinking");
-        let said = self.app.engine().call(
-            "write_words",
-            json!({"idea": request.idea, "caption": request.caption, "lyrics": request.lyrics,
-                "want": match request.want {
-                    Want::Song => "song",
-                    Want::Caption => "caption",
-                    Want::Lyrics => "lyrics",
-                },
-                "instrumental": request.instrumental,
-                // Told of none it takes any language.
-                "language": request.language().map_or("en", Language::code)}),
-        )?;
-        let text = |name: &str| said[name].as_str().unwrap_or_default().to_owned();
-        self.tell(|talk| {
-            talk.draft = match request.want {
-                Want::Song => format!("{}\n---\n{}", text("caption"), text("lyrics")),
-                Want::Caption => text("caption"),
-                Want::Lyrics => text("lyrics"),
-            };
-            if said["stopped"] == true {
-                talk.draft.clear();
-            }
-        });
-        Ok(())
-    }
-
-    fn rules(&self, data: &Value) -> String {
-        let film = !self.place.is_empty();
-        let mut text = format!("{RULES}\n\n{}", if film { FILM } else { MUSIC });
-        if film {
-            let now = self
-                .tools
-                .call("read_project", &json!({"project": self.place}))
-                .map(|project| project.to_string())
-                .unwrap_or_default();
-            if now.chars().count() <= TOLD {
-                text.push_str(&format!("\n\nThe project now: {now}"));
-            } else {
-                text.push_str("\n\nThe project is large: read_project shows it.");
-            }
-            if let Some(at) = data["at"].as_f64() {
-                text.push_str(&format!("\nThe playhead is at {at:.2} seconds."));
-            }
-            if let Some(clips) = data["selected"].as_array().filter(|list| !list.is_empty()) {
-                text.push_str(&format!(
-                    "\nThe user has selected these clips, and means them with 'this': {}.",
-                    json!(clips)
-                ));
-            }
-        } else if let Some(song) = data["song"].as_str() {
-            text.push_str(&format!(
-                "\nThe song {song} is open. The user means it with 'this song'."
-            ));
+    };
+    let done = write()
+        .context("The picture could not be saved")
+        .and_then(|()| speak(app, Some(&own), Some(said)));
+    if done.is_err() {
+        for file in files {
+            let _ = std::fs::remove_file(file);
         }
-        text
-    }
-
-    /// Answer a request, with as many steps as it needs.
-    fn work(&self, text: &str, data: &Value) -> Result<()> {
-        ensure!(
-            self.model.tools,
-            "{} cannot use tools. Choose another model in Settings",
-            self.model.title()
-        );
-        let tools = tools(!self.place.is_empty(), self.model.vision);
-        let mut messages = vec![Message::new("system", self.rules(data))];
-        self.tell(|talk| {
-            talk.messages.push(Message::new("user", text));
-            messages.extend(talk.messages.iter().cloned());
-        });
-        let keep = |messages: &mut Vec<Message>, message: Message| {
-            self.tell(|talk| talk.messages.push(message.clone()));
-            messages.push(message);
-        };
-        let mut wrong = 0;
-        for _ in 0..TURNS {
-            ensure!(
-                wrong < WRONG,
-                "The assistant could not do this. Say it in another way or choose a larger model"
-            );
-            let said = self.ask(&messages, &tools, true)?;
-            if self.stopped() {
-                return Ok(());
-            }
-            if said.calls.is_empty() {
-                ensure!(
-                    !said.text.trim().is_empty(),
-                    "The language model gave no answer. Try again or choose another model"
-                );
-                return Ok(());
-            }
-            self.tell(|talk| {
-                talk.draft.clear();
-                if !said.text.trim().is_empty() {
-                    talk.shown
-                        .push(json!({"role": "assistant", "text": said.text.trim()}));
-                }
-            });
-            let calls = said.calls.clone();
-            keep(&mut messages, said);
-            let mut pictures = Vec::new();
-            for call in calls {
-                let known = tools.iter().any(|tool| tool["name"] == call.name.as_str());
-                let edits = known && film_tools::has(&call.name);
-                let shown = if edits { "edit_project" } else { &call.name };
-                self.tell(|talk| {
-                    talk.state = "working";
-                    talk.shown
-                        .push(json!({"role": "step", "name": shown, "state": "working"}));
-                });
-                let done = if self.stopped() {
-                    Err(anyhow::anyhow!("Stopped by the user"))
-                } else if !known {
-                    Err(anyhow::anyhow!("There is no tool {}", call.name))
-                } else {
-                    self.call(&call.name, call.given)
-                };
-                self.tell(|talk| {
-                    talk.progress.clear();
-                    if let Some(step) = talk.shown.last_mut() {
-                        step["state"] = json!(if done.is_ok() { "done" } else { "failed" });
-                        match &done {
-                            Ok(reply) => {
-                                for (from, to) in [
-                                    ("id", "id"),
-                                    ("name", "title"),
-                                    ("title", "title"),
-                                    ("file", "file"),
-                                ] {
-                                    if reply[from].is_string() {
-                                        step[to] = reply[from].clone();
-                                    }
-                                }
-                            }
-                            Err(error) => step["error"] = json!(short(&format!("{error:#}"), 300)),
-                        }
-                    }
-                });
-                wrong = if done.is_ok() { 0 } else { wrong + 1 };
-                let answer = match done {
-                    Ok(reply) if reply["picture"].is_string() => {
-                        pictures.push(reply["picture"].as_str().unwrap().to_owned());
-                        "The picture follows.".into()
-                    }
-                    Ok(reply) => short(&reply.to_string(), TOLD),
-                    Err(error) => format!("Error: {}", short(&format!("{error:#}"), 2_000)),
-                };
-                keep(
-                    &mut messages,
-                    Message {
-                        answers: Some((call.id, call.name)),
-                        ..Message::new("tool", answer)
-                    },
-                );
-            }
-            if !pictures.is_empty() {
-                // An older look at the film would only be mistaken for the film as it is.
-                messages.iter_mut().for_each(|one| one.pictures.clear());
-                messages.retain(|one| one.role != "user" || !one.text.is_empty());
-                messages.push(Message {
-                    pictures,
-                    ..Message::new("user", "The frames of the film as it is now.")
-                });
-            }
-            if self.stopped() {
-                return Ok(());
-            }
-        }
-        bail!("The assistant stopped after {TURNS} steps. Say how to go on")
-    }
-
-    /// Run a tool to its end, however long it takes.
-    fn call(&self, name: &str, given: Value) -> Result<Value> {
-        ensure!(given.is_object(), "The arguments are not valid JSON");
-        let (name, mut given) = match film_tools::change(name, &given)? {
-            Some(op) if !self.place.is_empty() => ("edit_project", json!({"ops": [op]})),
-            _ => (name, given),
-        };
-        let film = !self.place.is_empty();
-        if film {
-            given["project"] = json!(self.place);
-            given["by"] = json!("Assistant");
-        }
-        // Only the user can agree to pay.
-        given.as_object_mut().unwrap().remove("paid");
-        for item in given["items"].as_array_mut().into_iter().flatten() {
-            item.as_object_mut().map(|item| item.remove("paid"));
-        }
-        // These need the graphics card, which a language model may fill.
-        if matches!(
-            name,
-            "make_song" | "draw_artwork" | "make_for_project" | "caption_project"
-        ) {
-            language::unload(&self.model);
-            self.app.writer.make_way();
-        }
-        // The library keeps songs and pictures; only films are files the user asked for.
-        let passing = matches!(name, "make_song" | "draw_artwork").then(|| {
-            std::env::temp_dir().join(format!("acemusic-assistant-{:016x}", rand::random::<u64>()))
-        });
-        if let Some(folder) = &passing {
-            given["folder"] = json!(folder);
-        }
-        let _swept = Swept(passing.clone());
-        let mut reply = match self.tools.call(name, &given) {
-            Err(error) if format!("{error:#}").contains("paid") => {
-                ensure!(self.agreed(), "The user does not want to pay for this");
-                given["paid"] = json!(true);
-                self.tools.call(name, &given)?
-            }
-            other => other?,
-        };
-        while reply["status"] == "working" {
-            // What was begun is finished anyway; nobody waits for it any more.
-            ensure!(!self.stopped(), "Stopped by the user");
-            let progress = reply["progress"].as_str().unwrap_or_default().to_owned();
-            self.tell(|talk| talk.progress = progress);
-            reply = self.tools.wait(
-                reply["work"].as_str().context("No work")?,
-                Duration::from_secs(1),
-            )?;
-        }
-        if reply["status"] == "done" {
-            reply = reply["result"].take();
-        }
-        if passing.is_some() && reply.is_object() {
-            let reply = reply.as_object_mut().unwrap();
-            reply.retain(|name, _| !matches!(name.as_str(), "file" | "format" | "score_file"));
-        }
-        Ok(reply)
-    }
-
-    /// Wait for the user to say yes or no.
-    fn agreed(&self) -> bool {
-        self.tell(|talk| (talk.state, talk.agreed) = ("asking", None));
-        loop {
-            if self.stopped() {
-                return false;
-            }
-            let answer = self
-                .app
-                .local_ai
-                .talks
-                .lock()
-                .unwrap()
-                .get(&self.place)
-                .and_then(|talk| talk.agreed);
-            if let Some(answer) = answer {
-                self.tell(|talk| talk.state = "working");
-                return answer;
-            }
-            thread::sleep(Duration::from_millis(150));
+        if id.is_none() {
+            let _ = talks.remove(&own);
         }
     }
+    done
 }
 
-/// A folder that goes when the work with it ends.
-struct Swept(Option<PathBuf>);
-impl Drop for Swept {
-    fn drop(&mut self) {
-        if let Some(folder) = &self.0 {
-            let _ = std::fs::remove_dir_all(folder);
-        }
+/// `GET /api/assistant/picture?talk=…&name=…`: a picture that was added to a conversation.
+pub(super) fn picture(app: &App, query: &HashMap<String, String>) -> Option<PathBuf> {
+    let (talk, name) = (query.get("talk")?, query.get("name")?);
+    let known = valid_id(talk) && talks::is_picture(name);
+    let file = known.then(|| app.local_ai.talks.folder(talk).join(name))?;
+    file.is_file().then_some(file)
+}
+
+/// The picture of a conversation that a model names by its title or the beginning of its id: the
+/// title and the file. Of several with one title the last.
+pub(super) fn attached(app: &App, talk: &str, wanted: &str) -> Result<(String, PathBuf)> {
+    let wanted = wanted.trim().to_lowercase();
+    let text = |one: &Value, name: &str| one[name].as_str().unwrap_or_default().to_owned();
+    let all = app.local_ai.talks.look(talk, |talk| {
+        let shown = talk.shown.iter().filter_map(|one| {
+            let pictures = one["pictures"].as_array();
+            pictures.filter(|_| one["role"] == "user")
+        });
+        let all = shown.flatten();
+        all.map(|one| (text(one, "title"), text(one, "file")))
+            .collect::<Vec<_>>()
+    });
+    let all = all.unwrap_or_default();
+    ensure!(
+        !all.is_empty(),
+        "The user has added no picture to this conversation. They can with + below the text"
+    );
+    let named = all
+        .iter()
+        .rfind(|(title, _)| !wanted.is_empty() && title.to_lowercase() == wanted);
+    let begins = |file: &str| {
+        let id = file.strip_prefix("picture-").unwrap_or(file);
+        wanted.len() >= 4 && (id.starts_with(&wanted) || file.starts_with(&wanted))
+    };
+    let found = named
+        .or_else(|| all.iter().rfind(|(_, file)| begins(file)))
+        .with_context(|| {
+            let known = all.iter().map(|(title, file)| {
+                let id = file.strip_prefix("picture-").unwrap_or(file);
+                format!("{title} (id {})", id.get(..8).unwrap_or(id))
+            });
+            format!(
+                "There is no such picture. There are: {}",
+                known.collect::<Vec<_>>().join(", ")
+            )
+        })?;
+    let file = app.local_ai.talks.folder(talk).join(&found.1);
+    ensure!(file.is_file(), "This picture is not there any more");
+    Ok((found.0.clone(), file))
+}
+
+fn checked(text: &str) -> Result<String> {
+    let text = text.trim();
+    ensure!(!text.is_empty(), "Say what you want");
+    ensure!(text.chars().count() <= 8_000, "This is too long");
+    Ok(text.into())
+}
+
+/// Give the assistant something to do: what was `said`, or once more what did not work. While it is
+/// at work, what is said waits for the next step.
+fn speak(app: &Arc<App>, id: Option<&str>, mut said: Option<Said>) -> Result<Value> {
+    let talks = &app.local_ai.talks;
+    let mut wait = |id: &str| {
+        talks.keep(id, |talk| {
+            let waits = !talk.state.is_empty();
+            talk.queued.extend(said.take_if(|_| waits));
+            waits
+        })
+    };
+    if let Some(id) = id
+        && wait(id)?
+    {
+        return talks.view(id, None);
     }
+    let model = chosen(app)?;
+    let id = id.map_or_else(|| talks.begin(), String::from);
+    let begun = talks.keep(&id, |talk| {
+        ensure!(
+            said.is_some() || talk.error.is_some(),
+            "There is nothing to try again"
+        );
+        // Somebody else can have said something meanwhile.
+        let idle = talk.state.is_empty();
+        if let Some(said) = said.as_ref().filter(|_| idle) {
+            talk.sight = said.sight.clone();
+        }
+        talk.queued.extend(said);
+        Ok(idle.then(|| talk.start()))
+    })??;
+    if let Some(stop) = begun {
+        turn::begin(app, &id, Ok(model), stop);
+    }
+    talks.view(&id, None)
+}
+
+/// The song form: write what `text` asks for, or stop.
+fn write(app: &Arc<App>, data: &Value) -> Result<Value> {
+    let talks = &app.local_ai.talks;
+    if data["stop"] == true {
+        talks.change(FORM, Talk::end)?;
+        if song_model(app).is_some() {
+            app.engine().call("write_words_cancel", json!({}))?;
+        }
+        return talks.view(FORM, None);
+    }
+    let text = checked(data["text"].as_str().unwrap_or_default())?;
+    Request::read(&text, data)?;
+    let model = chosen(app)?;
+    let stop = talks.keep(FORM, |talk| {
+        ensure!(talk.state.is_empty(), "The assistant is still working");
+        // The form itself holds what was written before.
+        *talk = Talk::new();
+        talk.queued.push(Said {
+            text: text.clone(),
+            ..Said::default()
+        });
+        Ok(talk.start())
+    })??;
+    turn::fill(app, model, stop, text, data.clone());
+    talks.view(FORM, None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_model_is_never_told_of_money_or_other_projects() {
-        for (film, count) in [(true, 16), (false, 6)] {
-            let list = tools(film, true);
-            assert_eq!(list.len(), count);
-            for tool in &list {
-                for hidden in ["project", "by", "folder", "paid"] {
-                    assert!(
-                        tool["inputSchema"]["properties"][hidden].is_null(),
-                        "{hidden}"
-                    );
-                    let needed = tool["inputSchema"]["required"].as_array();
-                    assert!(needed.is_none_or(|list| list.iter().all(|one| one != hidden)));
-                }
-            }
-        }
-        assert!(
-            tools(true, false)
-                .iter()
-                .all(|tool| tool["name"] != "look_at_project")
-        );
-    }
 
     #[test]
     fn long_answers_are_cut_between_letters() {

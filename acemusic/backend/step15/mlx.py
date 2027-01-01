@@ -10,6 +10,7 @@ import numpy as np
 from . import audio_path, recipe, check_pcm
 from .audio import cover_prompts, turbo_correction, vae_path
 from .cover import initial_state, schedule
+from .lm import CAREFUL
 from .streaming import FADE
 from .weights import PROJECTIONS
 from ..mlx.oobleck import Oobleck
@@ -73,18 +74,11 @@ class SourceEncoder(Oobleck):
 
 
 class CodeModel(Qwen):
-    """The LM that writes the 5 Hz codes.
-
-    With 4-bit weights in the first layers its codes have little to do with the prompt: the
-    4B LM gives its own 16-bit codes a loss of 10.0 to 12.5 instead of 3.5 to 8.4, where
-    chance is 11.1. With 8 bits in six layers the loss is within 0.2 of 16-bit, for 0.3 GB.
-    """
-
-    CAREFUL = 6
+    """The LM that writes the 5 Hz codes."""
 
     def quantize_ar(self, bits):
         if bits == 4:
-            first = tuple(f"{self.prefix}layers.{i}." for i in range(self.CAREFUL))
+            first = tuple(f"{self.prefix}layers.{i}." for i in range(CAREFUL))
             self.quantize(8, lambda key: key.startswith(first))
         super().quantize_ar(bits)
 

@@ -96,7 +96,7 @@ impl Client<'_> {
             })
             .unwrap_or_default();
         if let Some(unknown) = themes.iter().find(|name| !THEMES.contains(name)) {
-            bail!("Unknown theme '{unknown}'. `acemusic video --list` shows them.");
+            bail!("Unknown theme '{unknown}'. There is {}", THEMES.join(", "));
         }
         let title = string(&song["song"]["title"]);
         let output = match self.option("output") {

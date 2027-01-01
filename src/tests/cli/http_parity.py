@@ -915,7 +915,10 @@ class ColdStartParity(ServicePair):
         replies = self.paired("/api/sessions", {"caption": "test"})
         self.assertEqual(
             replies[0],
-            (503, {"error": "Model warmup failed; check the service log and restart"}),
+            (
+                503,
+                {"error": "Model warmup failed: warmup complete, expected [(0, 768), (512, 1280)], got []"},
+            ),
         )
 
 

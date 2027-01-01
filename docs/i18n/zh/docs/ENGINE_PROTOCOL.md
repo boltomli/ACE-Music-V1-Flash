@@ -55,7 +55,7 @@ flowchart LR
 | `hardware` | 保留操作系统提供的设备和 GPU 显存信息，供启动信息树使用；绝不将主机 RAM 报告为 GPU 专用显存 |
 | `model_warmup` | 按 `component`（`lm`、`dit`、`decoder`）保留请求累计耗时（秒）和状态；仅内部启动请求启用计时，工作进程事件不进入歌曲事件流 |
 | `model_load` | 不关联任务的服务级事件：记录日志，并保留各加载器的 `name`、`path`、`backend`、`status`、实测 `seconds` 和可选的 `error`，供 `/api/startup` 使用；工作进程的加载事件不进入歌曲事件流 |
-| `capabilities` / `warmup_metrics` | 更新模型信息、就绪状态和预热耗时 |
+| `capabilities` / `warmup_metrics` | 更新模型信息、就绪状态和预热耗时；`readiness: failed` 时，`cause` 是日志中说明原因的那一行 |
 
 组内某个成员可以先暂停；整个组会一直占用运行槽位，直到所有成员都结束。收到停止请求的成员会在组结束时变为 `stopped`。从切点重新生成时，会保留切点对齐关系、乐谱前缀和首段音频标志。
 

@@ -27,27 +27,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lm", required=True, type=Path)
     parser.add_argument("--device")
-    parser.add_argument("--vllm-context", type=int, help="Start vLLM with room for this prompt and song")
+    parser.add_argument("--backend", choices=("transformers", "vllm"), default="transformers")
+    parser.add_argument("--logs", type=Path, default=Path("logs"), help="where vLLM's process writes lm.log")
     args = parser.parse_args()
-    if not args.vllm_context:
-        enable_gpu_compatibility()
+    enable_gpu_compatibility()
     tokenizer = step15.load_tokenizer(args.lm)
     allowed = step15.audio_ids(tokenizer)
-    if args.vllm_context:
-        import torch
-
-        from acemusic.backend.vllm_budget import budget
-
-        args.backend = "vllm"
-        # vLLM shares the card with an already loaded DiT and VAE.
-        cache, share = budget(torch.cuda.get_device_properties(0).total_memory)
-        model = step15.load_vllm(args.lm, args.vllm_context, kv_cache_memory_bytes=cache, gpu_memory_utilization=share)
-        device = torch.cuda.get_device_name(0)
-    else:
-        args.backend = "transformers"
-        model = step15.load_lm(args.lm, args.device)
-        device = str(model.device)
-    emit(event="ready", backend=args.backend, device=device)
+    # vLLM shares the card with an already loaded DiT and VAE.
+    model = step15.language_model(args.lm, args.device, runtime=args.backend, logs=args.logs)
+    model.load()
+    emit(event="ready", backend=model.backend, device=str(args.device or "auto"))
     for line in sys.stdin:
         request = json.loads(line)
         meta = request["metadata"]

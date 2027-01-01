@@ -46,7 +46,7 @@ export function offered(models, query = "") {
   const likes = ([model]) => model.ranking?.likes || 0;
   return [...families.values()].filter((list) => {
     const [model] = list;
-    const text = [model.title, model.description, language === "de" ? pictureDescription(model.description, language) : "", model.license, ...model.tags, ...list.map((item) => item.id)].join(" ").toLowerCase();
+    const text = [model.title, model.description, (language === "de" || language === "vi") ? pictureDescription(model.description, language) : "", model.license, ...model.tags, ...list.map((item) => item.id)].join(" ").toLowerCase();
     return words.every((word) => text.includes(word));
   }).sort((a, b) => Boolean(b[0].recommended) - Boolean(a[0].recommended) || likes(b) - likes(a));
 }

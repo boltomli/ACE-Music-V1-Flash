@@ -18,9 +18,26 @@
 
 ## 桌面安装
 
-Apple 芯片 Mac 默认提供 Metal 引擎，Windows 和 Linux 提供通用 CPU 引擎。使用 CUDA 可另外安装兼容版本。应用按安装包内的 SHA-256 校验引擎。引擎与权重各有许可。 [模型包与许可](../../../catalog/models.md)
+Apple 芯片 Mac 默认提供 Metal 引擎，Windows 和 Linux 提供通用 CPU 引擎，另有一份供[显卡](#graphics-cards)使用的引擎。应用按安装包内的 SHA-256 校验引擎。引擎与权重各有许可。 [模型包与许可](../../../catalog/models.md)
 
 按[模型指南](MODELS.md#install-and-switch)从卡片安装。已知大小的文件会显示合计容量，其余文件在点击下载后查询。查询失败时，检查 Hugging Face 访问权限，再点击「重试」。需要自行编译引擎时，再看下面的源码安装步骤。
+
+<a id="graphics-cards"></a>
+
+## 显卡
+
+在 Windows 和 Linux 上，桌面应用会自动用显卡运行 audio.cpp 模型，NVIDIA、AMD、Intel 显卡都可以，自带显存需达到 3 GB。安装向导会在 CPU 引擎旁边再装一份供显卡使用的引擎，约 50 MB。它使用 Vulkan，普通显卡驱动就自带。已经装有 CPU 引擎的应用，更新后会在后台下载这一份。
+
+引擎在显卡上崩溃时，应用会先关掉驱动的矩阵扩展再试一次，仍不行就改用处理器，直到下次启动。空闲显存不够的任务也会改在处理器上运行。语音模型，以及只有处理器内置显卡的电脑，使用 CPU 引擎。
+
+模型配置不用改：`"backend": "cpu"` 指的就是应用自带的引擎。想让某个模型一直用处理器，在它的配置里加上 `"graphics": false`。每个模型第一次运行会慢一些，因为驱动要先准备一次程序。
+
+| 模型 | 任务 | 处理器 | 显卡，第一次 | 显卡，之后 | 显存 |
+| --- | --- | --- | --- | --- | --- |
+| HTDemucs | 歌曲 60 秒 | 77.8 s | 11.6 s | 4.3 s | 0.5 GB |
+| MOSS-SoundEffect | 5 秒音效 | 超过 30 分钟 | 28.9 s | 17.0 s | 5.2 GB |
+
+2026-12-29 在 Linux 上测得，NVIDIA H100（驱动 580.196），处理器为 Xeon Platinum 8468 的 4 个线程。AMD 和 Intel 显卡，以及 Windows 上的任何显卡，都还没有测过。30 分钟内没有完成的模型会被停止，并给出说明。
 
 <a id="install-from-the-project-checkout"></a>
 

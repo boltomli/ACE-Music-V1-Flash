@@ -1,0 +1,41 @@
+{
+ "pin": "1.12.0",
+ "license": "MIT",
+ "fetched": "2026-12-30",
+ "builds": {
+  "macos-aarch64": {
+   "url": "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-darwin-arm64.tar.gz",
+   "size": 48242670,
+   "sha256": "fbf4a8baf545d3f020c75f69bc4a4222ccad5c30a526c17d54716d7c7069f208",
+   "macos": 13
+  },
+  "macos-x86_64": {
+   "url": "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-darwin-x64.tar.gz",
+   "size": 50749610,
+   "sha256": "9f80ba641a765dbc97279397f41b635e0a2888094fca70031c132852756e6bcb",
+   "macos": 13
+  },
+  "linux-aarch64": {
+   "url": "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-linux-arm64.tar.gz",
+   "size": 58951627,
+   "sha256": "5c3c02ebf6df79153b7dba9642b57f42868e00bc6439f43c258b80bb6ac270b7",
+   "glibc": 17
+  },
+  "linux-x86_64": {
+   "url": "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-linux-x64.tar.gz",
+   "size": 59087655,
+   "sha256": "993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966",
+   "glibc": 17
+  },
+  "windows-aarch64": {
+   "url": "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-windows-arm64.zip",
+   "size": 56780852,
+   "sha256": "db7358c9f332f7e722cc9fc5a28c399e9943cecac97562cb0a96e956890a29c1"
+  },
+  "windows-x86_64": {
+   "url": "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-windows-x64.zip",
+   "size": 62104500,
+   "sha256": "e5a6085dabaeb534bf3893efab2976c56513dc14b61434e8e70c62af624950ee"
+  }
+ }
+}

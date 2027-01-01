@@ -9,6 +9,7 @@ import numpy as np
 
 from ...lm.conditions import dit_language
 from ...timeline import SAMPLE_RATE
+from ..fp16 import number_format
 from ..whole_song import WholeSong, assignment, audio_options
 
 MODEL = "ace-step-1.0"
@@ -119,9 +120,7 @@ class Step10Pipeline(WholeSong):
         from .music_vocoder import ADaMoSHiFiGANV1
 
         self.device = str(select_device(args.audio_device))
-        self.dtype = torch.float32 if self.device == "cpu" else torch.bfloat16
-        if self.device.startswith("cuda") and not torch.cuda.is_bf16_supported():
-            self.dtype = torch.float16
+        self.dtype = number_format(self.device)
         root = args.models / "step10"
         self.text = AutoTokenizer.from_pretrained(root / "umt5-base", local_files_only=True)
         self.lyrics = Tokenizer.from_file(str(Path(__file__).with_name("vocab.json")))

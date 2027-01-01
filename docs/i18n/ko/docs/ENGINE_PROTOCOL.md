@@ -55,7 +55,7 @@ flowchart LR
 | `hardware` | 시작 상태 트리에 사용할 OS 수준의 장치 정보와 GPU 메모리 정보를 보관합니다. 호스트 RAM을 전용 GPU VRAM으로 보고하지 않습니다. |
 | `model_warmup` | `component`(`lm`, `dit`, `decoder`)별로 누적 요청 시간(초)과 상태를 보관합니다. 시간 측정은 내부 시작 요청에서만 활성화하며, 워커 이벤트는 곡 스트림에 포함하지 않습니다. |
 | `model_load` | 특정 작업에 속하지 않는 서비스 수준 이벤트입니다. `/api/startup`에 사용할 각 로더의 `name`, `path`, `backend`, `status`, 실측 `seconds`, 선택적 `error`를 로그에 기록하고 보관합니다. 워커의 로드 이벤트는 곡 이벤트 스트림에 포함하지 않습니다. |
-| `capabilities` / `warmup_metrics` | 모델 정보, 준비 상태, 예열 시간을 갱신합니다. |
+| `capabilities` / `warmup_metrics` | 모델 정보, 준비 상태, 예열 시간을 갱신합니다. `readiness: failed`이면 `cause`는 이유를 알려 주는 로그의 줄입니다 |
 
 그룹에 속한 곡 하나가 먼저 일시 중지될 수 있습니다. 그룹은 모든 곡이 종료될 때까지 슬롯을 유지합니다. 중지를 요청받은 곡은 그룹이 종료될 때 `stopped` 상태가 됩니다. 특정 지점부터 다시 생성할 때는 자른 지점의 정렬, 악보의 앞부분, 첫 오디오 플래그를 유지합니다.
 

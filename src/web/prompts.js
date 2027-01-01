@@ -2,8 +2,11 @@
 //
 // The dice in Create draws a random prompt from what the window's filters select (source,
 // language, style family, search), so a filter set once keeps the dice on, say, Japanese
-// rock. "Use" fills Create's description and lyrics. Saved prompts live on the service
+// rock. It draws what belongs to the form that is shown: an idea without lyrics for the
+// simple one, a description with its lyrics for the advanced one. "Use" fills the same
+// fields. Saved prompts live on the service
 // (/api/prompts) so the page, the command line and agents share them.
+import {confirmed} from "/ask.js";
 import {language as uiLanguage, t} from "/i18n.js";
 
 const $ = (id) => document.getElementById(id);
@@ -11,7 +14,7 @@ const FILTERS = "prompt-filters";
 let examples = [], mine = [];
 let filters = {source:"examples", collection:"", language:"", family:"", query:""};
 let previous = null;
-let page = {simple:false, random(){}, filled(){}};
+let page = {simple:false, sings:true, writes:()=>true, random(){}, take(){}, filled(){}};
 
 // Benchmark song labels use the same genre metadata as the prompt library.
 export function exampleFamily(id) {
@@ -41,23 +44,37 @@ function pool() {
     && (!query||[row.name,row.caption,row.lyrics,row.style,row.family,row.collection].some((v)=>String(v||"").toLowerCase().includes(query))));
 }
 
+const sung = (row) => Boolean(row.lyrics?.trim());
+// Whether a prompt belongs to the form that is shown. A model that does not sing needs no lyrics.
+const fits = (row) => page.simple ? !sung(row) : !page.sings||sung(row);
+const pick = (rows) => rows[Math.floor(Math.random()*rows.length)];
+
 function fill(row) {
+  previous=row.id;
+  $("random").title=[row.name||row.id, row.style, languageName(row.language)].filter(Boolean).join(" · ");
+  if(page.simple&&!sung(row)) { page.take(row.caption, row.language ? row.language==="instrumental" : undefined); return; }
   const form=$("form");
   // A new prompt should not silently reuse a previous song's plan.
   if(form.elements.plan_caption?.value || form.elements.language?.value) $("plan-clear").click();
   form.elements.caption.value=row.caption;
   form.elements.lyrics.value=row.lyrics||"";
-  previous=row.id;
   page.filled();
-  $("random").title=[row.name||row.id, row.style, languageName(row.language)].filter(Boolean).join(" · ");
 }
 
 export function randomPrompt() {
-  let rows=pool();
-  if(!rows.length) rows=collectionRows();
-  if(!rows.length) return;
-  const choices=rows.length>1?rows.filter((row)=>row.id!==previous):rows;
-  fill(choices[Math.floor(Math.random()*choices.length)]);
+  const rows=[pool(),collectionRows()].flatMap((all)=>[all.filter(fits),all]).find((all)=>all.length);
+  if(!rows) return;
+  fill(pick(rows.length>1?rows.filter((row)=>row.id!==previous):rows));
+}
+
+// An idea for the simple form, in the page's language unless the filters ask for another.
+// The form makes one up itself where there is none, and for a song without a voice.
+function randomIdea() {
+  const near=(row)=>filters.source==="mine"||filters.language||(page.writes()&&row.language===uiLanguage);
+  const rows=pool().filter((row)=>fits(row)&&near(row)&&row.id!==previous);
+  if(rows.length) { fill(pick(rows)); return; }
+  $("random").title=t("compose.random");
+  page.random();
 }
 
 // Language and style options of the current source, most common first.
@@ -106,7 +123,7 @@ function card(row) {
     const remove=document.createElement("button");
     remove.type="button"; remove.className="quiet glyph"; remove.title=t("prompts.delete"); remove.setAttribute("aria-label",t("prompts.delete"));
     remove.innerHTML='<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 8.5h5.6l.7-8.5"/></svg>';
-    remove.onclick=async()=>{ if(confirm(t("prompts.delete_confirm",{name:row.name}))) await change({action:"delete",id:row.id}); };
+    remove.onclick=async()=>{ if(await confirmed(t("prompts.delete_confirm",{name:row.name}))) await change({action:"delete",id:row.id}); };
     actions.append(remove);
   }
   item.append(open,actions,detail);
@@ -174,7 +191,7 @@ export async function savePrompt(values, button) {
   done(button,"prompts.saved");
 }
 
-/** `form` tells whether the simple form is shown, writes an idea into it, and is told when a prompt was taken. */
+/** `form` tells whether the simple form is shown and whether something is sung, makes up an idea or takes one, and is told when the advanced form was filled. */
 export function setupPrompts(form) {
   page=form;
   filters={...filters,...(stored()||{})};
@@ -189,7 +206,7 @@ export function setupPrompts(form) {
     if(!examples.some(row=>row.collection===filters.collection)) filters.collection="";
   });
   load();
-  $("random").onclick=async()=>{ if(page.simple) { page.random(); return; } await ready; randomPrompt(); };
+  $("random").onclick=async()=>{ await ready; if(page.simple) randomIdea(); else randomPrompt(); };
   $("prompt-random").onclick=()=>{ randomPrompt(); $("prompt-library").close(); };
   $("prompts-open").onclick=async()=>{
     await Promise.all([ready,load()]);

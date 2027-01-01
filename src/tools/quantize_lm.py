@@ -41,6 +41,8 @@ from compressed_tensors.quantization.utils import calculate_qparams
 from safetensors import safe_open
 from safetensors.torch import save_file
 
+from acemusic.backend.quantize import SHRINKS, search_qparams
+
 PROJECTIONS = (
     "linear_attn.in_proj_qkv",
     "linear_attn.in_proj_z",
@@ -57,10 +59,6 @@ PROJECTIONS = (
 )
 
 
-def fake_quantize(weight, scale, zero_point, low, high):
-    return (torch.clamp(torch.round(weight / scale + zero_point), low, high) - zero_point) * scale
-
-
 def block_qparams(weight, block, args):
     """One min/max scale per ``block x block`` tile, in the checkpoint's [rows, cols] layout."""
     rows, columns = weight.shape
@@ -68,29 +66,6 @@ def block_qparams(weight, block, args):
     minimum, maximum = tiles.amin(dim=(-2, -1)), tiles.amax(dim=(-2, -1))
     scale, _ = calculate_qparams(minimum, maximum, args)
     return scale
-
-
-def search_qparams(weight, args, shrinks, norm=2.4):
-    """Per-group min/max clipping that minimises the |error|^norm of the dequantized weight."""
-    rows, columns = weight.shape
-    groups = weight.reshape(rows, columns // args.group_size, args.group_size)
-    low, high = -(2 ** (args.num_bits - 1)), 2 ** (args.num_bits - 1) - 1
-    minimum, maximum = groups.amin(-1), groups.amax(-1)
-    best_error = torch.full_like(minimum, float("inf"))
-    best_scale = torch.empty_like(minimum)
-    best_zero = torch.empty_like(minimum)
-    for shrink in shrinks:
-        scale, zero = calculate_qparams(minimum * shrink, maximum * shrink, args)
-        # The checkpoint stores BF16 scales; search with the values the kernel will read.
-        scale = scale.to(torch.bfloat16).float()
-        zero = zero.float()
-        restored = fake_quantize(groups, scale[..., None], zero[..., None], low, high)
-        error = (restored - groups).abs().pow(norm).sum(-1)
-        better = error < best_error
-        best_error = torch.where(better, error, best_error)
-        best_scale = torch.where(better, scale, best_scale)
-        best_zero = torch.where(better, zero, best_zero)
-    return best_scale, best_zero
 
 
 def main():
@@ -164,7 +139,7 @@ def main():
         activations = None
         scheme = QuantizationScheme(targets=["Linear"], weights=weights, format=fmt)
         compressor = PackedQuantizationCompressor
-    shrinks = [1.0] if args.no_search else [1 - 0.02 * step for step in range(21)]
+    shrinks = [1.0] if args.no_search else SHRINKS
 
     args.out.mkdir(parents=True, exist_ok=True)
     started = perf_counter()

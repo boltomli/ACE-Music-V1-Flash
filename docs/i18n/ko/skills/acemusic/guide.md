@@ -2,7 +2,7 @@
 name: acemusic
 description: ACE Music V1 Flash와 `acemusic` 명령줄을 사용하여 로컬 컴퓨터에서 텍스트 설명과 선택 사항인 가사로 완성된 곡(48 kHz 스테레오, 최대 10분)을 생성합니다. 기존 곡의 커버 제작(멜로디와 코드는 유지하고 스타일과 보컬 변경), 특정 지점부터 곡 다시 생성, 곡을 스템(보컬, 드럼, 베이스 등)으로 분리, 가수의 목소리를 바꾸거나 녹음에서 목소리 복제, 곡의 커버 아트 그리기, 뮤직비디오(MP4) 만들기, 여러 트랙에서 영상 편집(곡, 스템, 영상, 그림, 텍스트, 소리, 코드로 그린 화면. 음성, 효과음, 그림, 영상을 타임라인에서 생성하고 여러 에이전트가 동시에 작업 가능), 로컬 곡 라이브러리 관리(업로드, 목록 조회, 상세 조회, 내보내기, 편집)도 지원합니다. 사용자가 노래나 연주곡을 만들거나 작곡, 생성, 커버해 달라고 요청하거나, 뮤직비디오를 만들거나 영상 프로젝트를 편집해 달라고 요청하거나, 곡의 목소리를 바꾸거나 복제해 달라고 요청하거나 ACE Music 곡을 관리하려고 할 때 사용합니다. 단순한 텍스트 음성 변환에는 사용하지 않습니다.
 metadata:
-  version: "0.4.3"
+  version: "0.4.4"
   repository: https://github.com/ACE-Music/ACE-Music-V1-Flash
 ---
 
@@ -87,6 +87,12 @@ JSON에는 `stems`(`name`, `file` 또는 `url`, `peak`, `rms`), `scale`, `sectio
 
 스튜디오의 다른 작업은 HTTP로만 사용할 수 있습니다([HTTP API](references/http-api.md#stems) 참조). 트랙을 MIDI로 채보하기(`POST …/stems/{name}/notes`, 모델은 `rosvot`, `muscriptor`, `dettato`), 보컬에 다른 목소리 입히기(`…/convert`, `soulx-svc` 또는 `seed-vc`), 보컬의 가사 받아쓰기(`…/lyrics`, `qwen3-asr` 또는 `qwen3-asr-small`), 보컬의 멜로디로 새 가사 부르기(`…/sing`, `soulx-svs`와 `rosvot`)입니다. `install.py --backend metal --models MODELS --add NAME`으로 설치합니다. 각 작업은 곡의 작업으로 실행되므로 `job.status`가 `running`이 아닐 때까지 `GET …/stems`를 폴링하세요. `POST …/stems/save`는 고른 트랙으로 라이브러리에 새 곡을 만듭니다. 모델마다 라이선스는 `tools`에 있으며 그 출력물에 적용됩니다.
 
+<a id="time-the-lyrics"></a>
+
+## 가사에 시간 넣기
+
+`acemusic lyrics ID -o song.lrc --json`은 곡의 가사에 부르는 시간을 넣고 LRC 파일로 저장합니다. 가사 인식 모델(`qwen3-asr` 또는 `qwen3-asr-small`)이 곡을 한 번 듣고, 스템이 있으면 보컬만 듣습니다. JSON에는 `lines`(`text`, 초 단위 `start`와 `end`, `estimated`), `sung`(부를 줄의 수), `file`이 있으며 부르지 않은 줄은 빠집니다. `-o`가 없으면 LRC 텍스트를 출력합니다.
+
 <a id="change-or-clone-a-voice"></a>
 
 ## 목소리 바꾸기 또는 복제
@@ -164,7 +170,8 @@ acemusic project export PROJECT -o film.mp4
 - 다른 작업: `swap`(`source`), `split`, `move`(`to` 또는 `by`, `track`), `trim`(`start`, `end`), `remove`(`ripple`은 빈틈을 닫음), `gap`(시간을 벌리거나 좁힘), `track`(`add`: text, effect, picture, sound; 다른 트랙의 `above` 또는 `below`; 또는 `volume`, `pan`, `mute`, `solo`, `hidden`, `eq`, `squeeze`, `space` 변경), `project`(`name`, `shape`, `fps`, `volume`).
 - 트랙은 맨 위 층부터 나열됩니다. `effect` 클립은 그 시간 동안 아래의 모든 층에 적용됩니다: grade, blur, mosaic, glow, sharpen, vignette, mono, negative, film, vhs, leak, halftone, split, glitch, shake, pulse, flash, radial, wave, mirror, kaleido. `amount`(0~1)는 강도입니다. shake, pulse, flash는 노래에 맞춰 움직이며 `beat`를 false로 하면 일정합니다.
 - 모든 클립과 효과에 `mask`를 넣을 수 있습니다: `{"shape": "circle", "x": 0, "y": 0, "w": 0.7, "h": 0.7, "feather": 0.1, "invert": false}`. 모양은 linear, band, circle, box, heart, star입니다. `x`와 `y`는 클립 중심에서의 위치(클립 크기 기준), `w`와 `h`는 짧은 변 기준입니다. `blend`는 screen, add, lighten, multiply, darken, overlay, soft, difference 중 하나입니다. `flipX`와 `flipY`는 화면을 뒤집습니다.
-- `set`은 모양과 소리를 바꿉니다: `volume`, `fadeIn`, `fadeOut`, `speed`, `x`, `y`, `scale`, `angle`, `opacity`, `fit`, `crop`, `bright`, `contrast`, `color`, `enter`와 `leave`(클립이 나타나고 사라지는 방식, 길이는 `fadeIn`과 `fadeOut`: fade, soft, grow, shrink, toleft, toright, toup, todown, spin, pop), `loop`(`id`: sway, breathe, shake, turn, float, blink, `length`), 움직임을 위한 `keys`(`{"scale": [[0, 1], [4, 1.3]]}`).
+- `set`은 모양과 소리를 바꿉니다: `volume`, `fadeIn`, `fadeOut`, `speed`, `x`, `y`, `scale`, `angle`, `opacity`, `fit`, `crop`, `bright`, `contrast`, `color`, `enter`와 `leave`(클립이 나타나고 사라지는 방식, 길이는 `fadeIn`과 `fadeOut`: fade, soft, grow, shrink, toleft, toright, toup, todown, spin, pop. 텍스트는 글자가 하나씩 나타나는 type과 letters도 쓸 수 있음), `loop`(`id`: sway, breathe, shake, turn, float, blink, `length`), 움직임을 위한 `keys`(`{"scale": [[0, 1], [4, 1.3]]}`. 마스크의 키에는 원래와 다른 것만 적습니다: `{"mask": [[0, {"x": -0.3}], [2, {"x": 0.3}]]}`).
+- 클립의 색, 또는 `grade` 효과로 그 아래 모든 화면의 색을 바꿉니다: `bright`, `contrast`, `color`(1이 원래 그대로), `warmth`, `tint`, `highlights`, `shadows`, `vignette`(-1~1), `sharpen`, `grain`, `faded`(0~1), 그리고 `filter` 하나: `{"id": "teal", "amount": 0.8}`. id는 clear, airy, vivid, sunny, cream, rose, cold, forest, teal, dusk, night, neon, cinema, retro, washed, sepia, grey, noir입니다. `chroma`는 그린 스크린 같은 색을 없앱니다: `"#1eb442"` 또는 `{"color": "#1eb442", "strength": 0.4, "feather": 0.1, "shadow": 0}`.
 - `speed`는 0.1부터 100까지입니다. `curve`는 중간에 바뀌는 속도로, montage, hero, bullet, jump, flashin, flashout 또는 [클립 안의 위치, 0.1~10의 속도] 점 `[[0, 1], [0.5, 4], [1, 1]]`을 씁니다. 4배까지는 음높이가 그대로이며 `pitch: true`면 함께 바뀝니다. `beats`는 곡, 소리, 영상의 박자이며 영상 전체의 초로 적습니다. 찍혀 있는 박자는 `show`에 나옵니다.
 - 모양이 `pen`인 마스크에는 `points`를 줍니다. `[x, y]`, 굽힐 때는 `[x, y, 들어오는 x, y, 나가는 x, y]`를 3~40개, 클립 중심에서 짧은 변 기준으로 적습니다.
 - `compound`(`clips`, `name`)는 여러 클립을 자체 트랙을 가진 하나의 클립으로 만들며, 영상처럼 모양을 바꿀 수 있습니다. `inside`(`clip`, `ops`)는 안의 내용을 바꿉니다. 시각은 복합 클립의 시작부터 세고, 복사본도 모두 바뀝니다. `dissolve`(`clip`)는 트랙으로 되돌립니다. 안의 내용은 `show`의 `inside`에 나옵니다.

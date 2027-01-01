@@ -22,15 +22,20 @@ ENGINES = {
     "x86_64-pc-windows-msvc": ("cpu", "cpu-windows-x64"),
     "x86_64-unknown-linux-gnu": ("cpu", "cpu-linux-x64"),
 }
+# The second engine of an app whose first one is for the processor: for graphics cards.
+GRAPHICS = {
+    "x86_64-pc-windows-msvc": ("vulkan", "vulkan-windows-x64"),
+    "x86_64-unknown-linux-gnu": ("vulkan", "vulkan-linux-x64"),
+}
 
 
-def engine_package(package, output, base_url, target="aarch64-apple-darwin"):
+def engine_package(package, output, base_url, target="aarch64-apple-darwin", engines=ENGINES):
     """Keep discovery offline. Only the signed app chooses the engine URL and digest."""
     server = package / ("audiocpp_server.exe" if "windows" in target else "audiocpp_server")
     with server.open("rb") as src:
         digest = hashlib.file_digest(src, "sha256").hexdigest()
     output.mkdir(parents=True, exist_ok=True)
-    archive = output / f"audio-{ENGINES[target][1]}-{digest}.gz"
+    archive = output / f"audio-{engines[target][1]}-{digest}.gz"
     with server.open("rb") as src, archive.open("wb") as raw:
         with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=6, mtime=0) as dst:
             shutil.copyfileobj(src, dst)
@@ -43,10 +48,20 @@ def engine_package(package, output, base_url, target="aarch64-apple-darwin"):
         "binary_size": server.stat().st_size,
         "sha256": digest,
     }
-    descriptor = output / "download.json"
+    descriptor = output / f"{engines[target][1]}.json"
     descriptor.write_text(json.dumps(info), encoding="utf-8")
     print(f"Separate audio.cpp engine: {archive}")
     return descriptor
+
+
+def add_engine(resources, package, output, source, target, engines=ENGINES, folder="audiocpp"):
+    """Pack one engine and add what the app keeps of it: where it is, its description, and itself in a trial."""
+    descriptor = engine_package(package, output, source, target, engines)
+    if source == "bundled":
+        digest = json.loads(descriptor.read_text())["sha256"]
+        resources[str(output / f"audio-{engines[target][1]}-{digest}.gz")] = f"{folder}/engine.gz"
+    resources[str(package / "build.json")] = f"{folder}/build.json"
+    resources[str(descriptor)] = f"{folder}/download.json"
 
 
 def main():
@@ -60,6 +75,7 @@ def main():
     parser.add_argument("--online-webview", action="store_true", help="Download missing WebView2 on Windows")
     parser.add_argument("--windows-sign-command", help="Command that signs the file given as %%1 (Windows)")
     parser.add_argument("--audiocpp-dir", type=Path, help="Stage the pinned model catalog and a separate engine")
+    parser.add_argument("--audiocpp-graphics-dir", type=Path, help="The same engine built with Vulkan, for graphics cards")
     engine = parser.add_mutually_exclusive_group()
     engine.add_argument("--audiocpp-url", help="HTTPS release directory for this build's engine asset")
     engine.add_argument("--audiocpp-local", action="store_true", help="Local trials only. Read the separate engine on this machine")
@@ -110,13 +126,19 @@ def main():
             subprocess.run(["codesign", "--verify", "--strict", str(server)], check=True)
         output = sidecar.parent.parent / "target" / target / "engine"
         source = "bundled" if args.audiocpp_bundled else args.audiocpp_url
-        descriptor = engine_package(package, output, source, target)
         resources = {}
-        if args.audiocpp_bundled:
-            digest = json.loads(descriptor.read_text())["sha256"]
-            archive = output / f"audio-{ENGINES[target][1]}-{digest}.gz"
-            resources[str(archive)] = "audiocpp/engine.gz"
-        for item in ["build.json", "LICENSE.audio.cpp", "NOTICES.audio.cpp", *(f"model_specs/{f}.json" for f in sorted(families))]:
+        add_engine(resources, package, output, source, target)
+        if args.audiocpp_graphics_dir:
+            graphics = args.audiocpp_graphics_dir.resolve()
+            wanted = {**metadata, "backend": GRAPHICS.get(target, (None,))[0]}
+            if json.loads((graphics / "build.json").read_text()) != wanted:
+                parser.error("Expected the same audio.cpp build with Vulkan for the target platform")
+            if (graphics / "NOTICES.audio.cpp").read_bytes() != (package / "NOTICES.audio.cpp").read_bytes():
+                parser.error("The two audio.cpp engines were not built from the same sources")
+            add_engine(resources, graphics, output, source, target, GRAPHICS, "audiocpp/graphics")
+        elif target in GRAPHICS:
+            print("No --audiocpp-graphics-dir: this app runs audio.cpp on the processor alone")
+        for item in ["LICENSE.audio.cpp", "NOTICES.audio.cpp", *(f"model_specs/{f}.json" for f in sorted(families))]:
             if not (package / item).is_file():
                 parser.error(f"Missing audio.cpp resource {item}")
             resources[str(package / item)] = f"audiocpp/{item}"
@@ -124,7 +146,6 @@ def main():
         if not vad.is_file():
             parser.error("Missing audio.cpp resource silero_vad")
         resources[str(vad)] = "audiocpp/silero_vad/silero_vad_16k.safetensors"
-        resources[str(descriptor)] = "audiocpp/download.json"
         config["bundle"] = {"resources": resources}
     elif args.audiocpp_url or args.audiocpp_local or args.audiocpp_bundled:
         parser.error("Specify --audiocpp-dir to prepare the catalog")

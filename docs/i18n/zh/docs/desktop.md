@@ -28,11 +28,13 @@ ACE Music 的桌面客户端、CLI、服务和推理代码都在同一个仓库�
 
 「模型文件」只有一页：最上面是推荐的原生模型，下面是统一的模型库，audio.cpp 模型和用来画[封面](APP.md#artwork)、生成[视频片段](APP.md#video-clips-made-by-a-model)的 [sd.cpp 模型](SDCPP.md)都在里面。可以按用途（歌曲生成、写词、语音合成、分轨、换声、画图、视频生成等）筛选，再按能力、语言、体积、许可、状态或是否已下载细分，也可以直接搜索；排序可选推荐、最热、最新或最小。热度是原始模型在 Hugging Face 的点赞数（或 GitHub star），列表下方注明数据日期。在卡片上选择具体版本，例如 Flash Q4 或 Q8。有些包需要先获得发布者的访问许可。标注「仅下载」的卡片可以把文件保存到本地，但不能在创作页中使用。
 
-桌面应用自带模型目录，可以离线浏览。选择使用 audio.cpp 的模型时，安装向导会把固定版本的 audio.cpp 引擎加入下载计划，且只加一次；原生模型和仅下载的包不需要它。安装前会校验引擎的校验和；应用更新后，只要引擎版本不变，就会复用已安装的版本。可以在高级设置中切换已安装的兼容版本。
+桌面应用自带模型目录，可以离线浏览。选择使用 audio.cpp 的模型时，安装向导会把固定版本的 audio.cpp 引擎加入下载计划，且只加一次；原生模型和仅下载的包不需要它。在装有显卡的 Windows 和 Linux 电脑上，还会一并安装一份供显卡使用的引擎（见[显卡](AUDIOCPP.md#graphics-cards)）。安装前会校验引擎的校验和；应用更新后，只要引擎版本不变，就会复用已安装的版本。可以在高级设置中切换已安装的兼容版本。
 
 sd.cpp 图像模型是可选的，装法相同：设置会添加推荐版本的 stable-diffusion.cpp 引擎，校验引擎和每个模型文件，放进模型目录的 `sd.cpp/`；几个模型共用的文件只存一份。它们可以和任何音乐模型一起使用。如果这台电脑没有可用的引擎，设置会说明原因，并且不能勾选。其他引擎版本在应用的设置里安装和切换。
 
 [写词的模型](APP.md#the-model-that-writes)也是可选的。设置会添加固定版本的 llama.cpp，校验引擎和每个文件，模型放在模型目录的 `llama.cpp/`。
+
+连接[在线语言模型](APP.md#online-language-models)的 **pi** 也是可选的。它在模型库的**写词**一类里，选中才会下载。装好后在**设置 › AI 助手**里填 API Key；以后也可以在那里安装或移除 pi。
 
 首次选择 audio.cpp 生成模型会取消默认勾选的 Flash。需要两者时可以重新勾选 Flash。更换筛选条件时，已勾选的模型会保留。在「启动模型」里指定先加载哪个。模型包和生成配置存放在模型目录的 `audio.cpp/` 下。
 
@@ -149,7 +151,7 @@ ACEMUSIC_UPDATE_URL=http://127.0.0.1:8765/latest.json \
 | Windows | `%LOCALAPPDATA%/acemusic/runtime` |
 | Linux | `$XDG_DATA_HOME/acemusic/runtime`，默认为 `~/.local/share/acemusic/runtime` |
 
-`ACEMUSIC_RUNTIME_DIR` 可覆盖两个客户端使用的上述位置。`ACEMUSIC_UV` 可显式指定已有的 uv 可执行文件；指定的版本不兼容时会报错。
+也可以在安装向导里选择别的文件夹，两个客户端都会使用它（`settings.json` 里的 `runtime`）。`ACEMUSIC_RUNTIME_DIR` 优先于前两者。`ACEMUSIC_UV` 可显式指定已有的 uv 可执行文件；指定的版本不兼容时会报错。
 
 每个原生构建都嵌入与其对应的 Python 源代码和锁定文件，并用这些内容的哈希值命名环境目录。升级客户端时会准备新环境，现有模型进程使用的软件包保持不变。旧环境会保留在磁盘上；停止使用这些环境的服务后，开发者可以删除不再使用的版本目录。歌曲、模型和服务设置仍保留在原有位置。
 
@@ -180,7 +182,7 @@ python src/tools/build_desktop.py --bundles app,dmg --audiocpp-local \
 
 首次安装前，请保留 `src/desktop/src-tauri/target/aarch64-apple-darwin/engine/` 下生成的 `audio-metal-arm64-*.gz`：本机试用包会读取构建机上的这个文件。如需更小的本地镜像，可以对临时签名（ad hoc）的 DMG 运行 `hdiutil convert -format ULMO -tasks 2 -o trial.dmg "$DMG"`，使用前请验证生成的镜像。
 
-对外分发时，把 `--audiocpp-local` 换成 `--audiocpp-url "$HTTPS_RELEASE_DIRECTORY"`，并在分发应用之前，把生成的 gzip 文件按原文件名原样发布到该地址。已签名的应用中记录了该地址，以及解压后可执行文件的大小和 SHA-256。下载引擎时不会使用模型仓库令牌。请单独构建和签名引擎，并为旧版应用保留旧文件。
+对外分发时，把 `--audiocpp-local` 换成 `--audiocpp-url "$HTTPS_RELEASE_DIRECTORY"`，并在分发应用之前，把生成的 gzip 文件按原文件名原样发布到该地址。在 Windows 和 Linux 上，再用 `--audiocpp-graphics-dir` 指定用 Vulkan 编译的引擎；`install.py --vulkan-output` 可以把它和 CPU 引擎一起编译出来。已签名的应用中记录了该地址，以及解压后可执行文件的大小和 SHA-256。下载引擎时不会使用模型仓库令牌。请单独构建和签名引擎，并为旧版应用保留旧文件。
 
 脚本会构建 `acemusic`，将对应目标平台的 Tauri sidecar 辅助程序放入待打包位置，再从同一份源码工作副本构建桌面应用。`--target` 用于选择 Rust 目标平台。安装包应在其目标操作系统上构建；macOS 构建成功不能验证 Windows 或 Linux 构建。桌面端有独立的 Cargo 工作区、锁定文件和目标目录，可防止 Tauri sidecar 的准备过程覆盖独立 CLI 的构建产物。在仓库根目录运行 `cargo build --locked` 只会构建 CLI，无需桌面端或 WebView 依赖。
 

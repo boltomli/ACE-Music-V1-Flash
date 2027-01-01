@@ -3,7 +3,6 @@
 <h3 align="center">Loop Is All You Need for SOTA Music Generation</h3>
 <p align="center">
     <a href="https://acemusic.ai"><img src="https://img.shields.io/badge/ACE%20Music-acemusic.ai-111111" alt="ACE Music"></a>
-    <a href="https://arxiv.org/abs/2612.40640"><img src="https://img.shields.io/badge/arXiv-2612.40640-B31B1B?logo=arxiv&logoColor=white" alt="논문"></a>
     <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face"></a>
     <a href="https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face Space"></a>
     <a href="https://modelscope.cn/models/acemusic/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/ModelScope-model-624AFF?logo=modelscope&logoColor=white" alt="ModelScope"></a>
@@ -184,7 +183,7 @@ npx skills add ACE-Music/ACE-Music-V1-Flash
 
 Claude Code에서는 `/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`를 실행한 다음 `/plugin install acemusic@acemusic`을 실행합니다. Gemini에서는 `gemini skills install https://github.com/ACE-Music/ACE-Music-V1-Flash.git --path skills/acemusic`을 사용합니다.
 
-앱에서는 **설정** › **AI 어시스턴트**에서 ChatGPT, Claude, Cursor, Gemini CLI에 대해 한 번의 클릭으로 이 작업을 합니다. 페이지에서는 내 컴퓨터의 언어 모델로 [가사와 설명을 쓸](docs/APP.md#write-lyrics-and-descriptions) 수 있고, 편집기의 어시스턴트도 같은 모델을 사용합니다.
+앱에서는 **설정** › **AI 어시스턴트**에서 ChatGPT, Claude, Cursor, Gemini CLI에 대해 한 번의 클릭으로 이 작업을 합니다. 페이지에서는 내 컴퓨터의 언어 모델이나 [온라인 언어 모델](docs/APP.md#online-language-models)로 [가사와 설명을 쓸](docs/APP.md#write-lyrics-and-descriptions) 수 있고, 편집기의 어시스턴트도 같은 모델을 사용합니다.
 
 <a id="docs"></a>
 
@@ -223,14 +222,12 @@ Claude Code에서는 `/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`를 �
 연구나 작업에 Flash가 도움이 되었다면 아래와 같이 인용해 주십시오.
 
 ```BibTeX
-@misc{gong2026acemusicv1flash,
+@misc{acemusic2026flash,
 	title={ACE Music v1 Flash: Loop Is All You Need for SOTA Music Generation},
-	author={Junmin Gong and Junyan Jiang and Shengyuan Xu and Sen Wang and Yulin Song and Wenxiao Zhao and Jing Guo and Ruibin Yuan},
+	author={Junmin Gong, Yulin Song, Wenxiao Zhao, Sen Wang, Shengyuan Xu, Jing Guo, Ruibin Yuan, Junyan Jiang},
+	howpublished={\url{https://github.com/ACE-Music/ACE-Music-V1-Flash}},
 	year={2026},
-	eprint={2612.40640},
-	archivePrefix={arXiv},
-	primaryClass={cs.SD},
-	url={https://arxiv.org/abs/2612.40640}
+	note={GitHub repository}
 }
 ```
 

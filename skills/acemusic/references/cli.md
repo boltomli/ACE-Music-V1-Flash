@@ -32,6 +32,7 @@ Commands:
   list        List the song library
   show        Show song details, lyrics and score
   score       Read, transcribe or export a song's score
+  lyrics      Time a song's lyrics to its singing, as an LRC file
   separate    Split a library song into stems with an audio.cpp separation model
   picture     Draw artwork or video clips for a library song with an image or video model on this computer
   video       Make a music video of a library song, drawn from its sound
@@ -170,7 +171,7 @@ Options:
       --loop-depth <loop-depth>
           Recurrent-block passes per token: 1, 2 (default), or 3
       --bits <bits>
-          LM precision. ACE-Step 1.5 and YuE2 on MLX automatically select 4 or 8 bits. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
+          LM precision. ACE-Step 1.5 and YuE2 select it by the memory: 4 or 8 bits on MLX, 16, 8 or 4 in vLLM. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
       --draft-text <draft-text>
           Draft proposals per round for text tokens; 0 disables drafting
       --draft-music <draft-music>
@@ -273,7 +274,7 @@ Options:
       --loop-depth <loop-depth>
           Recurrent-block passes per token: 1, 2 (default), or 3
       --bits <bits>
-          LM precision. ACE-Step 1.5 and YuE2 on MLX automatically select 4 or 8 bits. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
+          LM precision. ACE-Step 1.5 and YuE2 select it by the memory: 4 or 8 bits on MLX, 16, 8 or 4 in vLLM. Flash on MLX, C++ and the captured-graph runtime default to 4; the captured-graph runtime follows a compressed-tensors checkpoint instead, when the model directory holds one; vLLM loads the compressed-tensors checkpoint of that width (--target, or MODELS/lm-int4 / lm-int8) [possible values: 4, 8, 16]
       --draft-text <draft-text>
           Draft proposals per round for text tokens; 0 disables drafting
       --draft-music <draft-music>
@@ -512,6 +513,28 @@ Options:
   -h, --help             Print help
 ```
 
+## lyrics
+
+```text
+Time a song's lyrics to its singing, as an LRC file
+
+Usage: acemusic lyrics [OPTIONS] <song>
+
+Arguments:
+  <song>  Song ID, unique ID prefix or exact title
+
+Options:
+      --json                 Print one JSON result
+  -q, --quiet                Suppress progress on stderr
+  -o, --output <output>      LRC file; printed when left out
+      --model <model>        Installed lyrics transcription model ID
+      --language <language>  English name of the sung language, such as Japanese; recognized when left out
+      --again                Listen to the song again
+  -h, --help                 Print help
+
+A lyrics transcription model such as qwen3-asr listens to the song once, to its voice alone when it has stems. The times follow the song's own lyrics; lines nobody sang are left out.
+```
+
 ## separate
 
 ```text
@@ -641,7 +664,8 @@ Options:
       --width <width>        look: width of each picture
       --since <since>        changes: only those after this revision
       --revision <revision>  undo: this change instead of the last one of --by
-      --quality <quality>    export: lines of the picture [default: 1080] [possible values: 720, 1080, 2160]
+      --quality <quality>    export: lines of the picture [default: 1080] [possible values: 480, 720, 1080, 1440, 2160]
+      --fps <fps>            export: frames a second (default: those of the project) [possible values: 24, 25, 30, 50, 60]
   -o, --output <output>      look: JPEG file; export: MP4 file
   -h, --help                 Print help
 
@@ -808,6 +832,7 @@ Options:
       --bpm <bpm>                    New tempo, 30 to 300; the melody keeps the nearest pace
       --speed <speed>                How many times faster the song plays, 0.5 to 2; 1.2 is 20% faster
       --melody-only                  Keep the melody and let the model choose the chords
+      --instrumental                 Nobody sings: an instrument plays the melody
       --seed <seed>                  Sampling seed
   -h, --help                         Print help
 

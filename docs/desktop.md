@@ -28,11 +28,13 @@ If the models are in **Downloads**, **Documents** or **Desktop**, macOS asks onc
 
 **Model files** is one page: the recommended native models at the top and one library below, with the audio.cpp models and the [sd.cpp models](SDCPP.md) that draw [artwork](APP.md#artwork) and make [video clips](APP.md#video-clips-made-by-a-model). Filter it by what a model is for (songs, lyric writing, speech, stems, voice change, artwork, video generation and more), then by ability, language, size, license, status or whether it is already downloaded, or search it. Sort by our picks, popularity, release date or size. Popularity is the original model's Hugging Face likes, or GitHub stars, as of the date shown under the list. Pick a variant on the card, such as Flash Q4 or Q8. Some packages require access from the publisher. Cards marked **Download only** can save files locally but cannot start a session in the composer.
 
-The desktop app includes the model catalog so you can browse it offline. Setup adds the pinned audio.cpp engine to the download plan once, when you select a model that uses it. Native models and download-only packages skip it. Setup verifies the engine checksum before installation and reuses the installed build across app updates with the same engine. You can switch between compatible installed builds in advanced settings.
+The desktop app includes the model catalog so you can browse it offline. Setup adds the pinned audio.cpp engine to the download plan once, when you select a model that uses it. Native models and download-only packages skip it. On Windows and Linux with a graphics card, a second build of the engine for the card comes with it ([Graphics cards](AUDIOCPP.md#graphics-cards)). Setup verifies the engine checksum before installation and reuses the installed build across app updates with the same engine. You can switch between compatible installed builds in advanced settings.
 
 The sd.cpp image models are optional and work the same way: Setup adds the recommended stable-diffusion.cpp engine to the plan once, checks it and every model file, and keeps files that several models share only once, in `sd.cpp/` in your model folder. They run beside any music model. On a computer the engine has no build for, Setup says so and they cannot be selected. Other engine versions are installed and selected in Settings.
 
 The models that [write lyrics](APP.md#the-model-that-writes) are optional too. Setup adds a pinned llama.cpp to the plan once, checks it and every file, and keeps the models in `llama.cpp/` in your model folder.
+
+**pi**, the program that connects to [online language models](APP.md#online-language-models), is optional as well. It stands in the library under **Lyric writing** and is downloaded only when you select it. Enter your API key afterwards in **Settings › AI assistants**, where pi can also be installed later or removed.
 
 On a fresh installation, choosing an audio.cpp generator replaces the initial Flash selection. Select Flash again to install both. Choices stay checked when you change the filter. Use **Start with** to choose which model loads first. Setup stores packages and generation recipes under `audio.cpp/` in your model folder.
 
@@ -210,7 +212,8 @@ Debug builds accept an `http://` manifest; release builds require HTTPS.
 | Windows | `%LOCALAPPDATA%/acemusic/runtime` |
 | Linux | `$XDG_DATA_HOME/acemusic/runtime`, default `~/.local/share/acemusic/runtime` |
 
-`ACEMUSIC_RUNTIME_DIR` overrides this location for both clients. `ACEMUSIC_UV` selects
+Setup can choose another folder; both clients then use it (`runtime` in `settings.json`).
+`ACEMUSIC_RUNTIME_DIR` overrides both. `ACEMUSIC_UV` selects
 an existing uv executable explicitly; an incompatible value produces an error.
 
 Each native build embeds its corresponding Python source and lockfile. Their content
@@ -250,7 +253,7 @@ python src/tools/build_desktop.py --bundles app,dmg --audiocpp-local \
 
 Keep the generated `audio-metal-arm64-*.gz` in `src/desktop/src-tauri/target/aarch64-apple-darwin/engine/` until the first install. The local trial references that file on the build machine. For a smaller local image, run `hdiutil convert -format ULMO -tasks 2 -o trial.dmg "$DMG"` on the ad hoc DMG. Verify the resulting image before use.
 
-For distribution, replace `--audiocpp-local` with `--audiocpp-url "$HTTPS_RELEASE_DIRECTORY"`. Publish the exact generated gzip file at that URL under its original filename before distributing the app. The signed app carries the URL, size and SHA-256 of the unpacked executable. The engine download uses no model hub tokens. Build and sign the engine separately, and keep old assets available for previous app versions.
+For distribution, replace `--audiocpp-local` with `--audiocpp-url "$HTTPS_RELEASE_DIRECTORY"`. Publish the exact generated gzip file at that URL under its original filename before distributing the app. On Windows and Linux, add `--audiocpp-graphics-dir` with the engine built with Vulkan; `install.py --vulkan-output` builds it together with the CPU engine. The signed app carries the URL, size and SHA-256 of the unpacked executable. The engine download uses no model hub tokens. Build and sign the engine separately, and keep old assets available for previous app versions.
 
 The script builds `acemusic`, stages the target-specific Tauri sidecar, and builds the
 desktop app from the same checkout. `--target` selects a Rust target. Build installers

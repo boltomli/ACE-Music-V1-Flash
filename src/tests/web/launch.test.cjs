@@ -240,6 +240,24 @@ test('Flash loads an LM and a DiT LoRA from one dialog, and an empty path unload
   assert.equal(page.$('dit-lora').hidden, true);
 });
 
+test('models that did not start say why and what is done about it', () => {
+  const page = vm.createContext({
+    serviceLog: '/log', t: (key, values) => [key, ...Object.values(values || {})].join(' '),
+  });
+  vm.runInContext(source.slice(source.indexOf('function readinessNote('), source.indexOf('function showModelReadiness(')), page);
+  const note = (info) => page.readinessNote(info).split('\n');
+  const failure = { cause: 'CUDA out of memory', kind: 'graphics' };
+  assert.deepEqual(note({ readiness: 'failed', failure }), ['model.failed.graphics', 'model.failed.cause CUDA out of memory', 'model.failed.log /log']);
+  assert.equal(note({ readiness: 'failed', failure: { cause: 'x', kind: 'memory' } })[0], 'model.failed.memory');
+  // What more memory would not help is not blamed on it, and an older service names no cause.
+  assert.equal(note({ readiness: 'failed', failure: { cause: 'x', kind: 'crash' } })[0], 'model.failed.note');
+  assert.deepEqual(note({ readiness: 'failed' }), ['model.failed.note', 'model.failed.log /log']);
+  // A lighter start that is remembered is an ordinary one; only a new attempt is told.
+  assert.deepEqual(note({ readiness: 'warming', smaller: { retrying: true } }), ['model.trying']);
+  assert.deepEqual(note({ readiness: 'warming', smaller: { retrying: false } }), ['model.warming.note']);
+  assert.deepEqual(note({ readiness: 'cold' }), ['model.cold']);
+});
+
 /** The form of the page as index.html has it, with the part of app.js that offers the options of a model. */
 async function form() {
   const root = parse(html.slice(html.indexOf('<form id="form"'), html.indexOf('</form>') + 7)), entries = new Map();
@@ -554,6 +572,45 @@ test('speech and effects use the model fields and keep their drafts apart', asyn
   assert.equal(page.audioFields().length, 0);
 });
 
+test('a tone made of words of the model is chosen, and any other is typed', async () => {
+  // Issue 378: OmniVoice takes some words alone, and the page took any text for them.
+  const page = await form(), tone = () => [...page.audioFields()].filter((one) => one.dataset.option === 'instruct');
+  const words = { voice: ['female', 'male'], age: ['child', 'elderly'], delivery: ['whisper'], accent: ['british accent', 'korean accent', '四川话'] };
+  const model = (version, instruct) => ({ model: 'audiocpp', audiocpp: 'omni', audiocpp_version: version, audio_kind: 'tts', audiocpp_fields: { instruct: { type: 'string', max_length: 512, ...instruct } } });
+  page.load(model(1, { words }));
+  assert.deepEqual(tone().map((one) => one.closest('label').querySelector('span').textContent), ['task.voice', 'task.age', 'create.tone', 'task.accent']);
+  assert.deepEqual(tone()[0].children.map((one) => [one.value, one.textContent]), [['', 'compose.auto'], ['female', 'spin.voice.female'], ['male', 'spin.voice.male']]);
+  assert.deepEqual(tone()[3].children.slice(1).map((one) => one.textContent), ['British English', 'Korean', '四川话']);
+  assert.deepEqual({ ...page.audioTaskOptions() }, {});
+  tone()[0].value = 'female'; tone()[2].value = 'whisper';
+  assert.deepEqual({ ...page.audioTaskOptions() }, { instruct: 'female, whisper' });
+  // The rows are drawn anew, and the choice stays.
+  page.load(model(2, { words }));
+  assert.deepEqual(tone().map((one) => one.value), ['female', '', 'whisper', '']);
+  page.load(model(3));
+  assert.deepEqual(tone().map((one) => one.type), ['text']);
+});
+
+test('a model that needs too much memory is told with the smaller ones there are', async () => {
+  const begin = source.indexOf('function problem('), code = source.slice(begin, source.indexOf('// Progress and results', begin));
+  const box = { textContent: '' }, gb = (n) => n * 1e9, one = (id, size, more) => ({ id, name: id.toUpperCase(), kind: 'speech', family: id, size: gb(size), reason: null, recommended: false, ...more });
+  const page = vm.createContext({
+    lastInfo: { audiocpp: 'big' }, $: () => box, serverText: (text) => text, showProblem: (text) => { box.textContent = text; }, t: (key, { models }) => `${key} ${models}`,
+    api: async () => ({ json: async () => ({ models: [one('danish', 0.2), one('big', 4), one('same', 3.9, { family: 'big' }), one('song', 1, { kind: 'music', recommended: true }),
+      one('broken', 1, { family: 'big', reason: 'no engine' }), one('usual', 0.5, { recommended: true }), one('q4', 1, { family: 'big' }), one('q8', 2, { family: 'big' }),
+      one('large', 8, { recommended: true }), { id: 'flash', kind: 'speech', family: '', size: null }] }) }),
+  });
+  vm.runInContext(code.replace('await import("/pictures.js")', '({size:(bytes)=>bytes/1e9+" GB"})') + '\nglobalThis.room = NO_ROOM;', page);
+  page.problem(page.room);
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(box.textContent, page.room + '\nmodel.smaller.names Q8 (2 GB), Q4 (1 GB), USUAL (0.5 GB)');
+  page.problem('CUDA error');
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(box.textContent, 'CUDA error');
+  const table = fs.readFileSync(path.join(__dirname, '../../../acemusic/backend/audiocpp.py'), 'utf8');
+  assert.ok(table.includes(`NO_ROOM = ${JSON.stringify(page.room)}`), 'the page knows the sentence of the engine');
+});
+
 test('a draft typed while its model loads is shown, one that is only kept is not', () => {
   const app = source.slice(source.indexOf('function restoreTaskDraft('), source.indexOf('\n}\n', source.indexOf('function restoreTaskDraft(')) + 3);
   const kept = source.slice(source.indexOf('function storeDraft('), source.indexOf('\n}\n', source.indexOf('function storeDraft(')) + 3);
@@ -647,13 +704,13 @@ test('a voice is separated and read before its clip is made', async () => {
   Object.assign(page, {
     reference: null, preparingClips: false, t: key => key, serverText: text => text,
     showGenerate() {}, wholeSongModel: () => false, formReady: () => true,
-    sourceClips, sourceNote(text) { note = text; },
+    sourceClips, sourceNote(text) { note = text; }, showSources() {},
     async api(path, data) {
       const route = path.slice(`/api/sessions/${song}/`.length);
       if (data !== undefined) posts.push([route, data]);
       if (route === 'reference' && data) {
         if (refuse) throw new Error('Give the words sung from 21 to 40 s');
-        clips[data.kind] = {};
+        clips[data.kind] = { start: data.start ?? 21, end: 40, ...(data.start === undefined ? {} : { chosen: true }) };
       }
       if (route === 'stems' && data) Object.assign(state, { status: 'complete', stems: [{ name: 'vocals' }] });
       if (route === 'stems/vocals/lyrics') Object.assign(state, { job: { status: 'complete' } });
@@ -679,6 +736,14 @@ test('a voice is separated and read before its clip is made', async () => {
   posts.length = 0;
   await page.clipOptions();
   assert.equal(posts.length, 0);
+  // Another passage is prepared once, and so is the service's own choice after it.
+  for (const [start, sent] of [[45, [45]], [45, []], [null, [undefined]], [null, []], [undefined, []]]) {
+    posts.length = 0;
+    sourceClips.style.start = start;
+    await page.clipOptions();
+    assert.deepEqual(posts.map(([route, data]) => [route, data.kind, data.start]), sent.map((at) => ['reference', 'style', at]));
+  }
+  assert.equal(sourceClips.style.made.start, 21);
 
   // Without a recognizer the words are asked for, then sent.
   sourceClips.style = null;

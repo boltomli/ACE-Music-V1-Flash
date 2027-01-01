@@ -69,9 +69,39 @@ class CoverTest(unittest.TestCase):
         for line in ("M:4/4", "L:1/16", "Q:1/4=174"):
             self.assertIn(line + "\n", options["score"])
         self.assertAlmostEqual(options["duration"], 60 * 74 / 87, delta=0.01)
-        # Bars of four beats cannot be counted twice as long: the tempo is halved instead.
-        slow = SCORE.replace("=120", "=74")
-        self.assertEqual(validate_options({"caption": "a", "score": slow, "score_bpm": 174})["bpm"], 87)
+        # Bars of four beats become two bars, and the notes sound where they sounded.
+        slow = SCORE.replace("=120", "=74").replace("B2c2c2c2c4E2F2-", "B2^c2c2c1c5E2F2-")
+        options = validate_options({"caption": "a", "score": slow, "score_bpm": 148, "duration": 60})
+        self.assertEqual((options["bpm"], options["timesignature"], options["duration"]), (148, "4", 60))
+        self.assertIn("M:4/4\nL:1/16\nQ:1/4=148\n", options["score"])
+        self.assertIn(
+            '% verse\nV: Vocal\n"Bb"B4^c4c4c2c2-|"Bb"^c8E4F4-|"Eb"F4d8d4-|"Eb"d8z8|\nV: Ins\nZ2|z16|z8z4d4|',
+            options["score"],
+        )
+
+        # Issue 302: an instrument plays the sung melody, and nothing is left to sing.
+        sung = SCORE.replace("|\nV: Ins\n", "|\nw: la la\nV: Ins\n").replace('|"Eb"', '|[V:Vocal]"Eb"')
+        options = validate_options({"caption": "piano", "score": sung, "lyrics": "la la", "score_instrumental": True})
+        self.assertEqual(options["lyrics"], "[Instrumental]")
+        self.assertNotIn("score_instrumental", options)
+        self.assertNotIn("ocal", options["score"])
+        self.assertNotIn("la la", options["score"])
+        self.assertIn('V: Ins2 clef=treble name="Ins2 Melody" snm="Ins2."\nV: Ins clef=treble', options["score"])
+        self.assertIn('% verse\nV: Ins2\n"Bb"B2c2c2c2c4E2F2-|[V:Ins2]"Eb"F2d4d6z4|\nV: Ins\n', options["score"])
+        self.assertEqual(validate_options(options)["score"], options["score"])
+        # A score in which nobody sings stays as it is.
+        self.assertIn(
+            "V: Ins\n",
+            validate_options({"caption": "a", "score": SCORE.replace("Vocal", "Flute"), "score_instrumental": True})[
+                "score"
+            ],
+        )
+        self.assertIn(
+            "V: Flute\n",
+            validate_options({"caption": "a", "score": SCORE.replace("Vocal", "Flute"), "score_instrumental": True})[
+                "score"
+            ],
+        )
 
         free = validate_options({"caption": "house", "score": SCORE, "score_chords": False})["score"]
         self.assertIn("\nB2c2c2c2c4E2F2-|F2d4d6z4|", free)
@@ -98,6 +128,33 @@ class CoverTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 validate_options({"caption": "house", "score": SCORE, **bad})
+
+    def test_a_score_counted_in_twice_as_many_beats(self):
+        from acemusic.cover.transpose import retime
+
+        def counted(body, metre="4/4", unit=32, bpm=70):
+            return retime(f"X:1\nM:{metre}\nL:1/{unit}\nQ:1/4={bpm}\nK:C\n{body}\n", bpm * 2)[0]
+
+        # Thirty-seconds become sixteenths of the same number; lines have at most four bars, the
+        # voices take turns, and a change of metre stays before its bar.
+        self.assertEqual(
+            counted(
+                '% a\nV: Vocal\nZ|"C"c32|"F"z16"G"g16|\nM:3/4\n"C"c24|\nV: Ins\nZ3|\nM:3/4\nZ|\n% b\nV: Vocal\nc24|'
+            ),
+            "X:1\nM:4/4\nL:1/16\nQ:1/4=140\nK:C\n"
+            '% a\nV: Vocal\nZ2|"C"c16-|"C"c16|\nV: Ins\nZ4|\n'
+            'V: Vocal\n"F"z16|"G"g16|\nM:3/4\n"C"c12-|"C"c12|\nV: Ins\nZ2|\nM:3/4\nZ2|\n'
+            "% b\nV: Vocal\nc12-|c12|\n",
+        )
+        # Bars of two beats become bars of four, in the units the model writes.
+        self.assertIn('M:4/4\nL:1/16\nQ:1/4=140\nK:C\nZ2|"C"c16|^c8c8|\n', counted('Z2|"C"c8|^c4c4|', "2/4", 16))
+        # Three eighths divide in the middle of the second one.
+        self.assertIn("L:1/8\nQ:1/4=140\nK:C\nc2d-|de2|\n", counted("cde|", "3/8", 8))
+        # An upbeat keeps its place before the first full bar, a short last bar its own.
+        self.assertIn("\nz16|z12c4|c16-|c16|\nc16|z16|\n", counted("c4|c32|c16|"))
+        # What this does not read is left as it is, at half the tempo.
+        for body in ("(3c8d8e8 c16|", "c16>d16|", "[K:G]c32|", "c32|\nw: la|"):
+            self.assertIn(f"L:1/32\nQ:1/4=70\nK:C\n{body}\n", counted(body))
 
     def test_vocal_octave_shift(self):
         from acemusic.cover.transpose import shift_vocal, vocal_voice

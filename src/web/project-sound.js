@@ -22,7 +22,7 @@ export function withOwn(project) {
   const heardOf = (clip, before, after) => {
     // Half of the transition lies on either side of the cut. A clip that was only split goes on as it was.
     const half = (join) => join ? Math.floor(join.length / 2) : 0, first = half(before && !goesOn(before, clip) && clip.join), last = half(!goesOn(clip, after) && after?.join), keys = clip.keys?.volume;
-    return {id: `${clip.id}~`, track: `${clip.track}~`, start: clip.start - first, speed: clip.speed, curve: clip.curve, pitch: clip.pitch, ...partOf(clip, -first, clip.length + last), volume: clip.volume, off: clip.off,
+    return {id: `${clip.id}~`, track: `${clip.track}~`, start: clip.start - first, speed: clip.speed, curve: clip.curve, pitch: clip.pitch, ...partOf(clip, -first, clip.length + last), volume: clip.volume, even: clip.even, off: clip.off,
       fadeIn: first ? 2 * first : clip.soundIn, fadeOut: last ? 2 * last : clip.soundOut, ...keys && {keys: {volume: first ? keys.map(([time, ...key]) => [time + first, ...key]) : keys}}, source: heardIn(clip.source)};
   };
   const clips = ids.flatMap((id) => {
@@ -130,11 +130,11 @@ export async function mixBlock(row, start, count, read) {
     const sound = await played(clip, at, length, read);
     if (!sound) continue;
     out ||= [new Float32Array(count), new Float32Array(count)];
-    const flat = !clip.keys?.volume?.length, level = clip.volume ?? 1, quiet = clip.length - fall;
+    const flat = !clip.keys?.volume?.length, even = clip.even || 1, level = (clip.volume ?? 1) * even, quiet = clip.length - fall;
     for (let c = 0; c < 2; c++) {
       const to = out[c], data = sound[c], offset = from - start;
       for (let k = 0; k < length; k++) {
-        const gain = flat && at + k >= rise && at + k <= quiet ? level : loudness(clip, at + k, rise, fall);
+        const gain = flat && at + k >= rise && at + k <= quiet ? level : even * loudness(clip, at + k, rise, fall);
         to[offset + k] += data[k] * gain;
       }
     }
@@ -334,7 +334,7 @@ export class Desk {
 
 const bufferOf = (channels) => { const buffer = new AudioBuffer({length: channels[0].length, numberOfChannels: 2, sampleRate: RATE}); channels.forEach((data, c) => buffer.copyToChannel(data, c)); return buffer; };
 /** What of a project changes the sound of a track's clips; the rest is changed on the desk. */
-const soundOf = (row) => JSON.stringify(row.map(({start, length, from, source, volume, fadeIn, fadeOut, speed, curve, pitch, keys, off}) => [start, length, from, sourceKey(source), source.gain, volume, fadeIn, fadeOut, speed, curve?.points, pitch, keys?.volume, off]));
+const soundOf = (row) => JSON.stringify(row.map(({start, length, from, source, volume, even, fadeIn, fadeOut, speed, curve, pitch, keys, off}) => [start, length, from, sourceKey(source), source.gain, volume, even, fadeIn, fadeOut, speed, curve?.points, pitch, keys?.volume, off]));
 
 /** Plays a project. Its time is that of the sound card, and the picture follows it. */
 export class Playback {

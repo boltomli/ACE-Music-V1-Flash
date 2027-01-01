@@ -337,6 +337,7 @@ impl App {
         let app = self.clone();
         let handle = std::thread::spawn(move || {
             app.make_way();
+            app.clear_writers();
             let result = app
                 .engine()
                 .call(

@@ -166,6 +166,28 @@ impl Engine {
         result
     }
 
+    /// How the process ended, once it has.
+    pub fn ended(&self) -> Option<String> {
+        // Its output closes a moment before the system reports how it ended.
+        let since = Instant::now();
+        let status = loop {
+            if let Some(status) = self.child.try_lock().ok()?.try_wait().ok()? {
+                break status;
+            }
+            if since.elapsed() > Duration::from_secs(2) {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        #[cfg(unix)]
+        if std::os::unix::process::ExitStatusExt::signal(&status) == Some(libc::SIGKILL) {
+            return Some(
+                "The model program was ended by the system, usually when memory runs out".into(),
+            );
+        }
+        Some(format!("The model program ended: {status}"))
+    }
+
     pub fn shutdown(&self) {
         if self.stopped.swap(true, Ordering::AcqRel) {
             return;

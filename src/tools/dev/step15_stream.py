@@ -135,14 +135,9 @@ def run(args):
     with ExitStack() as stack, torch.inference_mode():
         if args.lm:
             command = [sys.executable, "-m", "src.tools.dev.step15_stream_lm", "--lm", str(args.lm)]
-            if args.backend == "vllm":
-                # Size the resident engine before starting the timed run. Only
-                # the audio worker uses --device, vLLM takes its visible GPU.
-                tokenizer = step15.load_tokenizer(args.lm)
-                meta = request["metadata"]
-                prompt = step15.prompt_ids(tokenizer, meta["caption"], request["lyrics"], meta)
-                command.extend(["--vllm-context", str(len(prompt) + total)])
-            elif args.device:
+            command.extend(["--backend", args.backend])
+            if args.backend != "vllm" and args.device:
+                # vLLM takes its visible GPU.
                 command.extend(["--device", args.device])
             worker = Worker(command, args.out / "lm.log", name="step15-lm")
             stack.callback(worker.close)

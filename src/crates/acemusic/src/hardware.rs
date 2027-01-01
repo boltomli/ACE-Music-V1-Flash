@@ -546,6 +546,43 @@ fn ram_bytes() -> Option<u64> {
     None
 }
 
+/// The computer as it was when somebody first asked, for what does not change while a program runs.
+pub fn known() -> &'static Hardware {
+    static KNOWN: std::sync::LazyLock<Hardware> = std::sync::LazyLock::new(detect);
+    &KNOWN
+}
+
+/// Less than this is the part of the system memory that a processor's own graphics borrows.
+const CARD_BYTES: u64 = 3 * GIB;
+
+/// Whether there is a graphics card with memory of its own, of any maker. Graphics inside a
+/// processor share its memory and are seldom faster for sound models than the processor.
+pub fn graphics_card() -> bool {
+    has_card(&detect().gpus)
+        || cfg!(target_os = "linux") && intel_card_in(Path::new("/sys/class/drm"))
+}
+
+fn has_card(gpus: &[Gpu]) -> bool {
+    gpus.iter().any(|gpu| {
+        matches!(gpu.vendor, "nvidia" | "amd" | "intel") && gpu.total_bytes >= CARD_BYTES
+    })
+}
+
+/// An Intel card in the kernel's DRM tree, which does not tell its memory. The graphics inside
+/// an Intel processor are always the device 00:02.0.
+fn intel_card_in(drm: &Path) -> bool {
+    std::fs::read_dir(drm)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().join("device"))
+        .filter(|device| {
+            std::fs::read_to_string(device.join("vendor")).is_ok_and(|id| id.trim() == "0x8086")
+        })
+        .filter_map(|device| device.canonicalize().ok())
+        .any(|device| !device.ends_with("0000:00:02.0"))
+}
+
 /// Detect the computer. Never fails: what cannot be found is absent.
 pub fn detect() -> Hardware {
     let os = std::env::consts::OS;
@@ -847,6 +884,45 @@ mod tests {
         assert_eq!(gpus[1].name, "AMD GPU");
         assert_eq!(gpus[1].total_bytes, 0);
         assert_eq!(gpus[1].free_bytes, None);
+    }
+
+    #[test]
+    fn a_card_has_memory_of_its_own() {
+        let mut gpus = parse_nvidia_smi("0, NVIDIA GeForce RTX 3080, 10240, 8756, 591.86\n");
+        assert!(has_card(&gpus));
+        gpus[0].vendor = "amd";
+        assert!(has_card(&gpus));
+        // Graphics inside a processor: no size, or the little that is set aside for them.
+        for bytes in [0, 512 << 20, 2 * GIB] {
+            gpus[0].total_bytes = bytes;
+            assert!(!has_card(&gpus));
+        }
+        gpus[0].total_bytes = 48 * GIB;
+        gpus[0].vendor = "apple";
+        assert!(!has_card(&gpus) && !has_card(&[]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_intel_card_is_told_from_the_graphics_of_the_processor() {
+        // In the real tree `device` is a link to the device's own folder, named by its address.
+        let root = drm_tree(&[]);
+        let add = |card: &str, address: &str, vendor: &str| {
+            let device = root.join("pci").join(address);
+            std::fs::create_dir_all(&device).unwrap();
+            std::fs::write(device.join("vendor"), vendor).unwrap();
+            let card = root.join("drm").join(card);
+            std::fs::create_dir_all(&card).unwrap();
+            std::os::unix::fs::symlink(device, card.join("device")).unwrap();
+        };
+        let drm = root.join("drm");
+        assert!(!intel_card_in(&drm));
+        add("card0", "0000:00:02.0", "0x8086\n");
+        add("card1", "0000:01:00.0", "0x10de\n");
+        assert!(!intel_card_in(&drm));
+        add("card2", "0000:03:00.0", "0x8086\n");
+        assert!(intel_card_in(&drm));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

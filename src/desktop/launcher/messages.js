@@ -18,6 +18,8 @@ const NATIVE_MESSAGES = [
   ['Missing bundled acemusic program. Build the CLI before the desktop client.', 'error.no_cli'],
   ['Service start finished but no service is reachable', 'error.unreachable'],
   ['No folder at {path}', 'error.no_folder'],
+  ['ACE Music cannot write to {path}', 'error.no_write'],
+  ['This path is too long for Python packages: {path}', 'error.long_path'],
   ['Service is not ready', 'error.not_ready'],
   ['This action is only available from the bundled setup page', 'error.setup_page'],
   ['Could not start the requested program', 'error.spawn'],

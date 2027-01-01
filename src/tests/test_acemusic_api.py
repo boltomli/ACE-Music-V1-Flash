@@ -169,6 +169,20 @@ class ApiTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Lyrics too long"):
             pipeline.run(self.song(pipeline, name="b", streaming=False))
 
+    def test_a_song_made_anew_is_not_played_after_the_beginning_of_the_first(self):
+        api = self.service(seconds=12, working=3.0, failures=[dict(message="hiccup", retryable=True)])
+        pipeline = online.Pipeline("acemusic1.0")
+        session = self.song(pipeline)
+        pipeline.run(session)
+        self.assertEqual((session.status, len(api.tasks)), ("complete", 2))
+        audio = self.events("audio")
+        # Pieces of the first one, and then the finished second one in their place.
+        self.assertGreater(len(audio), 1)
+        self.assertLess(audio[-2]["end"], 12 * 48000)
+        self.assertTrue(audio[-1]["replaced"])
+        heard = json.loads((session.directory / "api-task.json").read_text())["after"]
+        self.assertEqual(heard, audio[-2]["end"])
+
     def test_a_paused_song_goes_on_with_its_task(self):
         api = self.service(seconds=12, working=3.0)
         pipeline = online.Pipeline("acemusic1.0")

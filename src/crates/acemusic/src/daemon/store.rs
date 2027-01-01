@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -129,7 +129,7 @@ pub struct Store {
 /// Windows refuses to move a folder while a file in it is open or mapped: the executor maps
 /// `audio.f32` while it reads a playback range, an export or a cover from it. Those finish
 /// within a second or two, so try again for about three seconds before reporting the error.
-fn rename_when_released(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(super) fn rename_when_released(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut attempts = 0;
     loop {
         match fs::rename(from, to) {
@@ -175,6 +175,49 @@ pub(crate) fn write_atomic(path: &Path, write: impl FnOnce(&mut File) -> Result<
         let _ = fs::remove_file(&temporary);
     }
     result
+}
+
+/// The events in a song's file with their numbers. A line that was cut off, by a full disk or a
+/// computer that went off, is passed over: the others still tell what happened.
+pub(super) fn saved_events(file: File) -> impl Iterator<Item = (u64, Value)> {
+    BufReader::new(file)
+        .split(b'\n')
+        .map_while(std::io::Result::ok)
+        .filter_map(|line| {
+            let event: Value = serde_json::from_slice(&line).ok()?;
+            Some((event["seq"].as_u64()?, event))
+        })
+}
+
+/// Add whole lines to a file: all of them, or none when the disk is full.
+fn append(path: &Path, lines: &[u8]) -> Result<()> {
+    let mut file = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(path)?;
+    let length = file.metadata()?.len();
+    let mut last = *b"\n";
+    if length > 0 {
+        file.seek(SeekFrom::End(-1))?;
+        file.read_exact(&mut last)?;
+    }
+    // After a line that was cut off, a new one begins.
+    let written = if last == *b"\n" {
+        file.write_all(lines)
+    } else {
+        file.write_all(&[b"\n", lines].concat())
+    };
+    if let Err(error) = written.and_then(|()| file.sync_all()) {
+        drop(file);
+        // Windows does not let a file that was opened to append be made shorter.
+        let _ = OpenOptions::new()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_len(length));
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 impl Store {
@@ -320,11 +363,7 @@ impl Store {
             Some(sequence) => *sequence,
             None => Self::last_sequence(&path)?,
         };
-        let mut file = if events.is_empty() {
-            None
-        } else {
-            Some(OpenOptions::new().append(true).create(true).open(&path)?)
-        };
+        let mut lines = Vec::new();
         for mut event in events {
             sequence += 1;
             event["id"] = json!(job.id);
@@ -332,12 +371,13 @@ impl Store {
             if event.get("elapsed").is_none() {
                 event["elapsed"] = json!(job.elapsed);
             }
-            let stream = file.as_mut().context("Missing event stream")?;
-            serde_json::to_writer(&mut *stream, &event)?;
-            stream.write_all(b"\n")?;
+            serde_json::to_writer(&mut lines, &event)?;
+            lines.push(b'\n');
         }
-        if let Some(file) = file {
-            file.sync_all()?;
+        if !lines.is_empty() {
+            append(&path, &lines).inspect_err(|_| {
+                self.sequences.remove(&job.id);
+            })?;
         }
         self.sequences.insert(job.id.clone(), sequence);
         if self
@@ -387,12 +427,9 @@ impl Store {
         if !path.is_file() {
             return Ok(0);
         }
-        let mut sequence = 0;
-        for line in BufReader::new(File::open(path)?).lines() {
-            let event: Value = serde_json::from_str(&line?)?;
-            sequence = event["seq"].as_u64().context("Missing event sequence")?;
-        }
-        Ok(sequence)
+        Ok(saved_events(File::open(path)?)
+            .last()
+            .map_or(0, |(seq, _)| seq))
     }
 
     pub fn transition(&mut self, job: &mut Job, status: &str) -> Result<()> {
@@ -423,9 +460,8 @@ impl Store {
             file => file?,
         };
         let mut events = Vec::new();
-        for line in BufReader::new(file).lines() {
-            let mut event: Value = serde_json::from_str(&line?)?;
-            if event["seq"].as_u64().context("Missing event sequence")? <= since {
+        for (seq, mut event) in saved_events(file) {
+            if seq <= since {
                 continue;
             }
             if event["event"] == "plan" {
@@ -701,6 +737,60 @@ mod tests {
         let _ = fs::remove_file(directory.0.join(&job.id).join("events.jsonl"));
         assert!(store.events(&job.id, 0)?.is_empty());
         assert!(store.events(&"c".repeat(32), 0).is_err());
+        Ok(())
+    }
+
+    /// The disk was full or the computer went off in the middle of an event.
+    #[test]
+    fn a_half_written_event_is_passed_over() -> Result<()> {
+        let directory = TestDirectory::new();
+        let mut store = Store::open(&directory.0)?;
+        let job = job();
+        let event = |text: &str| json!({"event":"status", "text":text});
+        store.save(&job, vec![event("one"), event("two")])?;
+        let path = directory.0.join(&job.id).join("events.jsonl");
+        let whole = fs::read(&path)?;
+        let texts = |store: &Store| -> Result<Vec<(u64, String)>> {
+            Ok(store
+                .events(&job.id, 0)?
+                .iter()
+                .map(|one| {
+                    (
+                        one["seq"].as_u64().unwrap(),
+                        one["text"].as_str().unwrap().into(),
+                    )
+                })
+                .collect())
+        };
+        // Cut within a word, within a letter of several bytes, and zeros from a lost block.
+        for end in [
+            &b"{\"event\":\"sta"[..],
+            "{\"text\":\"雨".as_bytes().split_last().unwrap().1,
+            &[0; 16],
+        ] {
+            fs::write(&path, [&whole[..], end].concat())?;
+            let mut store = Store::open(&directory.0)?;
+            assert_eq!(texts(&store)?, [(1, "one".into()), (2, "two".into())]);
+            store.save(&job, vec![event("three")])?;
+            store.save(&job, vec![event("four")])?;
+            assert_eq!(
+                texts(&store)?,
+                [
+                    (1, "one".into()),
+                    (2, "two".into()),
+                    (3, "three".into()),
+                    (4, "four".into())
+                ]
+            );
+        }
+        // Only the end of the line is missing: the event is there.
+        fs::write(&path, &whole[..whole.len() - 1])?;
+        let mut store = Store::open(&directory.0)?;
+        store.save(&job, vec![event("three")])?;
+        assert_eq!(
+            texts(&store)?[1..],
+            [(2, "two".into()), (3, "three".into())]
+        );
         Ok(())
     }
 

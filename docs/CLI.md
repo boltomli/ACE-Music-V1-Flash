@@ -17,6 +17,7 @@ This guide goes through the commands by task. Every option of every command is i
 - [Pause, continue, stop, regenerate](#pause-continue-stop-regenerate)
 - [Covers](#covers)
 - [Stems](#stems)
+- [Timed lyrics](#timed-lyrics)
 - [Artwork](#artwork)
 - [Music videos](#music-videos)
 - [The service](#the-service)
@@ -268,6 +269,7 @@ acemusic remix 71e7e6b0 "Deep house, warm pads, four on the floor kick" --bpm 12
 - `--bpm` sets a new tempo. The melody keeps the nearest pace, so a song at 74 BPM becomes drum and bass at 174 with a melody sung at 87, not at more than twice its speed. The length changes with the tempo.
 - `--speed` makes the song that many times faster than it is, 0.5 to 2, instead of `--bpm`. `--speed 1.2` is 20% faster.
 - `--melody-only` drops the chords, so the model can choose its own. The result moves further from the original.
+- `--instrumental` makes a version without singing: an instrument plays the sung melody.
 - The description is used word for word. Name the drums, the bass and the lead instruments, and what should be gone. How well a style comes out depends on how well the model knows it.
 - `--lyrics-file` gives the remix other words. An uploaded song has no lyrics until you add them, here or with `acemusic edit`, and without them the remix is made without words.
 - A song without a score needs SheetSage2, as covers do. Remixes need Flash.
@@ -309,6 +311,18 @@ acemusic separate 71e7e6b0 --model bs-roformer-sw --again
 ```
 
 With one model installed, `--model` is not needed. A song that was separated before returns its stems at once; `--again`, or another `--model`, separates it again. `--cancel` stops a running separation, and the earlier stems stay. `--json` prints the stems, the sections and the time it took. The page's [Studio](APP.md#the-studio) opens the same stems.
+
+## Timed lyrics
+
+`lyrics` times the lyrics of a song in the library to its singing and writes them as an LRC file. It needs an installed [lyrics transcription model](AUDIOCPP.md), such as Qwen3-ASR.
+
+```sh
+acemusic lyrics 71e7e6b0                              # print the lines with their times
+acemusic lyrics 71e7e6b0 -o song.lrc                  # save them
+acemusic lyrics 71e7e6b0 --language Japanese --again  # listen again, in a given language
+```
+
+The model listens to the song once, to its voice alone when the song has stems; after that the times are there at once. The command says how many lines have a time and how many of these are estimated. `--json` prints the lines with `start` and `end` in seconds. [Lyrics in time with the song](APP.md#lyrics-in-time-with-the-song) describes the same on the page.
 
 ## Artwork
 
@@ -496,6 +510,7 @@ In **Settings** › **AI assistants**, one click gives this skill to ChatGPT, Cl
 | `ACEMUSIC_ABC2MIDI`, `ACEMUSIC_ABC2XML` | The score converters |
 | `ACEMUSIC_AUDIOCPP_SERVER` | Absolute path of your own [audio.cpp](AUDIOCPP.md) server program; used instead of the installed versions |
 | `ACEMUSIC_SD_CLI` | Path of your own `sd-cli` program for [artwork](SDCPP.md); used instead of the installed versions |
+| `ACEMUSIC_PI` | Path of your own [pi](https://github.com/earendil-works/pi) program for [online language models](APP.md#online-language-models); used instead of the installed version |
 | `ACEMUSIC_ALLOWED_HOSTS` | Host names, separated by commas, that the service also answers to, for a reverse proxy; read when the service starts |
 | `ACEMUSIC_AUDIO_IPC` | `file` passes audio between the model processes in files instead of shared memory; for a computer where shared memory causes trouble |
 | `ACEMUSIC_LOG_LEVEL` | How much the model processes log: `DEBUG`, `INFO` (default), `WARNING` or `ERROR` |
@@ -513,7 +528,7 @@ Settings are saved in `~/.config/acemusic/settings.json` (under `XDG_CONFIG_HOME
 | `acemusic: command not found` | The install directory, `~/.local/bin` by default, is not on `PATH`. Add it, or run the program by its full path. |
 | `ps` says the service is not running | Normal before the first song. `acemusic service start` starts it. |
 | The state stays `warming` | The models are loading. If nothing moves, read `~/.config/acemusic/service.log`. |
-| The state is `failed` | Read `service.log` and the logs in the songs folder's `logs/`; fix the cause before starting again. |
+| The state is `failed` | `acemusic ps --json` names the cause under `failure`. Settings that need less memory were already tried. Fix the cause, then start again; `service.log` and the logs in the songs folder's `logs/` say more. |
 | The models are not found | `acemusic download`, or `acemusic service start --models DIR` for a folder you already have |
 | A process was killed for memory | Stop other services that hold models, choose a smaller precision, or start with `--staged` |
 | `score` or `--cover` asks for SheetSage2 | Set it up as in [COVER.md](COVER.md) and check with `acemusic sheetsage2` |

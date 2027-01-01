@@ -204,7 +204,132 @@ def rocm_architecture():
 ENGINE_CHECK_SECONDS = 1.0
 
 
-class AceMusicFlashLoopLM(LMStages):
+class VllmEngine(LMStages):
+    """One vLLM engine in this process, for every language model: how it starts, answers, pauses and ends.
+
+    A model's class builds the engine's options and calls ``open``.
+    """
+
+    def open(self, options, *, async_stream=True):
+        """Start the engine: on an event loop of its own thread, or stepped by the caller."""
+        self.loop = None
+        # Read by `dead` while the engine is still starting.
+        self.engine = None
+        self.holding = Lock()
+        if async_stream:
+            from vllm.engine.arg_utils import AsyncEngineArgs
+            from vllm.v1.engine.async_llm import AsyncLLM
+
+            async def start():
+                return AsyncLLM.from_engine_args(AsyncEngineArgs(**options))
+
+            self.start_loop()
+            self.engine = self.call(start())
+        else:
+            from vllm import LLM
+
+            self.llm = LLM(**options)
+            self.engine = self.llm.llm_engine
+            self.max_batch = 1
+
+    def start_loop(self):
+        """Run the engine's event loop on a thread of its own, shared by every job's thread."""
+        self.loop = asyncio.new_event_loop()
+        self.loop_thread = Thread(target=self.loop.run_forever, name="vllm-loop", daemon=True)
+        self.loop_thread.start()
+
+    @property
+    def dead(self):
+        """Whether vLLM's engine process has stopped; every later request would fail as well."""
+        return self.loop is not None and bool(getattr(self.engine, "errored", False))
+
+    def call(self, awaitable):
+        """Await on the engine's loop from a job's thread and return the result.
+
+        When the engine process dies, vLLM fails the requests that wait for tokens but not its
+        utility calls such as pause_generation and resume_generation: those wait for a reply
+        that never comes, and the song, or the warm-up, then never ends (issue #187). The wait
+        is therefore taken in short steps and given up once the engine is dead. A slow call on
+        a live engine, such as the first step while kernels compile, still waits as long as it
+        needs.
+        """
+
+        async def wait():
+            return await awaitable
+
+        future = asyncio.run_coroutine_threadsafe(wait(), self.loop)
+        while True:
+            try:
+                return future.result(timeout=ENGINE_CHECK_SECONDS)
+            except (TimeoutError, FutureTimeoutError):
+                if self.dead:
+                    future.cancel()
+                    raise RuntimeError("The language model engine stopped; see lm.log for its error") from None
+
+    def hold(self):
+        """Between the coordinator's "pause" and "resume" messages, freeze the engine's requests.
+
+        ``keep`` mode leaves the requests, their sampler state and their KV cache in place, so
+        resuming continues the same token streams. A pause never outlasts PAUSE_LIMIT_SECONDS,
+        so a lost "resume" cannot hang a song. The pause holds the whole engine: of a group's
+        threads, the first to see it pauses the engine and the others wait for its resume.
+        """
+        now = perf_counter()
+        with self.holding:
+            if self.controls.hold.is_set():
+                self.call(self.engine.pause_generation(mode="keep", clear_cache=False))
+                try:
+                    self.controls.hold.wait_clear(timeout=PAUSE_LIMIT_SECONDS)
+                finally:
+                    self.call(self.engine.resume_generation())
+        self.paused_seconds += perf_counter() - now
+
+    def outputs(self, request_id, prompt, sampling, cancel):
+        """Read native vLLM outputs, with one shared stage protocol for both engines."""
+        if self.loop is not None:
+            iterator = self.engine.generate(prompt, sampling, request_id)
+            try:
+                while True:
+                    if cancel.exists():
+                        raise Paused
+                    if self.controls.hold.is_set():
+                        self.hold()
+                    try:
+                        yield self.call(anext(iterator))
+                    except StopAsyncIteration:
+                        return
+            finally:
+                self.call(iterator.aclose())
+                self.call(self.engine.abort(request_id))
+        else:
+            self.engine.add_request(request_id, prompt, sampling)
+            try:
+                while self.engine.has_unfinished_requests():
+                    if cancel.exists():
+                        raise Paused
+                    yield from self.engine.step()
+            finally:
+                if self.engine.has_unfinished_requests():
+                    # vLLM iterates request IDs. A bare string would cancel one character at a time.
+                    self.engine.abort_request([request_id])
+
+    def close(self):
+        """Stop the engine's worker processes and its event loop."""
+        if self.loop is not None:
+
+            async def shutdown():
+                # None when the engine failed to start.
+                if self.engine is not None:
+                    self.engine.shutdown()
+
+            self.call(shutdown())
+            self.loop.call_soon_threadsafe(self.loop.stop)
+            self.loop_thread.join(timeout=5)
+            if not self.loop.is_running():
+                self.loop.close()
+
+
+class AceMusicFlashLoopLM(VllmEngine):
     """Use the release's shared plan → ABC → music-token session protocol with a native vLLM engine.
 
     The AsyncLLM runs on an event loop of its own thread. A group's jobs each run ``LMStages.run``
@@ -245,7 +370,7 @@ class AceMusicFlashLoopLM(LMStages):
                 "logits processor interface. The reference build is 0.34.0rc1.dev1108."
             ) from exc
         from transformers import AutoTokenizer
-        from vllm import LLM, SamplingParams
+        from vllm import SamplingParams
         from vllm.platforms import current_platform
 
         from .lm_plugin import register
@@ -378,104 +503,7 @@ class AceMusicFlashLoopLM(LMStages):
             # The split embedding follows the stage of the request admitted last, so its
             # requests must not share a batch with another stage's.
             self.max_batch = 1
-        self.loop = None
-        # Read by `dead` while the engine is still starting.
-        self.engine = None
-        self.holding = Lock()
-        if async_stream:
-            from vllm.engine.arg_utils import AsyncEngineArgs
-            from vllm.v1.engine.async_llm import AsyncLLM
-
-            async def start():
-                return AsyncLLM.from_engine_args(AsyncEngineArgs(**options))
-
-            self.start_loop()
-            self.engine = self.call(start())
-        else:
-            self.llm = LLM(**options)
-            self.engine = self.llm.llm_engine
-            self.max_batch = 1
-
-    def start_loop(self):
-        """Run the engine's event loop on a thread of its own, shared by every job's thread."""
-        self.loop = asyncio.new_event_loop()
-        self.loop_thread = Thread(target=self.loop.run_forever, name="vllm-loop", daemon=True)
-        self.loop_thread.start()
-
-    @property
-    def dead(self):
-        """Whether vLLM's engine process has stopped; every later request would fail as well."""
-        return self.loop is not None and bool(getattr(self.engine, "errored", False))
-
-    def call(self, awaitable):
-        """Await on the engine's loop from a job's thread and return the result.
-
-        When the engine process dies, vLLM fails the requests that wait for tokens but not its
-        utility calls such as pause_generation and resume_generation: those wait for a reply
-        that never comes, and the song, or the warm-up, then never ends (issue #187). The wait
-        is therefore taken in short steps and given up once the engine is dead. A slow call on
-        a live engine, such as the first step while kernels compile, still waits as long as it
-        needs.
-        """
-
-        async def wait():
-            return await awaitable
-
-        future = asyncio.run_coroutine_threadsafe(wait(), self.loop)
-        while True:
-            try:
-                return future.result(timeout=ENGINE_CHECK_SECONDS)
-            except (TimeoutError, FutureTimeoutError):
-                if self.dead:
-                    future.cancel()
-                    raise RuntimeError("The language model engine stopped; see lm.log for its error") from None
-
-    def hold(self):
-        """Between the coordinator's "pause" and "resume" messages, freeze the engine's requests.
-
-        ``keep`` mode leaves the requests, their sampler state and their KV cache in place, so
-        resuming continues the same token streams. A pause never outlasts PAUSE_LIMIT_SECONDS,
-        so a lost "resume" cannot hang a song. The pause holds the whole engine: of a group's
-        threads, the first to see it pauses the engine and the others wait for its resume.
-        """
-        now = perf_counter()
-        with self.holding:
-            if self.controls.hold.is_set():
-                self.call(self.engine.pause_generation(mode="keep", clear_cache=False))
-                try:
-                    self.controls.hold.wait_clear(timeout=PAUSE_LIMIT_SECONDS)
-                finally:
-                    self.call(self.engine.resume_generation())
-        self.paused_seconds += perf_counter() - now
-
-    def outputs(self, request_id, prompt, sampling, cancel):
-        """Read native vLLM outputs, with one shared stage protocol for both engines."""
-        if self.loop is not None:
-            iterator = self.engine.generate(prompt, sampling, request_id)
-            try:
-                while True:
-                    if cancel.exists():
-                        raise Paused
-                    if self.controls.hold.is_set():
-                        self.hold()
-                    try:
-                        yield self.call(anext(iterator))
-                    except StopAsyncIteration:
-                        return
-            finally:
-                self.call(iterator.aclose())
-                self.call(self.engine.abort(request_id))
-        else:
-            self.engine.add_request(request_id, prompt, sampling)
-            try:
-                while self.engine.has_unfinished_requests():
-                    if cancel.exists():
-                        raise Paused
-                    yield from self.engine.step()
-            finally:
-                if self.engine.has_unfinished_requests():
-                    # vLLM iterates request IDs. A bare string would cancel one character at a time.
-                    self.engine.abort_request([request_id])
+        self.open(options, async_stream=async_stream)
 
     def sample(self, state: dict, *, seed: int, limit: int, cancel, emit):
         """Emit new IDs as soon as vLLM reports them and abort only this request."""
@@ -542,19 +570,7 @@ class AceMusicFlashLoopLM(LMStages):
         raise RuntimeError("vLLM finished without a terminal output")
 
     def close(self):
-        """Stop the engine's worker processes and its event loop."""
-        if self.loop is not None:
-
-            async def shutdown():
-                # None when the engine failed to start.
-                if self.engine is not None:
-                    self.engine.shutdown()
-
-            self.call(shutdown())
-            self.loop.call_soon_threadsafe(self.loop.stop)
-            self.loop_thread.join(timeout=5)
-            if not self.loop.is_running():
-                self.loop.close()
+        super().close()
         self._draft_checkpoint.close()
 
     def sampling_params(self, stage, seed, remaining, *, history=0, no_end=False):

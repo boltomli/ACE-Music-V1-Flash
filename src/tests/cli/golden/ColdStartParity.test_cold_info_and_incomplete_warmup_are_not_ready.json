@@ -89,14 +89,18 @@
    "current": null,
    "running": [],
    "queued": [],
-   "dit_window_frames": 768
+   "dit_window_frames": 768,
+   "failure": {
+    "cause": "warmup complete, expected [(0, 768), (512, 1280)], got []",
+    "kind": "other"
+   }
   }
  },
  {
   "path": "/api/sessions",
   "status": 503,
   "body": {
-   "error": "Model warmup failed; check the service log and restart"
+   "error": "Model warmup failed: warmup complete, expected [(0, 768), (512, 1280)], got []"
   }
  }
 ]

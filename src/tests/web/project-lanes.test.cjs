@@ -31,6 +31,12 @@ test('a clip catches on edges, then on beats where they are wide enough apart', 
   assert.equal(at(7.8), 7.8);
 });
 
+test('a length just under a full minute never reads 60 seconds', async () => {
+  const {clock} = await import(address(read('project-lanes.js', {'/project-compound.js': compound, '/project-edit.js': edit})));
+  assert.deepEqual([59.4, 59.5, 119.7, 125].map((seconds) => clock(seconds * RATE, 0)), ['0:59', '1:00', '2:00', '2:05']);
+  assert.deepEqual([59.94, 59.96, 60, 119.97].map((seconds) => clock(seconds * RATE)), ['0:59.9', '1:00.0', '1:00.0', '2:00.0']);
+});
+
 test('beats of a song follow its clip, cut and at another speed', async () => {
   const stand = (names) => address(names.map((name) => `export const ${name} = [];`).join(''));
   const {Scene} = await import(address(read('project-scene.js', {'/project-compound.js': compound, '/project-edit.js': edit, '/project-effects.js': stand(['effectOf']), '/visuals-edit.js': stand(['cutsOf', 'marks']), '/visuals-pictures.js': stand(['choose']), '/visuals-themes.js': stand(['THEMES'])})));

@@ -4,6 +4,8 @@ import os
 from pathlib import Path
 import sys
 
+from ..song_checkpoint import ARCHITECTURE as SONG_ARCHITECTURE
+
 PACKAGE = __package__
 AMD_ARCHITECTURE = "AceAmdFlashLoop"
 NATIVE_ARCHITECTURE = "AceNativeFlashLoop2"
@@ -114,6 +116,7 @@ def register():
 
     ModelRegistry.register_model(AMD_ARCHITECTURE, f"{PACKAGE}.lm_loop_rocm:AceAmdFlashLoop2")
     ModelRegistry.register_model(NATIVE_ARCHITECTURE, f"{PACKAGE}.lm_loop_native:AceNativeFlashLoop2")
+    ModelRegistry.register_model(SONG_ARCHITECTURE, "acemusic.backend.song_qwen:SongLanguageModel")
     # Every vLLM process that builds or loads the model runs this entry point, so a
     # platform-level quantization gate is lifted where the model is actually built.
     allow_musa_quantization()

@@ -4,7 +4,7 @@
 //! and one release of llama.cpp (`src/tools/llamacpp/write_catalog.py` writes it). Weights go
 //! into `llama.cpp/` in the models folder, the engine into a private folder of this program.
 //! The service starts and stops it (`daemon/writer.rs`).
-use crate::engine_archive::{Archive, fetch_archive, try_start};
+use crate::engine_archive::{Archive, START, fetch_archive, try_start};
 use crate::fetch::{self, Hub, Progress, RemoteFile, Source};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
@@ -72,8 +72,6 @@ struct Weight {
 static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../assets/writers.json")).expect("the pinned catalog")
 });
-
-static MEMORY: LazyLock<Option<u64>> = LazyLock::new(|| crate::hardware::detect().ram_bytes);
 
 pub fn model(id: &str) -> Result<&'static Model> {
     CATALOG
@@ -168,6 +166,65 @@ fn engine_in(root: &Path) -> Option<PathBuf> {
         .map(|(_, program)| program)
 }
 
+fn vulkan(name: &str) -> bool {
+    name.contains("ggml-vulkan")
+}
+
+/// Whether the engine reaches the graphics card through Vulkan.
+pub fn uses_vulkan() -> bool {
+    engine()
+        .and_then(|program| fs::read_dir(program.parent()?).ok())
+        .is_some_and(|files| {
+            files
+                .flatten()
+                .any(|file| file.file_name().to_str().is_some_and(vulkan))
+        })
+}
+
+/// The installed engine without its Vulkan library, for a graphics driver that crashes it. The
+/// driver is started even with `--device none`, as long as the library lies beside the program.
+pub fn engine_without_vulkan() -> Result<PathBuf> {
+    let program = engine().context("Install the writing model first")?;
+    without_vulkan(
+        program
+            .parent()
+            .context("The writing engine has no folder")?,
+    )
+}
+
+fn without_vulkan(folder: &Path) -> Result<PathBuf> {
+    let (root, name) = folder
+        .parent()
+        .zip(folder.file_name().and_then(|name| name.to_str()))
+        .context("The writing engine has no folder")?;
+    let target = root.join(format!("{name}-cpu"));
+    if target.join(EXECUTABLE).is_file() {
+        return Ok(target.join(EXECUTABLE));
+    }
+    let staging = root.join(format!(".{}", uuid::Uuid::new_v4().simple()));
+    fs::create_dir(&staging)?;
+    let result: Result<PathBuf> = (|| {
+        for file in fs::read_dir(folder)?.flatten() {
+            let name = file.file_name();
+            if name.to_str().is_some_and(vulkan) {
+                continue;
+            }
+            // The same files under a second name, where the disk can do that.
+            let to = staging.join(&name);
+            if fs::hard_link(file.path(), &to).is_err() {
+                fs::copy(file.path(), &to)?;
+            }
+        }
+        if target.exists() {
+            fs::remove_dir_all(&target)?;
+        }
+        fs::rename(&staging, &target)?;
+        Ok(target.join(EXECUTABLE))
+    })();
+    let _ = fs::remove_dir_all(&staging);
+    result.context("The writing engine could not be prepared for the processor")
+}
+
 fn archive() -> Result<&'static Archive> {
     let platform = format!("{}-{}", env::consts::OS, env::consts::ARCH);
     let archive = CATALOG.engine.get(&platform).with_context(|| {
@@ -247,7 +304,7 @@ fn too_large(id: &str, memory: Option<u64>) -> Option<String> {
 
 /// What Setup and Settings offer, in the fields of audio.cpp's cards.
 pub fn cards() -> Value {
-    let memory = *MEMORY;
+    let memory = crate::hardware::known().ram_bytes;
     let models: serde_json::Map<_, _> = CATALOG
         .models
         .iter()
@@ -281,14 +338,15 @@ pub fn check(ids: &[String]) -> Result<()> {
     if let Some(reason) = unsupported() {
         bail!(reason);
     }
-    if let Some(reason) = ids.iter().find_map(|id| too_large(id, *MEMORY)) {
+    let memory = crate::hardware::known().ram_bytes;
+    if let Some(reason) = ids.iter().find_map(|id| too_large(id, memory)) {
         bail!(reason);
     }
     Ok(())
 }
 
 /// Whether the engine in use is the user's own.
-fn own_engine() -> bool {
+pub fn own_engine() -> bool {
     env::var_os(ENGINE_VARIABLE).is_some_and(|value| !value.is_empty())
 }
 
@@ -372,7 +430,7 @@ fn install_engine(
             "The writing engine's archive holds no {EXECUTABLE}"
         );
         // Before gigabytes of weights are fetched for it.
-        try_start(ENGINE, &folder.join(EXECUTABLE))?;
+        try_start(ENGINE, &folder.join(EXECUTABLE), START, cancel)?;
         let target = root.join(tag);
         if target.exists() {
             // Left without its program, or it would have been used.
@@ -544,6 +602,40 @@ mod tests {
         fs::create_dir_all(&pinned).unwrap();
         fs::write(pinned.join(EXECUTABLE), "").unwrap();
         assert_eq!(engine_in(&root), Some(pinned.join(EXECUTABLE)));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_engine_for_a_broken_graphics_driver_has_everything_but_vulkan() {
+        let root = env::temp_dir().join(format!("acemusic-llama-{}", uuid::Uuid::new_v4()));
+        let folder = root.join(&CATALOG.pin);
+        fs::create_dir_all(&folder).unwrap();
+        for name in [
+            EXECUTABLE,
+            "ggml-vulkan.dll",
+            "libggml-vulkan.so",
+            "ggml-cpu.dll",
+        ] {
+            fs::write(folder.join(name), name).unwrap();
+        }
+        let program = without_vulkan(&folder).unwrap();
+        let names = |folder: &Path| {
+            let mut names: Vec<_> = fs::read_dir(folder)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(
+            names(program.parent().unwrap()),
+            ["ggml-cpu.dll", EXECUTABLE]
+        );
+        assert_eq!(without_vulkan(&folder).unwrap(), program);
+        // The complete one stays the engine, and nothing else is left behind.
+        assert_eq!(names(&folder).len(), 4);
+        assert_eq!(names(&root).len(), 2);
+        assert_eq!(engine_in(&root), Some(folder.join(EXECUTABLE)));
         fs::remove_dir_all(root).unwrap();
     }
 

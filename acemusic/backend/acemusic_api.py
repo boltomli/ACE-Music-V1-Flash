@@ -257,10 +257,9 @@ class Pipeline(WholeSong):
             if not isinstance(score, str) or not completed_abc_prefix(score):
                 raise ValueError("The musical score needs a K: header and at least one complete bar")
             # For a cover in another voice, as Flash moves it.
-            from ..cover.transpose import shift_vocal, transpose
+            from ..cover.transpose import for_voice
 
-            score = transpose(score.strip(), int(values.get("score_semitones") or 0))
-            score = shift_vocal(score, int(values.get("score_octaves") or 0))
+            score = for_voice(score.strip(), values)
             if len(score.encode()) > 200_000:
                 raise ValueError("The ACE Music API accepts a score of up to 200 KB")
             values = dict(values, abc=False, score=None)
@@ -346,6 +345,9 @@ class Pipeline(WholeSong):
             return task
         if not task or time() - task["created"] > KEY_LIFETIME:
             task = dict(key=str(uuid4()), created=time(), body=self.body(session.options))
+            # An earlier task failed after its beginning was played. The stream of this one is
+            # another recording, so it is heard once it is finished.
+            task["after"] = session.timeline.committed
             part = file.with_suffix(".tmp")
             with part.open("w", encoding="utf-8") as stream:
                 json.dump(task, stream, ensure_ascii=False)
@@ -384,6 +386,7 @@ class Pipeline(WholeSong):
     def finished(self, session, task):
         """Poll until the song is done, playing it meanwhile where that was asked for."""
         live, asked = None, None
+        wanted = session.options["streaming"] and not task.get("after")
         try:
             while not session.cancelled.is_set():
                 if asked is None or monotonic() - asked >= POLL:
@@ -391,7 +394,7 @@ class Pipeline(WholeSong):
                     asked = monotonic()
                     if state["status"] in ("succeeded", "failed"):
                         return state
-                    if state["status"] == "streaming" and live is None and session.options["streaming"]:
+                    if state["status"] == "streaming" and live is None and wanted:
                         try:
                             live = Live(self.open(state["result"]["songs"][0]["stream_url"]))
                         except (OSError, ValueError, KeyError, IndexError, TypeError) as error:

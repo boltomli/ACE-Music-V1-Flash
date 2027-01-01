@@ -1,5 +1,6 @@
 // What changes a picture that is there already: the effects, which lie on tracks of their own and
 // change everything under them, the masks of single clips, and the ways a layer mixes with those below.
+import {FILTERS, GRADE, GRADE_NAMES, setGrade} from "/project-color.js";
 
 /** The effects, in the order of the shelf. `plain` ones have no strength; `beat` ones move to the song at first. */
 export const EFFECTS = [
@@ -94,10 +95,10 @@ void main() { vec2 q = vec2(gl_VertexID & 1, gl_VertexID >> 1); vPlace = q; gl_P
 // A place is from 0 to 1 with 0 at the top left; what lies below is stored with its first line at the bottom.
 const FRAGMENT = `#version 300 es
 precision highp float;
-uniform sampler2D uBelow; uniform int uKind; uniform vec2 uFrame; uniform float uAmount, uShown, uTime, uBeat; uniform vec3 uLight;
+uniform sampler2D uBelow; uniform int uKind; uniform vec2 uFrame; uniform float uAmount, uShown, uTime, uBeat;
 in vec2 vPlace; out vec4 color;
 ${MASK}
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+${GRADE}
 // Inside a compound clip the picture below can be clear: "seen" is how much of it is there where it was read last.
 float seen;
 vec3 at(vec2 p) { p = 1. - abs(1. - abs(p)); vec4 c = textureLod(uBelow, vec2(p.x, 1. - p.y), 0.); seen = max(seen, c.a); return c.a > 0. ? c.rgb / c.a : c.rgb; }
@@ -111,7 +112,6 @@ vec3 soft(vec2 p, float radius) {
   all /= sum; seen = all.a;
   return all.a > 0. ? all.rgb / all.a : all.rgb;
 }
-float grey(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 void main() {
   vec2 p = vPlace, mid = p - .5; float a = uAmount, unit = uFrame.y / 1080., ratio = uFrame.x / uFrame.y, tick = floor(uTime * 12.), shown = uShown;
   // The ones that move or soften the picture come on by their strength; the others are laid over it.
@@ -156,12 +156,12 @@ void main() {
   else if (uKind == 18) c = at(p + vec2(sin(p.y * 14. + uTime * 3.), cos(p.x * 14. * ratio + uTime * 2.4)) * .025 * a);
   else if (uKind == 19) c = at(vec2(.5 - abs(mid.x), p.y));
   else if (uKind == 20) { vec2 q = mid * vec2(ratio, 1.); float parts = 3. + floor(a * 9.), wide = 3.14159265 / parts, turn = atan(q.y, q.x) + uTime * .12; turn = abs(mod(turn, 2. * wide) - wide); c = at(vec2(cos(turn), sin(turn)) * length(q) / vec2(ratio, 1.) + .5); }
-  c = (clamp(c, 0., 1.) * uLight.x - .5) * uLight.y + .5;
-  c = clamp(mix(vec3(grey(c)), c, uLight.z), 0., 1.);
+  if (uFinish.x > 0.) { vec2 e = max(1., 1.4 * unit) / uFrame; float kept = seen; c += (was * 4. - at(p + vec2(e.x, 0)) - at(p - vec2(e.x, 0)) - at(p + vec2(0, e.y)) - at(p - vec2(0, e.y))) * uFinish.x * 1.2; seen = kept; }
+  c = graded(clamp(c, 0., 1.), p, ratio, p * uFrame, unit);
   if (seen < 0.) seen = solid;
   color = mix(vec4(was * solid, solid), vec4(c * seen, seen), shown * masked(p * uFrame));
 }`;
-const NAMES = ["uBelow", "uKind", "uFrame", "uAmount", "uShown", "uTime", "uBeat", "uLight", ...MASK_NAMES];
+const NAMES = ["uBelow", "uKind", "uFrame", "uAmount", "uShown", "uTime", "uBeat", ...GRADE_NAMES, ...MASK_NAMES];
 
 /** Compile a program and find its uniforms. */
 export function programOf(gl, vertex, fragment, names) {
@@ -203,7 +203,7 @@ export class Effects {
   constructor(gl) { this.gl = gl; Object.assign(this, programOf(gl, VERTEX, FRAGMENT, NAMES)); }
 
   /** `below` is bound already. `seconds` counts from the start of the clip, `beat` is null for a steady move. */
-  draw({id, amount = 0.6, shown = 1, seconds = 0, beat = null, light = [1, 1, 1], mask = null}, width, height) {
+  draw({id, amount = 0.6, shown = 1, seconds = 0, beat = null, grade = {}, mask = null}, width, height) {
     const {gl, at} = this;
     gl.useProgram(this.program);
     gl.uniform1i(at.uBelow, 0);
@@ -211,21 +211,21 @@ export class Effects {
     gl.uniform2f(at.uFrame, width, height);
     gl.uniform1f(at.uAmount, amount); gl.uniform1f(at.uShown, shown); gl.uniform1f(at.uTime, seconds);
     gl.uniform1f(at.uBeat, beat ?? Math.exp(-4.5 * (seconds * 2 % 1)));
-    gl.uniform3f(at.uLight, ...light);
+    setGrade(gl, at, grade, seconds);
     setMask(gl, at, mask, {x: width / 2, y: height / 2, width, height, angle: 0});
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 }
 
-/** Every effect on one picture, small: a map from its id to a canvas. */
-export function examples(picture, width = 192, height = 108) {
+/** Every effect, or every filter, on one picture, small: a map from its id to a canvas. */
+export function examples(picture, {filters = false, width = 192, height = 108} = {}) {
   const page = new OffscreenCanvas(width, height), gl = page.getContext("webgl2", {alpha: false, preserveDrawingBuffer: true}), out = new Map();
   if (!gl) return out;
   gl.viewport(0, 0, width, height);
   new Below(gl).show(picture);
   const effects = new Effects(gl);
-  for (const {id} of EFFECTS) {
-    effects.draw({id, amount: 0.75, seconds: 1.04, beat: 0.8, light: id === "grade" ? [1.08, 1.25, 1.5] : [1, 1, 1]}, width, height);
+  for (const id of filters ? ["grade", ...Object.keys(FILTERS)] : EFFECTS.map((effect) => effect.id)) {
+    effects.draw({id: filters ? "grade" : id, amount: 0.75, seconds: 1.04, beat: 0.8, grade: id === "grade" ? {light: [1.08, 1.25, 1.5]} : filters ? {filter: {id, amount: 1}} : {}}, width, height);
     const small = Object.assign(document.createElement("canvas"), {width, height});
     small.getContext("2d").drawImage(page, 0, 0);
     out.set(id, small);

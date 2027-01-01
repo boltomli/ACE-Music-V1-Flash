@@ -20,7 +20,7 @@ use std::{
     collections::HashMap,
     fs,
     path::PathBuf,
-    sync::{Arc, atomic::Ordering},
+    sync::{Arc, Weak, atomic::Ordering},
     time::Duration,
 };
 use tokio::io::AsyncReadExt;
@@ -186,9 +186,13 @@ async fn shutdown(app: Arc<App>) {
     app.closing.store(true, Ordering::Release);
     // Process termination can wait for active inference; keep it off Tokio's IO threads.
     let _ = tokio::task::spawn_blocking(move || {
+        // The hidden browser waits for work in a request, which would hold the server open.
+        super::stage::close();
         app.pictures.stop();
         app.writer.stop();
         app.encoder.stop();
+        app.shop.stop();
+        app.local_ai.stop();
         app.engine().shutdown();
     })
     .await;
@@ -265,7 +269,7 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
     } else if path.ends_with("/video/edit") {
         super::visuals::EDIT_LIMIT
     } else if super::projects::project_path(&path)
-        .is_some_and(|(_, action)| matches!(action, "media" | "film"))
+        .is_some_and(|(_, action)| matches!(action, "media" | "film" | "sound"))
         || path.starts_with("/api/stage/")
         || path.ends_with("/video")
         || path.ends_with("/video/media")
@@ -273,9 +277,12 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
         super::visuals::PIECE_LIMIT
     } else if path == "/api/projects" || path.starts_with("/api/projects/") {
         super::projects::PATCH_LIMIT
-    } else if path.ends_with("/pictures") {
-        // Pictures to begin and end clips with can come with the request.
-        20_000_000
+    } else if path.ends_with("/pictures")
+        || ["/api/assistant", "/api/assistant/skills"].contains(&&*path)
+    {
+        // Pictures to begin and end clips with can come with the request, or those of a message,
+        // or the files of a skill.
+        24_000_000
     } else if path.ends_with("/cover") {
         // The cover route takes images of any size.
         usize::MAX
@@ -309,6 +316,9 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
         .get("Range")
         .and_then(|value| value.to_str().ok())
         .map(String::from);
+    // Who asked and went away takes this future along, and nothing in it is left.
+    let asker = Arc::new(());
+    let still_there = Arc::downgrade(&asker);
     let result = tokio::task::spawn_blocking(move || {
         dispatch(
             &app,
@@ -317,9 +327,11 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
             query,
             parts.headers,
             &bytes,
+            &still_there,
         )
     })
     .await;
+    drop(asker);
     match result {
         Ok(Ok(reply)) => reply.ranged(range).await,
         Ok(Err(error)) => {
@@ -332,7 +344,7 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
                 404
             } else if message.starts_with("Models are not ready")
                 || message == "The models are warming up"
-                || message == "Model warmup failed; check the service log and restart"
+                || message.starts_with("Model warmup failed")
                 || message.contains("executor is unavailable")
             {
                 503
@@ -424,6 +436,7 @@ fn dispatch(
     query: HashMap<String, String>,
     headers: HeaderMap,
     body: &[u8],
+    asker: &Weak<()>,
 ) -> Result<Reply> {
     if method == "GET"
         && let Some((media, bytes)) = static_file(path)
@@ -446,7 +459,7 @@ fn dispatch(
         && !path.ends_with("/video/media")
         && !path.ends_with("/stems/references")
         && !super::projects::project_path(path)
-            .is_some_and(|(_, action)| matches!(action, "media" | "film"))
+            .is_some_and(|(_, action)| matches!(action, "media" | "film" | "sound"))
         && path != "/api/library/upload"
         && !path.starts_with("/api/stage/")
     {
@@ -474,6 +487,9 @@ fn dispatch(
         if let Some((id, "captions")) = super::projects::project_path(path) {
             return super::project_captions::route(app, method, id, &data);
         }
+        if let Some((id, "sound")) = super::projects::project_path(path) {
+            return super::projects::sound(app, method, id, &query, body);
+        }
         let resolve = |source: &serde_json::Value| project_source(app, path, source);
         return super::projects::route(
             &app.projects(),
@@ -496,18 +512,7 @@ fn dispatch(
                    "readiness": info["readiness"], "seconds": info["warmup_seconds"]})
         }
         ("POST", "/api/model/wake") => {
-            let _admission = app.admission.lock().unwrap();
-            if app.profiles.lock().unwrap().active() || app.closing.load(Ordering::Acquire) {
-                bail!("Model device is busy");
-            }
-            if app.info.lock().unwrap()["readiness"] == "cold" {
-                app.info.lock().unwrap()["readiness"] = json!("warming");
-                app.make_way();
-                if let Err(error) = app.engine().call("wake", json!({})) {
-                    app.info.lock().unwrap()["readiness"] = json!("failed");
-                    return Err(error);
-                }
-            }
+            app.wake()?;
             json!({"accepted":true})
         }
         ("GET", "/api/logs") => {
@@ -571,6 +576,28 @@ fn dispatch(
             .unwrap()
             .stop(data["id"].as_str().context("Missing profile ID")?)?,
         ("GET", "/api/launch") => app.launch.clone(),
+        ("POST", "/api/launch") => {
+            // Forget that the recommended configuration once did not start, and try it again.
+            let _admission = app.admission.lock().unwrap();
+            if data["recommended"] != true {
+                bail!("Nothing to change");
+            }
+            if app.profiles.lock().unwrap().active() {
+                bail!("A performance profile is running");
+            }
+            if app.closing.load(Ordering::Acquire) {
+                bail!("Service is shutting down");
+            }
+            super::fallback::remember(&app.conditions, None);
+            *app.next.lock().unwrap() = Some(super::fallback::Attempt::recommended(
+                app.conditions.clone(),
+            ));
+            app.restart.store(true, Ordering::Release);
+            app.closing.store(true, Ordering::Release);
+            let mut reply = Reply::json(json!({"restarting":true}))?;
+            reply.status = 202;
+            return Ok(reply);
+        }
         ("GET", "/api/export/formats") => export_formats(),
         ("POST", "/api/archives") => super::archive::make(app, &data)?,
         ("GET", path) if path.starts_with("/api/archives/") => {
@@ -580,6 +607,19 @@ fn dispatch(
         ("POST", "/api/assistants") => super::assistants::change(&data)?,
         ("GET", "/api/language") => super::local_ai::models(app),
         ("POST", "/api/language") => super::local_ai::configure(app, &data)?,
+        ("GET", "/api/language/providers") => super::language_providers::overview(app)?,
+        ("POST", "/api/language/providers") => {
+            super::language_providers::configure(app, &data, || asker.strong_count() == 0)?
+        }
+        ("GET", "/api/assistant/talks") => super::local_ai::list(app),
+        ("GET", "/api/assistant/skills") => super::own_skills::overview(),
+        ("POST", "/api/assistant/skills") => super::own_skills::change(&data)?,
+        ("GET", "/api/assistant/picture") => {
+            return Ok(match super::local_ai::picture(app, &query) {
+                Some(file) => Reply::file(file, "image/jpeg", false),
+                None => Reply::http_error(404),
+            });
+        }
         ("GET", "/api/assistant") => super::local_ai::talk(app, &query)?,
         ("POST", "/api/assistant") => super::local_ai::say(app, &data)?,
         ("GET", "/api/pictures") => super::pictures::overview(app)?,
@@ -587,41 +627,17 @@ fn dispatch(
         ("POST", "/api/pictures") => super::pictures::configure(app, &data)?,
         ("GET", "/api/encoder") => super::encoder::overview(app)?,
         ("POST", "/api/encoder") => super::encoder::configure(app, &data)?,
-        ("GET", "/api/models/installed") => {
-            // Recheck the service's directory on demand. A user can add weights
-            // while this process is running. Never accept a path from the page.
-            let root = PathBuf::from(
-                app.settings.lock().unwrap()["models"]
-                    .as_str()
-                    .context("Missing models directory")?,
-            );
-            let found = acemusic::models::inspect(&root, None);
-            let flash = if app.launch["recommended"]["runtime"] == "mlx" {
-                found.mlx_ready(app.launch_options["bits"].as_str())
-            } else {
-                !found.precisions.is_empty()
-            };
-            // Setup may prepare a shared environment on first launch. A quick
-            // switch must already pass the service's runtime checks.
-            let yue2 = found.weights.yue2 && acemusic::addons::check_yue2(&root).is_ok();
-            let step10 = found.weights.step10 && acemusic::addons::check_step10(&root).is_ok();
-            let step15 = if !found.step15.is_empty()
-                && acemusic::runtime::Profile::Step15.preferred().available()
-            {
-                found.step15
-            } else {
-                Vec::new()
-            };
-            let mut inventory = json!({
-                "flash": flash && found.dit && found.decoder,
-                "yue2": yue2,
-                "step10": step10,
-                "step15": step15,
-                "api": acemusic::online::songs(),
-            });
-            super::audiocpp::inventory(&mut inventory, &root);
-            inventory
+        ("GET", "/api/models") => super::shop::overview(app)?,
+        ("POST", "/api/models") => {
+            let value = super::shop::configure(app, &data)?;
+            let restarting = value["restarting"] == true;
+            let mut reply = Reply::json(value)?;
+            if restarting {
+                reply.status = 202;
+            }
+            return Ok(reply);
         }
+        ("GET", "/api/models/installed") => super::switch::installed(app)?,
         // Lets a client tell this service from another program on the same port.
         ("GET", "/api/identity") => {
             json!({"service": "acemusic", "version": env!("CARGO_PKG_VERSION"),
@@ -708,192 +724,7 @@ fn dispatch(
             }
         }
         ("POST", "/api/settings") => {
-            let _admission = app.admission.lock().unwrap();
-            if app.profiles.lock().unwrap().active() {
-                bail!("A performance profile is running");
-            }
-            // A settings request arriving after shutdown must not turn that exit
-            // into a restart or change the saved directories during cleanup.
-            if app.closing.load(Ordering::Acquire) {
-                bail!("Service is shutting down");
-            }
-            let expand = |name: &str| -> Result<PathBuf> {
-                let path = data
-                    .get(name)
-                    .with_context(|| format!("'{name}'"))?
-                    .as_str()
-                    .context("expected str, bytes or os.PathLike object")?;
-                Ok(if path == "~" {
-                    crate::service::home()
-                } else if let Some(relative) = path.strip_prefix("~/") {
-                    crate::service::home().join(relative)
-                } else {
-                    PathBuf::from(path)
-                })
-            };
-            let models = expand("models")?;
-            let audio = expand("audio")?;
-            let mut launch = data
-                .get("launch")
-                .filter(|value| !value.is_null())
-                .map(acemusic::settings::checked_launch)
-                .transpose()?;
-            // Older clients may only edit the directories or Flash tuning.
-            if let Some(next) = &mut launch {
-                for key in [
-                    "model",
-                    "step_lm",
-                    "step_dit",
-                    "step_vae",
-                    "audiocpp",
-                    "audiocpp_version",
-                    "api_model",
-                ] {
-                    if next.get(key).is_none()
-                        && let Some(saved) = app.launch["saved"].get(key)
-                    {
-                        next[key] = saved.clone();
-                    }
-                }
-            }
-            let requested = if app.launch["model_source"] == "cli" {
-                &app.launch
-            } else {
-                launch.as_ref().unwrap_or(&app.launch)
-            };
-            let selection = requested.clone();
-            let requested = &selection;
-            let step = acemusic::addons::Step15::from_launch(requested)?;
-            let native = requested["model"] == "yue2";
-            let step10 = requested["model"] == acemusic::addons::STEP10_MODEL;
-            let audio_cpp = requested["model"] == "audiocpp";
-            let api = requested["model"] == acemusic::addons::API_MODEL;
-            let api_model = |launch: &Value| {
-                launch["api_model"]
-                    .as_str()
-                    .unwrap_or(acemusic::addons::API_VERSIONS[0])
-                    .to_owned()
-            };
-            let changed_backend = api != (app.launch["model"] == acemusic::addons::API_MODEL)
-                || (api && api_model(requested) != api_model(&app.launch))
-                || audio_cpp != (app.launch["model"] == "audiocpp")
-                || (audio_cpp
-                    && (requested["audiocpp"] != app.launch["audiocpp"]
-                        || requested["audiocpp_version"]
-                            .as_str()
-                            .unwrap_or(super::audiocpp::PIN)
-                            != app.launch["audiocpp_version"].as_str().unwrap_or_default()));
-            let changing_model = changed_backend
-                || step10 != (app.launch["model"] == acemusic::addons::STEP10_MODEL)
-                || native != (app.launch["model"] == "yue2")
-                || step != acemusic::addons::Step15::from_launch(&app.launch)?;
-            // An omitted adapter keeps the current one during unrelated settings edits.
-            // Changing model drops it. Explicit null always unloads, even after file deletion.
-            let edits = |slot: &str| data["launch"].get(slot).is_some();
-            let edit_lora = edits("lora") || edits("dit_lora");
-            if edit_lora && app.launch["model_source"] == "cli" {
-                bail!("This service uses command-line model settings. Restart it with --lora");
-            }
-            if let Some(next) = &mut launch {
-                for (slot, strength) in acemusic::settings::LORA_SLOTS {
-                    if !changing_model && !edits(slot) {
-                        for key in [slot, strength] {
-                            if let Some(saved) = app.launch["saved"].get(key) {
-                                next[key] = saved.clone();
-                            }
-                        }
-                    } else if let Some(path) = next[slot].as_str() {
-                        let path = path
-                            .strip_prefix("~/")
-                            .map(|p| crate::service::home().join(p))
-                            .unwrap_or_else(|| PathBuf::from(path));
-                        if !path.is_absolute()
-                            || !(path.is_dir()
-                                || (path.is_file()
-                                    && path.extension().is_some_and(|e| e == "safetensors")))
-                        {
-                            bail!(
-                                "Choose an existing local LoRA .safetensors file or adapter folder"
-                            );
-                        }
-                        next[slot] = json!(crate::service::canonical(path)?);
-                    }
-                }
-            }
-            if api {
-                // Nothing to look for in the folder of the models.
-                if changing_model && !acemusic::online::songs_ready() {
-                    bail!("Enter an ACE Music API key first");
-                }
-            } else if audio_cpp {
-                super::audiocpp::resolve(
-                    &models,
-                    requested["audiocpp"]
-                        .as_str()
-                        .context("Choose an audio.cpp model")?,
-                    requested["audiocpp_version"]
-                        .as_str()
-                        .unwrap_or(super::audiocpp::PIN),
-                )?;
-            } else if let Some(recipe) = step {
-                recipe.check(&models)?;
-            } else if step10 {
-                acemusic::addons::check_step10(&models)?;
-            } else if native {
-                acemusic::addons::check_yue2(&models)?;
-            } else if changing_model && app.launch["recommended"]["runtime"] == "mlx" {
-                let found = acemusic::models::inspect(&models, None);
-                if !found.mlx_ready(app.launch_options["bits"].as_str()) {
-                    bail!(
-                        "The models directory must contain an MLX language model, drafter, dit and decoder"
-                    );
-                }
-            } else if !acemusic::plan::Precision::ALL
-                .into_iter()
-                .map(|precision| precision.directory())
-                .chain(acemusic::fetch::MLX_FOLDERS)
-                .any(|name| models.join(name).is_dir())
-                || !models.join("dit").is_dir()
-                || !models.join("decoder").is_dir()
-            {
-                bail!("The models directory must contain the lm, dit and decoder folders");
-            }
-            let changing_model = changing_model || edit_lora;
-            if !app.current_group()?.is_empty() {
-                bail!("A song is being generated; change the directories when it has finished");
-            }
-            fs::create_dir_all(&audio)?;
-            let mut values = json!({"models":crate::service::canonical(models)?,"audio":crate::service::canonical(audio)?});
-            // The launch choices are optional: a request without them leaves them as saved.
-            if let Some(checked) = launch {
-                let next_depth = checked["loop_depth"].as_u64().unwrap_or(2);
-                // The existing store restores songs on restart, but never replays its queue.
-                if (changing_model || app.launch["loop_depth"] != next_depth)
-                    && app
-                        .store
-                        .lock()
-                        .unwrap()
-                        .jobs()?
-                        .iter()
-                        .any(|job| job.enqueued)
-                {
-                    if changing_model {
-                        bail!("Wait for queued songs to finish before changing models");
-                    }
-                    bail!("Wait for queued songs to finish before changing loop depth");
-                }
-                values["launch"] = checked;
-            }
-            if changing_model && app.info.lock().unwrap()["readiness"] == "ready" {
-                // The old directories may have been provided on the command line.
-                let previous = json!({"models":app.launch_options["models"],
-                    "audio":app.launch_options["out"], "launch":app.launch["saved"]});
-                acemusic::settings::ModelSwitch::save(&values, &previous)?;
-            } else {
-                write_settings(&values)?;
-            }
-            app.restart.store(true, Ordering::Release);
-            app.closing.store(true, Ordering::Release);
+            super::switch::change(app, &data, || {})?;
             let mut reply = Reply::json(json!({"restarting":true}))?;
             reply.status = 202;
             return Ok(reply);
@@ -967,6 +798,7 @@ fn dispatch(
             // 202: the reload is accepted at once; /api/info reports readiness as it changes.
             let reloading = app.clone();
             std::thread::spawn(move || {
+                reloading.clear_writers();
                 match reloading.engine().call("initialize", data) {
                     // The width that loaded is kept for the next start. A failed reload
                     // restores the previous width, and that one is what is saved.
@@ -1032,6 +864,9 @@ fn session_route(
     }
     if super::stems::valid_action(action) {
         return super::stems::route(app, method, id, action, &data);
+    }
+    if super::timed_lyrics::valid_action(action) {
+        return super::timed_lyrics::route(app, method, id, action, &data);
     }
     if super::pictures::valid_action(action) {
         let turn = query.get("turn").and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -1281,8 +1116,7 @@ fn session_route(
                 {
                     bail!("Install SheetSage2 first");
                 }
-                app.writer.make_way();
-                let _held = app.pictures.hold();
+                let _held = app.take_card();
                 let result = app.engine().call(
                     "score",
                     json!({
@@ -1396,7 +1230,9 @@ pub(super) fn session_path(path: &str) -> Option<(&str, &str)> {
             (id, action)
         }
         Some((id, action))
-            if super::stems::valid_action(action) || super::pictures::valid_action(action) =>
+            if super::stems::valid_action(action)
+                || super::pictures::valid_action(action)
+                || super::timed_lyrics::valid_action(action) =>
         {
             (id, action)
         }

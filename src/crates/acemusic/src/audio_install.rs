@@ -81,9 +81,21 @@ impl Asset {
 }
 
 pub fn asset() -> Result<Option<Asset>> {
-    let Some(folder) = resources() else {
-        return Ok(None);
-    };
+    resources().map_or(Ok(None), |folder| packed(&folder))
+}
+
+/// The second engine of the app, for graphics cards: the same revision built with Vulkan. It
+/// lies beside the first one, which goes on working when a graphics driver breaks this one.
+pub fn graphics_asset() -> Result<Option<Asset>> {
+    graphics_resources().map_or(Ok(None), |folder| packed(&folder))
+}
+
+/// Its own `download.json` and `build.json`. The rest it shares with the first engine.
+pub fn graphics_resources() -> Option<PathBuf> {
+    resources().map(|folder| folder.join("graphics"))
+}
+
+fn packed(folder: &Path) -> Result<Option<Asset>> {
     let path = folder.join("download.json");
     if !path.try_exists()? {
         return Ok(None);
@@ -100,16 +112,18 @@ pub fn asset() -> Result<Option<Asset>> {
 /// Whether `folder` holds an engine that does what the app's own does. Every release compiles
 /// the same revision again and gets another checksum; its description, its notices (which
 /// name the patches) and its model specs say whether anything about it has changed.
-pub fn same_engine(folder: &Path, catalog: &Path) -> bool {
-    let same = |name: &str| {
-        fs::read(folder.join(name))
-            .is_ok_and(|bytes| fs::read(catalog.join(name)).is_ok_and(|own| own == bytes))
+/// `build` is the description to look for: the first engine's, or the one for graphics cards.
+pub fn same_engine(folder: &Path, catalog: &Path, build: &Path) -> bool {
+    let equal = |name: &str, own: &Path| {
+        fs::read(folder.join(name)).is_ok_and(|bytes| fs::read(own).is_ok_and(|own| own == bytes))
     };
+    let same = |name: &str| equal(name, &catalog.join(name));
     let server = folder.join(SERVER);
     !folder.is_symlink()
         && !server.is_symlink()
         && server.is_file()
-        && ["build.json", "NOTICES.audio.cpp"].into_iter().all(same)
+        && equal("build.json", build)
+        && same("NOTICES.audio.cpp")
         && fs::read_dir(catalog.join("model_specs")).is_ok_and(|specs| {
             specs.flatten().all(|spec| {
                 let name = spec.file_name();
@@ -120,11 +134,62 @@ pub fn same_engine(folder: &Path, catalog: &Path) -> bool {
 }
 
 /// An engine installed by an earlier version, or built here, that this app can go on using.
-pub fn earlier_engine(root: &Path, catalog: &Path) -> Option<PathBuf> {
+pub fn earlier_engine(root: &Path, catalog: &Path, build: &Path) -> Option<PathBuf> {
     let managed = fs::read_dir(root.join(".managed").join(PIN));
     std::iter::once(root.join(PIN))
         .chain(managed.into_iter().flatten().flatten().map(|e| e.path()))
-        .find(|folder| same_engine(folder, catalog))
+        .find(|folder| same_engine(folder, catalog, build))
+}
+
+/// The installed engine for graphics cards, when this computer can start it.
+pub fn graphics_engine() -> Option<PathBuf> {
+    if !vulkan_loader() {
+        return None;
+    }
+    let asset = graphics_asset().ok()??;
+    let build = graphics_resources()?.join("build.json");
+    let own = asset.alternate(&directory());
+    let catalog = resources()?;
+    let folder = if same_engine(&own, &catalog, &build) {
+        own
+    } else {
+        earlier_engine(&directory(), &catalog, &build)?
+    };
+    Some(folder.join(SERVER))
+}
+
+/// The engine for graphics cards where there is a card for it and it is not installed yet.
+pub fn graphics_pending() -> Option<Asset> {
+    static CARD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let asset = graphics_asset().ok()??;
+    let card = *CARD.get_or_init(|| vulkan_loader() && crate::hardware::graphics_card());
+    (card && graphics_engine().is_none()).then_some(asset)
+}
+
+/// The system's part of Vulkan, which comes with the graphics driver. The engine does not
+/// start without it.
+#[cfg(windows)]
+fn vulkan_loader() -> bool {
+    env::var_os("SystemRoot").is_some_and(|root| {
+        PathBuf::from(root)
+            .join("System32")
+            .join("vulkan-1.dll")
+            .is_file()
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn vulkan_loader() -> bool {
+    // SAFETY: a constant name; the library is only opened and closed again.
+    unsafe {
+        let library = libc::dlopen(c"libvulkan.so.1".as_ptr(), libc::RTLD_LAZY);
+        !library.is_null() && libc::dlclose(library) == 0
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn vulkan_loader() -> bool {
+    false
 }
 
 pub fn executable(version: &str) -> PathBuf {
@@ -135,7 +200,9 @@ pub fn executable(version: &str) -> PathBuf {
             if alternate.is_file() {
                 return alternate;
             }
-            if let Some(folder) = resources().and_then(|own| earlier_engine(&root, &own)) {
+            if let Some(folder) =
+                resources().and_then(|own| earlier_engine(&root, &own, &own.join("build.json")))
+            {
                 return folder.join(SERVER);
             }
         } else if let Ok(exe) = env::current_exe()
@@ -177,7 +244,7 @@ pub fn vad_model(server: &Path) -> Option<PathBuf> {
 pub fn check(asset: &Asset, server: &Path) -> Result<()> {
     if let (Some(folder), Some(own)) = (server.parent(), resources())
         && folder != asset.alternate(&directory())
-        && same_engine(folder, &own)
+        && same_engine(folder, &own, &own.join("build.json"))
     {
         return Ok(());
     }
@@ -209,20 +276,50 @@ mod tests {
             fs::write(place.join("NOTICES.audio.cpp"), "patch 1").unwrap();
             fs::write(place.join("model_specs/a.json"), "{}").unwrap();
         }
-        assert_eq!(earlier_engine(&root, &own), None, "no program yet");
+        assert_eq!(
+            earlier_engine(&root, &own, &own.join("build.json")),
+            None,
+            "no program yet"
+        );
         fs::write(earlier.join(SERVER), "compiled another time").unwrap();
-        assert_eq!(earlier_engine(&root, &own), Some(earlier.clone()));
+        assert_eq!(
+            earlier_engine(&root, &own, &own.join("build.json")),
+            Some(earlier.clone())
+        );
         for name in ["build.json", "NOTICES.audio.cpp", "model_specs/a.json"] {
             let text = fs::read(own.join(name)).unwrap();
             fs::write(own.join(name), "changed").unwrap();
-            assert_eq!(earlier_engine(&root, &own), None, "{name}");
+            assert_eq!(
+                earlier_engine(&root, &own, &own.join("build.json")),
+                None,
+                "{name}"
+            );
             fs::write(own.join(name), text).unwrap();
         }
         fs::write(own.join("model_specs/new.json"), "{}").unwrap();
         assert_eq!(
-            earlier_engine(&root, &own),
+            earlier_engine(&root, &own, &own.join("build.json")),
             None,
             "a model it does not know"
+        );
+        fs::remove_file(own.join("model_specs/new.json")).unwrap();
+
+        // The engine for graphics cards is the same but for its description. Neither is taken
+        // for the other.
+        let build = own.join("graphics.json");
+        fs::write(&build, "{\"revision\": \"1\", \"backend\": \"vulkan\"}").unwrap();
+        assert_eq!(earlier_engine(&root, &own, &build), None);
+        let graphics = root.join(".managed").join(PIN).join("b".repeat(64));
+        fs::create_dir_all(graphics.join("model_specs")).unwrap();
+        fs::copy(&build, graphics.join("build.json")).unwrap();
+        for name in ["NOTICES.audio.cpp", "model_specs/a.json"] {
+            fs::copy(own.join(name), graphics.join(name)).unwrap();
+        }
+        fs::write(graphics.join(SERVER), "with Vulkan").unwrap();
+        assert_eq!(earlier_engine(&root, &own, &build), Some(graphics));
+        assert_eq!(
+            earlier_engine(&root, &own, &own.join("build.json")),
+            Some(earlier)
         );
     }
 }

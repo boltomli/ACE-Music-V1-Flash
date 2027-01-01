@@ -25,6 +25,8 @@ pub(super) struct Request<'a> {
     pub(super) caption: &'a str,
     pub(super) lyrics: &'a str,
     pub(super) instrumental: bool,
+    /// Beats a minute of the song that is covered, which a description must not change by itself.
+    tempo: Option<f64>,
     /// The user reads the description and goes on writing it, so it keeps their language.
     own_words: bool,
     /// The language of the page, for ideas in Latin letters.
@@ -49,6 +51,7 @@ impl<'a> Request<'a> {
             caption: text("caption"),
             lyrics: text("lyrics"),
             instrumental,
+            tempo: data["tempo"].as_f64().filter(|bpm| *bpm > 0.0),
             own_words: data["want"] == "caption",
             locale: text("locale"),
         })
@@ -105,6 +108,12 @@ Answer with nothing but the lyrics, in {language}."
         let mut message = self.idea.to_owned();
         if self.instrumental {
             message.push_str("\n\nThe song is an instrumental: say so, and name no voice.");
+        }
+        if let (Some(bpm), Want::Caption) = (self.tempo, self.want) {
+            message.push_str(&format!(
+                "\n\nThe tempo is {} BPM unless the user names another.",
+                bpm.round()
+            ));
         }
         // Last, so that nothing else is taken for a line of the lyrics.
         for (name, text) in [("description", self.caption), ("lyrics", self.lyrics)] {
@@ -408,6 +417,9 @@ mod tests {
         let quiet = Request::read("雨天", &data).unwrap();
         assert!(quiet.message().contains("instrumental"));
         assert!(quiet.rules().contains(ENGLISH));
+        let data = json!({"want": "caption", "tempo": 73.6});
+        let cover = Request::read("Jazz", &data).unwrap();
+        assert!(cover.message().contains("The tempo is 74 BPM unless"));
         // Somebody who expands their own description goes on reading it.
         let data = json!({"want": "caption"});
         let expanded = Request::read("城市流行，女声", &data).unwrap();

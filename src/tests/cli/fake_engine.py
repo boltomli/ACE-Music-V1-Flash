@@ -23,6 +23,8 @@ info = dict(
     sampling_defaults={},
     warmup_seconds=0,
 )
+if os.environ.get("ACEMUSIC_DEFER_MODELS") == "1":
+    info["readiness"] = "cold"
 if os.environ.get("FAKE_MODEL"):
     info["model"] = os.environ["FAKE_MODEL"]
 # Model-switch tests opt in by preparing a fake YuE2 checkpoint.
@@ -38,9 +40,19 @@ if "--dit-lora" in sys.argv:
     path = Path(sys.argv[sys.argv.index("--dit-lora") + 1])
     scale = float(sys.argv[sys.argv.index("--dit-lora-scale") + 1])
     info["dit_lora"] = dict(name=path.stem, scale=scale, sha256="def")
+# Failures of the next starts, one for each: {"cause": …} is told, {"dies": …} is only in the log.
+failures = out.parent / "warmup-failures.json"
+if failures.exists() and (left := json.loads(failures.read_text())):
+    failing = left.pop(0)
+    failures.write_text(json.dumps(left))
+    info["readiness"] = "warming"
+else:
+    failing = None
 lock = threading.Lock()
 active = {}
 threads = []
+# Studio tasks by the ID the service gave them, which is what a cancel names.
+track_stops = {}
 
 
 def send(value):
@@ -69,6 +81,14 @@ def run(spec):
         os._exit(9)
     if spec["options"]["caption"] == "progress":
         fact("progress", data=dict(event="generation_progress", stage="first_window", current=128, total=384))
+    if spec["options"]["caption"] == "lost":
+        checkpoint = f"compute-{spec['attempt']}.npz"
+        (root / spec["id"] / checkpoint).write_text("fake checkpoint")
+        fact("checkpoint", file=checkpoint, samples=0)
+        fact("progress", data=dict(event="error", message="The connection was lost"))
+        time.sleep(1)
+        fact("finished", outcome="paused")
+        return
     event = active[spec["id"]]
     event.wait(spec["options"].get("duration", 0.3))
     checkpoint = f"compute-{spec['attempt']}.npz"
@@ -126,8 +146,62 @@ def finish_warmup():
     send(dict(kind="capabilities", data=info))
 
 
+def track_work(message):
+    """The stems of a song, or what a model makes of one of them: files with nothing to hear in them."""
+    op, data = message["op"], message["data"]
+    folder = root / data["id"]
+    stopped = track_stops[data["job"]].wait(float(os.environ.get("FAKE_TRACK_SECONDS", 0)))
+    sound = {"peak": 0.5, "rms": 0.1}
+    kind = data["recipe"]["kind"]
+    if stopped or os.environ.get("FAKE_TRACK_FAIL") == kind:
+        send(dict(request=message["request"], error="The model ran out of memory"))
+        return
+    if op == "separate":
+        names = ("vocals", "drums", "bass", "other")
+        (folder / data["folder"]).mkdir()
+        for name in names:
+            (folder / data["folder"] / f"{name}.opus").write_bytes(name.encode())
+        stems = [{"name": name, **sound} for name in names]
+        result = {"stems": stems, "scale": 1, "gain": 1, "sections": [], "seconds": 0.1, "duration": 0.1}
+    elif kind in ("midi", "asr"):
+        place = folder / {"midi": "notes", "asr": "lyrics"}[kind]
+        place.mkdir(exist_ok=True)
+        part = {"name": "Voice", "notes": [{"start": 0, "end": 1, "pitch": 60}]}
+        lines = [{"start": 0.5, "end": 2, "text": "Hello"}, {"start": 65.25, "end": 67, "text": "again"}]
+        words = [{"word": "Hello", "start": 0.5, "end": 2}, {"word": "again", "start": 65.25, "end": 67}]
+        heard = {"language": "English", "model": data["model"], "lines": lines, "words": words}
+        written = {"parts": [part]} if kind == "midi" else heard
+        (place / f"{data['track']}.json").write_text(json.dumps(written))
+        if kind == "midi":
+            (place / f"{data['track']}.mid").write_bytes(b"MThd")
+        result = {"seconds": 0.1}
+    else:
+        (folder / "stems" / f"{data['output']}.opus").write_text(json.dumps(data))
+        result = {"name": data["output"], **sound, "seconds": 0.1}
+    send(dict(request=message["request"], result=result))
+
+
+def wake():
+    """The models are loaded only now that somebody needs them."""
+    time.sleep(0.5)
+    cause = os.environ.get("FAKE_WAKE_FAIL")
+    info.update(readiness="failed", cause=cause) if cause else info.update(readiness="ready")
+    send(dict(kind="capabilities", data=info))
+
+
+def fail_warmup():
+    time.sleep(0.2)
+    if "dies" in failing:
+        print(failing["dies"], file=sys.stderr, flush=True)
+        os.abort()
+    info.update(readiness="failed", cause=failing["cause"])
+    send(dict(kind="capabilities", data=info))
+
+
 send(dict(kind="capabilities", data=info))
-if os.environ.get("FAKE_WARMUP_GATE"):
+if failing:
+    threading.Thread(target=fail_warmup, daemon=True).start()
+elif os.environ.get("FAKE_WARMUP_GATE"):
     threading.Thread(target=finish_warmup, daemon=True).start()
 for line in sys.stdin:
     message = json.loads(line)
@@ -196,6 +270,9 @@ for line in sys.stdin:
         elif op == "export":
             (root / data["id"] / data["file"]).write_bytes(f"{data['format']} of {data['samples']}".encode())
             result = {}
+        elif op == "convert":
+            Path(data["file"]).write_bytes(f"{data['format']} of ".encode() + Path(data["source"]).read_bytes())
+            result = {}
         elif op == "initialize":
             bits = data["weight_bits"]
             info["flash_precision"] = "BF16" if bits == 16 else f"{bits}-bit"
@@ -204,9 +281,25 @@ for line in sys.stdin:
             if data["id"] in active:
                 active[data["id"]].set()
             result = {"accepted": True}
+        elif op in ("separate", "track_task"):
+            track_stops.setdefault(data["job"], threading.Event())
+            threading.Thread(target=track_work, args=(message,), daemon=True).start()
+            continue
+        elif op == "separate_cancel":
+            track_stops.setdefault(data["job"], threading.Event()).set()
+            result = {"cancelled": True}
+        elif op == "wake":
+            info["readiness"] = "warming"
+            send(dict(kind="capabilities", data=info))
+            threading.Thread(target=wake, daemon=True).start()
+            result = {}
         elif op == "mixdown":
             (root / data["target"] / "audio.f32").write_bytes(bytes(80))
             result = {"samples": 10, "peak": 0}
+        elif op == "make_reference":
+            (root / data["id"] / f"reference-{data['kind']}.npz").touch()
+            start = data.get("start", 31.2)
+            result = {"start": start, "end": start + 18, "seconds": 0.1}
         elif op == "write_words":
             assert info["model"] == "ace-step-1.5"
             result = {"caption": f"About {data['idea']}, {data['language']}.", "lyrics": "[Verse]\nWritten"}

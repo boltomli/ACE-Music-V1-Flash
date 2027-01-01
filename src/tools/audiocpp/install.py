@@ -71,19 +71,46 @@ def write_notices(source, output, patches):
             notices.write(path.read_bytes())
 
 
+def installed(target, settings):
+    """Whether `target` already holds this build. Anything else there is left alone."""
+    if not target.exists():
+        return False
+    manifest = target / "build.json"
+    if (target / SERVER).is_file() and manifest.exists():
+        existing = json.loads(manifest.read_text(encoding="utf-8"))
+        if existing.pop("model_set", None) == "full":
+            existing["families"] = "full"
+        if existing == settings:
+            print(f"Reusing {target}")
+            return True
+    raise SystemExit(f"Different or incomplete build at {target}. Choose another --build-id.")
+
+
+def share_objects(source):
+    """Let two engines come out of one build folder.
+
+    ggml gives GGML_USE_VULKAN to everything that links it, and only its own registry reads
+    it. Kept there, the second engine compiles the Vulkan backend and nothing again.
+    """
+    lists = source / "external/ggml/src/CMakeLists.txt"
+    text = lists.read_text(encoding="utf-8")
+    everywhere = "target_compile_definitions(ggml PUBLIC ${backend_use})"
+    if text.count(everywhere) != 1:
+        raise SystemExit("ggml defines its backends in another way: update share_objects")
+    lists.write_text(text.replace(everywhere, everywhere.replace("PUBLIC", "PRIVATE")), encoding="utf-8", newline="\n")
+
+
 def build(args, target):
     """Stage on the destination volume so an interrupted build stays invisible."""
-    settings = dict(revision=args.revision, backend=args.backend, families=args.families)
-    if target.exists():
-        manifest = target / "build.json"
-        if (target / SERVER).is_file() and manifest.exists():
-            existing = json.loads(manifest.read_text(encoding="utf-8"))
-            if existing.pop("model_set", None) == "full":
-                existing["families"] = "full"
-            if existing == settings:
-                print(f"Reusing {target}")
-                return
-        raise SystemExit(f"Different or incomplete build at {target}. Choose another --build-id.")
+    wanted = [(args.backend, target)]
+    if args.vulkan_output:
+        wanted.append(("vulkan", args.vulkan_output.resolve()))
+    wanted = [
+        (backend, folder) for backend, folder in wanted
+        if not installed(folder, dict(revision=args.revision, backend=backend, families=args.families))
+    ]
+    if not wanted:
+        return
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent, prefix=".build-") as temp:
         source = Path(temp) / "src"
@@ -121,49 +148,59 @@ def build(args, target):
         else:
             print("Task progress patch does not apply. The Studio then shows elapsed time without a percentage.")
 
-        flags = [
-            f"-DENGINE_ENABLE_{device.upper()}={'ON' if args.backend == device else 'OFF'}"
-            for device in DEVICES
-            if device != "cpu"
-        ]
-        if args.portable:
-            # Distribute one executable, independent of the runner CPU and OpenMP DLLs.
-            flags.extend(("-DENGINE_ENABLE_NATIVE_CPU=OFF", "-DENGINE_ENABLE_CPU_ALL_VARIANTS=OFF"))
-            if os.name == "nt":
-                flags.append("-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded")
-        if args.backend == "metal" or args.portable:
-            flags.extend(("-DENGINE_ENABLE_OPENMP=OFF", "-DGGML_OPENMP=OFF"))
-        if args.backend == "cuda" and not args.portable and not os.environ.get("CUDAARCHS"):
-            # The default list has only PTX for A100 and H100, which the driver must compile
-            # at load time and cannot when the CUDA toolkit is newer than the driver.
-            flags.append("-DCMAKE_CUDA_ARCHITECTURES=native")
-        run(
-            "cmake",
-            "-S",
-            ".",
-            "-B",
-            output,
-            "-G",
-            "Ninja",
-            "-DCMAKE_BUILD_TYPE=Release",
-            "-DAUDIOCPP_MODEL_SET=" + ("full" if args.families == "full" else "custom"),
-            f"-DAUDIOCPP_MODELS={args.families}",
-            *flags,
-        )
-        run("cmake", "--build", output, "--target", "audiocpp_server", "--parallel", str(args.jobs))
-        binaries = output / "bin"
-        if not (binaries / SERVER).is_file():
-            raise SystemExit("Build did not produce audiocpp_server")
-        shutil.copytree(source / "model_specs", binaries / "model_specs", dirs_exist_ok=True)
-        # The Studio finds sung passages with Silero VAD and Qwen3-ASR chunks long vocals with it.
-        shutil.copytree(source / VAD, binaries / "silero_vad", dirs_exist_ok=True)
-        shutil.copy2(source / "LICENSE", binaries / "LICENSE.audio.cpp")
-        write_notices(source, binaries / "NOTICES.audio.cpp", patches)
-        if args.families == "full":
-            settings["model_set"] = "full"
-            settings["families"] = ",".join(sorted(p.stem for p in (source / "model_specs").glob("*.json")))
-        (binaries / "build.json").write_text(json.dumps(settings), encoding="utf-8")
-        binaries.rename(target)
+        if args.vulkan_output:
+            share_objects(source)
+        for backend, folder in wanted:
+            compile_engine(args, backend, source, output, patches, run)
+            folder.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(output / "bin", folder)
+
+
+def compile_engine(args, backend, source, output, patches, run):
+    """One engine in `output/bin`, with what is shipped beside it."""
+    settings = dict(revision=args.revision, backend=backend, families=args.families)
+    flags = [
+        f"-DENGINE_ENABLE_{device.upper()}={'ON' if backend == device else 'OFF'}"
+        for device in DEVICES
+        if device != "cpu"
+    ]
+    if args.portable:
+        # Distribute one executable, independent of the runner CPU and OpenMP DLLs.
+        flags.extend(("-DENGINE_ENABLE_NATIVE_CPU=OFF", "-DENGINE_ENABLE_CPU_ALL_VARIANTS=OFF"))
+        if os.name == "nt":
+            flags.append("-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded")
+    if backend == "metal" or args.portable:
+        flags.extend(("-DENGINE_ENABLE_OPENMP=OFF", "-DGGML_OPENMP=OFF"))
+    if backend == "cuda" and not args.portable and not os.environ.get("CUDAARCHS"):
+        # The default list has only PTX for A100 and H100, which the driver must compile
+        # at load time and cannot when the CUDA toolkit is newer than the driver.
+        flags.append("-DCMAKE_CUDA_ARCHITECTURES=native")
+    run(
+        "cmake",
+        "-S",
+        ".",
+        "-B",
+        output,
+        "-G",
+        "Ninja",
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DAUDIOCPP_MODEL_SET=" + ("full" if args.families == "full" else "custom"),
+        f"-DAUDIOCPP_MODELS={args.families}",
+        *flags,
+    )
+    run("cmake", "--build", output, "--target", "audiocpp_server", "--parallel", str(args.jobs))
+    binaries = output / "bin"
+    if not (binaries / SERVER).is_file():
+        raise SystemExit("Build did not produce audiocpp_server")
+    shutil.copytree(source / "model_specs", binaries / "model_specs", dirs_exist_ok=True)
+    # The Studio finds sung passages with Silero VAD and Qwen3-ASR chunks long vocals with it.
+    shutil.copytree(source / VAD, binaries / "silero_vad", dirs_exist_ok=True)
+    shutil.copy2(source / "LICENSE", binaries / "LICENSE.audio.cpp")
+    write_notices(source, binaries / "NOTICES.audio.cpp", patches)
+    if args.families == "full":
+        settings["model_set"] = "full"
+        settings["families"] = ",".join(sorted(p.stem for p in (source / "model_specs").glob("*.json")))
+    (binaries / "build.json").write_text(json.dumps(settings), encoding="utf-8")
 
 
 def verify(path, item):
@@ -217,6 +254,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--portable", action="store_true", help="Build a standalone desktop engine")
     parser.add_argument("--output", type=Path, help="Stage a desktop build in this directory")
+    parser.add_argument(
+        "--vulkan-output", type=Path, help="With a portable CPU build: also stage the same engine for graphics cards here"
+    )
     parser.add_argument("--backend", choices=DEVICES)
     parser.add_argument("--check-patches", action="store_true", help="Only check that ACE Music's patches apply to --revision")
     parser.add_argument("--revision", default=PIN, help="Full 40-character upstream Git commit")
@@ -234,6 +274,8 @@ def main():
         return
     if args.backend is None:
         parser.error("the following arguments are required: --backend")
+    if args.vulkan_output and not (args.portable and args.output and args.backend == "cpu"):
+        parser.error("--vulkan-output needs --portable, --output and --backend cpu")
     name = args.build_id or args.revision[:12]
     if not re.fullmatch("[A-Za-z0-9_-]{1,64}", name) or name == "external":
         parser.error("Invalid build ID")

@@ -89,18 +89,15 @@ mod tests {
     }
 
     #[test]
-    fn update_text_names_both_versions() {
+    fn a_dialog_text_begins_with_its_title() {
         let current = Current(Mutex::new(for_languages(["en".into()])));
-        let text = current.fill(
-            "update_available",
-            &[("version", "0.2.0"), ("current", "0.1.0")],
-        );
-        assert!(text.starts_with("ACE Music 0.2.0 is available; this is 0.1.0."));
+        let text = current.fill("update_available", &[("version", "0.2.0")]);
+        assert!(text.starts_with("ACE Music 0.2.0 is available\n\nInstalling stops"));
     }
 
     #[test]
     fn dialog_text_carries_the_cause() {
         let current = Current(Mutex::new(for_languages(["zh".into()])));
-        assert_eq!(current.text("stop_failed", "超时"), "无法停止服务：超时");
+        assert_eq!(current.text("stop_failed", "超时"), "无法停止服务\n\n超时");
     }
 }

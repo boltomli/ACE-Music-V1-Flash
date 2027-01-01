@@ -1,6 +1,6 @@
 // The pen: a mask of any shape, drawn on the picture point by point. A click sets a point, a click
 // with a pull a round one, and a click on the first point closes the shape.
-import {clipOf, setClips, trackOf} from "/project-edit.js";
+import {clipOf, maskAt, setAt, setKeys, trackOf} from "/project-edit.js";
 import {bent} from "/project-effects.js";
 import {t} from "/i18n.js";
 
@@ -32,8 +32,8 @@ export class Pen {
     this.root.addEventListener("dblclick", (event) => this.bend(event));
   }
 
-  /** The clip and its mask while there is one drawn with the pen. */
-  get clip() { const {editor} = this, [id] = editor.selected, clip = editor.project && editor.selected.size === 1 && clipOf(editor.project, id); return clip?.mask?.shape === "pen" ? clip : null; }
+  /** The clip and its mask, as it is at the playhead, while there is one drawn with the pen. */
+  get clip() { const {editor} = this, [id] = editor.selected, clip = editor.project && editor.selected.size === 1 && clipOf(editor.project, id); return clip?.mask?.shape === "pen" ? {...clip, mask: maskAt(clip, editor.playback.time - clip.start)} : null; }
   hide() { this.root.style.display = "none"; }
 
   /** Lay the shape over the picture: `box` is the place of the clip in the frame. */
@@ -96,7 +96,11 @@ export class Pen {
     this.rest.setAttribute("d", shown ? `M${this.out(mask, last).join(" ")}${this.piece(mask, last, this.back(mask, this.here))}` : "");
   }
 
-  put(mask) { const {editor, clip} = this; return setClips(editor.project, new Set([clip.id]), {mask}); }
+  /** The project with the mask; `every` does to the points of its other keys what was done to these, so that the shape still goes from one to the next. */
+  put(mask, every) {
+    const {editor, clip: {id}} = this, {project} = editor, ids = new Set([id]);
+    return setAt(every ? setKeys(project, id, (list) => list.map(([at, value, ...ease]) => [at, {...value, points: every(value.points)}, ...ease]), clipOf(project, id).keys?.mask ? ["mask"] : []) : project, ids, {mask}, editor.playback.time);
+  }
 
   press(event) {
     const {editor, clip} = this;
@@ -113,7 +117,7 @@ export class Pen {
       if (event.target !== this.wide || points.length >= MOST) return;
       const {segment, part} = this.nearest(mask, start), more = insertPoint(points, segment, part);
       this.active = segment + 1;
-      this.drag(event, (now, moved) => ({...mask, points: moved ? more.with(segment + 1, [...now, ...more[segment + 1].slice(2)]) : more}), true);
+      this.drag(event, (now, moved) => ({...mask, points: moved ? more.with(segment + 1, [...now, ...more[segment + 1].slice(2)]) : more}), true, (all) => insertPoint(all, segment, part));
       return;
     }
     if (!closed && !i && !arm && points.length > 2) { this.active = null; editor.commit(this.put({...mask, closed: true}), t("project.mask")); return; }
@@ -126,10 +130,10 @@ export class Pen {
     });
   }
 
-  /** Follow the pointer; `made` gives the mask for where it is. `always` keeps it without a movement too. */
-  drag(event, made, always = false) {
+  /** Follow the pointer; `made` gives the mask for where it is. `always` keeps it without a movement too, `every` is for `put`. */
+  drag(event, made, always = false, every = undefined) {
     const {editor} = this, before = editor.project, {pointerId, clientX, clientY} = event, {mask} = this.clip;
-    let moved = false, next = always ? this.put(made(this.back(mask, event), false, event)) : null;
+    let moved = false, next = always ? this.put(made(this.back(mask, event), false, event), every) : null;
     const show = () => { editor.project = next || before; editor.paint(); };
     this.held = true;
     if (next) show();
@@ -137,7 +141,7 @@ export class Pen {
       if (last.pointerId !== pointerId) return;
       moved ||= Math.hypot(last.clientX - clientX, last.clientY - clientY) > 3;
       if (!moved) return;
-      editor.project = before; next = this.put(made(this.back(mask, last), true, last)); show();
+      editor.project = before; next = this.put(made(this.back(mask, last), true, last), every); show();
     };
     const off = (last) => {
       if (last.pointerId !== pointerId) return;
@@ -170,7 +174,7 @@ export class Pen {
     if (!clip || active === null || !clip.mask.points[active] || this.still) return false;
     const points = clip.mask.points.toSpliced(active, 1);
     this.active = null;
-    editor.commit(this.put({...clip.mask, points, closed: clip.mask.closed && points.length > 2}), t("project.mask"));
+    editor.commit(this.put({...clip.mask, points, closed: clip.mask.closed && points.length > 2}, (all) => all.toSpliced(active, 1)), t("project.mask"));
     return true;
   }
 }

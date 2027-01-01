@@ -528,6 +528,33 @@ pub fn recommend(hardware: &Hardware) -> Option<Plan> {
     }
 }
 
+/// The installed language model that needs the least memory, if that is less than `now` needs.
+pub fn lighter(models: &Path, now: Precision) -> Option<Precision> {
+    now.substitutes().iter().rev().copied().find(|precision| {
+        models
+            .join(precision.directory())
+            .join("config.json")
+            .is_file()
+    })
+}
+
+/// The settings of a plan whose models take turns on the card: those of the 6 GB row, which was
+/// run, with vLLM asked for no more of a larger card than it takes of that one.
+pub fn taking_turns(total_bytes: Option<u64>) -> serde_json::Value {
+    let row = &ROWS[1];
+    let card = total_bytes.map_or(6.0, |bytes| bytes as f64 / GIB as f64);
+    let share = row.gpu_memory_utilization * (6.0 / card).min(1.0);
+    serde_json::json!({
+        "staged": row.staged,
+        "low_vram": row.low_vram,
+        "split_vocab": row.split_vocab,
+        "decoder_half": row.decoder_half,
+        "audio_vram_gib": row.audio_vram_gib,
+        "kv_cache_memory_bytes": row.kv_cache_mib * MIB,
+        "gpu_memory_utilization": (share * 1000.0).ceil() / 1000.0,
+    })
+}
+
 /// The installed language model to load for a wanted precision: that precision's folder,
 /// else the nearest one that needs no more memory, else the full-precision model. The
 /// note says what was substituted.

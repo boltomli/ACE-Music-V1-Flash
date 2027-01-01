@@ -19,6 +19,7 @@
 - [暂停、继续、停止、重新生成](#pause-continue-stop-regenerate)
 - [翻唱](#covers)
 - [分轨](#stems)
+- [同步歌词](#timed-lyrics)
 - [封面](#artwork)
 - [音乐视频](#music-videos)
 - [服务](#the-service)
@@ -292,6 +293,7 @@ acemusic remix 71e7e6b0 "Deep house, warm pads, four on the floor kick" --bpm 12
 - `--bpm` 设置新速度。旋律保持最接近原来的快慢：74 BPM 的歌改成 174 BPM 的 drum and bass 时，旋律按 87 演唱，而不是快一倍以上。时长随速度变化。
 - `--speed` 按倍数改变原曲速度，范围 0.5 到 2，不能与 `--bpm` 同用。`--speed 1.2` 表示快 20%。
 - `--melody-only` 去掉和弦，由模型自行选择，结果离原曲更远。
+- `--instrumental` 做出没有人声的版本，由乐器演奏原来的主旋律。
 - 描述会原样使用。请写明鼓、贝斯和主奏乐器，以及不要出现的东西。风格的效果取决于模型对它的熟悉程度。
 - `--lyrics-file` 为重混提供新歌词。上传的歌曲起初没有歌词，请在这里或用 `acemusic edit` 添加，否则重混不带歌词。
 - 没有乐谱的歌曲与翻唱一样需要 SheetSage2。重混需要 Flash。
@@ -337,6 +339,20 @@ acemusic separate 71e7e6b0 --model bs-roformer-sw --again
 ```
 
 只安装了一个模型时，不需要 `--model`。分离过的歌曲会立即返回已有分轨；使用 `--again` 或换一个 `--model` 会重新分离。`--cancel` 停止正在进行的分离，原有分轨会保留。`--json` 输出分轨、段落和耗时。网页的[分轨工作室](APP.md#the-studio)打开的是同一组分轨。
+
+<a id="timed-lyrics"></a>
+
+## 同步歌词
+
+`lyrics` 给曲库中一首歌的歌词标上演唱时间，并写成 LRC 文件。需要先安装一个[歌词识别模型](AUDIOCPP.md)，例如 Qwen3-ASR。
+
+```sh
+acemusic lyrics 71e7e6b0                              # print the lines with their times
+acemusic lyrics 71e7e6b0 -o song.lrc                  # save them
+acemusic lyrics 71e7e6b0 --language Japanese --again  # listen again, in a given language
+```
+
+模型只需听一遍，歌曲已分轨时只听人声；之后时间会直接给出。命令会说明多少行有时间，其中多少行是估计的。`--json` 输出每一行和以秒计的 `start`、`end`。页面上的用法见[同步歌词](APP.md#lyrics-in-time-with-the-song)。
 
 <a id="artwork"></a>
 
@@ -542,6 +558,7 @@ acemusic run "Acoustic folk, soft female vocal, 96 BPM" \
 | `ACEMUSIC_ABC2MIDI`、`ACEMUSIC_ABC2XML` | 乐谱转换工具 |
 | `ACEMUSIC_AUDIOCPP_SERVER` | 你自己的 [audio.cpp](AUDIOCPP.md) 服务器程序的绝对路径；设置后不使用已安装的版本 |
 | `ACEMUSIC_SD_CLI` | 你自己的 `sd-cli` 程序的路径，用于[画封面](SDCPP.md)；设置后不使用已安装的版本 |
+| `ACEMUSIC_PI` | 你自己的 [pi](https://github.com/earendil-works/pi) 程序的路径，用于[在线语言模型](APP.md#online-language-models)；设置后不使用已安装的版本 |
 | `ACEMUSIC_ALLOWED_HOSTS` | 服务额外接受的主机名，用逗号分隔，供反向代理使用；在服务启动时读取 |
 | `ACEMUSIC_AUDIO_IPC` | 设为 `file` 时，模型进程之间用文件传递音频，不用共享内存；适用于共享内存有问题的电脑 |
 | `ACEMUSIC_LOG_LEVEL` | 模型进程的日志详细程度：`DEBUG`、`INFO`（默认）、`WARNING` 或 `ERROR` |
@@ -561,7 +578,7 @@ acemusic run "Acoustic folk, soft female vocal, 96 BPM" \
 | `acemusic: command not found` | 安装目录未加入 `PATH`，默认目录为 `~/.local/bin`。将其加入 `PATH`，或使用完整路径运行程序。 |
 | `ps` 显示服务未运行 | 生成第一首歌之前，这是正常情况。运行 `acemusic service start` 即可启动。 |
 | 状态一直为 `warming` | 模型正在加载。如果一直没有进展，查看 `~/.config/acemusic/service.log`。 |
-| 状态为 `failed` | 查看 `service.log` 和歌曲目录下 `logs/` 中的日志，解决问题后再启动。 |
+| 状态为 `failed` | `acemusic ps --json` 的 `failure` 会写明原因。程序已经试过占用更少的设置。解决问题后再启动；更多信息见 `service.log` 和歌曲目录下 `logs/` 中的日志。 |
 | 找不到模型 | 运行 `acemusic download`，或用 `acemusic service start --models DIR` 指定已有的模型文件夹 |
 | 进程因内存不足被终止 | 停止其他加载了模型的服务，选择更低精度，或使用 `--staged` 启动 |
 | `score` 或 `--cover` 提示需要 SheetSage2 | 按 [COVER.md](COVER.md) 完成设置，再用 `acemusic sheetsage2` 检查 |

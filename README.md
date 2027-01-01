@@ -3,7 +3,6 @@
 <h3 align="center">Loop Is All You Need for SOTA Music Generation</h3>
 <p align="center">
     <a href="https://acemusic.ai"><img src="https://img.shields.io/badge/ACE%20Music-acemusic.ai-111111" alt="ACE Music"></a>
-    <a href="https://arxiv.org/abs/2612.40640"><img src="https://img.shields.io/badge/arXiv-2612.40640-B31B1B?logo=arxiv&logoColor=white" alt="Paper"></a>
     <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face"></a>
     <a href="https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face Space"></a>
     <a href="https://modelscope.cn/models/acemusic/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/ModelScope-model-624AFF?logo=modelscope&logoColor=white" alt="ModelScope"></a>
@@ -179,7 +178,7 @@ npx skills add ACE-Music/ACE-Music-V1-Flash
 
 In Claude Code: `/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`, then `/plugin install acemusic@acemusic`. For Gemini: `gemini skills install https://github.com/ACE-Music/ACE-Music-V1-Flash.git --path skills/acemusic`.
 
-In the app, **Settings** › **AI assistants** does this for ChatGPT, Claude, Cursor and Gemini CLI with one click. The page can also [write lyrics and descriptions](docs/APP.md#write-lyrics-and-descriptions) with a language model on your computer, and the editor has an assistant that uses it.
+In the app, **Settings** › **AI assistants** does this for ChatGPT, Claude, Cursor and Gemini CLI with one click. The page can also [write lyrics and descriptions](docs/APP.md#write-lyrics-and-descriptions) with a language model on your computer or [an online one](docs/APP.md#online-language-models), and the editor has an assistant that uses it.
 
 ## Docs
 
@@ -212,14 +211,12 @@ The source code in this repository is licensed under the [Apache License 2.0](LI
 If Flash is useful in your work, please cite it:
 
 ```BibTeX
-@misc{gong2026acemusicv1flash,
+@misc{acemusic2026flash,
 	title={ACE Music v1 Flash: Loop Is All You Need for SOTA Music Generation},
-	author={Junmin Gong and Junyan Jiang and Shengyuan Xu and Sen Wang and Yulin Song and Wenxiao Zhao and Jing Guo and Ruibin Yuan},
+	author={Junmin Gong, Yulin Song, Wenxiao Zhao, Sen Wang, Shengyuan Xu, Jing Guo, Ruibin Yuan, Junyan Jiang},
+	howpublished={\url{https://github.com/ACE-Music/ACE-Music-V1-Flash}},
 	year={2026},
-	eprint={2612.40640},
-	archivePrefix={arXiv},
-	primaryClass={cs.SD},
-	url={https://arxiv.org/abs/2612.40640}
+	note={GitHub repository}
 }
 ```
 

@@ -28,6 +28,10 @@ Native clients prepare their Python environment with uv. Developers need Python 
 
 ## Install
 
+On Windows, you can install managed Python and its virtual environments on another drive. In the desktop app, choose the folder under **Python environment** in Setup. For the command line, before the first install, set `ACEMUSIC_RUNTIME_DIR` in your user environment variables to a short, writable absolute path such as `D:\ACE\runtime`. Then open a new PowerShell window. Existing files and the model folder stay where they are.
+
+uv's download cache goes to the same folder. To store it elsewhere, set `UV_CACHE_DIR`. Other uv commands that inherit this variable use the same location.
+
 On a first install, one line installs the `acemusic` program, its Python environment and the models for your GPU. If a CLI already exists at the install path, the scripts replace only the program. They leave the running service, settings and models alone:
 
 ```sh
@@ -143,7 +147,7 @@ See the [command reference](../skills/acemusic/references/cli.md) and the [servi
 
 Apple silicon uses the same MLX environment for Flash, both ACE-Step versions and YuE2. Install the `mlx` extra from source. The model-specific Torch extras below apply to PyTorch installations. The original model files work directly. Switching backends needs no converted weights. SheetSage2 stays separate.
 
-On MLX, ACE-Step 1.5 automatically uses 8-bit LM projections for the 0.6B LM, and on Macs with at least 24 GiB of memory. Below 24 GiB, ACE-Step 1.5 runs in stages. The staged 4B LM and YuE2 use 8 bits with at least 16 GiB, otherwise 4 bits. These thresholds are estimates. Override with `--bits 4`, `--bits 8` or `--bits 16`. This is an in-memory choice. It leaves the audio models and files unchanged. ACE-Step 1.0 has no music LM. Use `--backend pytorch` for the Torch path. On Linux with NVIDIA, ACE-Step 1.5 can automatically use an installed vLLM profile with at least 24 GiB of available GPU memory and no explicit device or staging override. Otherwise it uses Transformers. The built-in C++ backend is specific to Flash. [audio.cpp](AUDIOCPP.md) is a separate backend for compatible GGUF models. See the [model guide](MODELS.md) to choose by task.
+On MLX, ACE-Step 1.5 automatically uses 8-bit LM projections for the 0.6B LM, and on Macs with at least 24 GiB of memory. Below 24 GiB, ACE-Step 1.5 runs in stages. The staged 4B LM and YuE2 use 8 bits with at least 16 GiB, otherwise 4 bits. These thresholds are estimates. Override with `--bits 4`, `--bits 8` or `--bits 16`. This is an in-memory choice. It leaves the audio models and files unchanged. ACE-Step 1.0 has no music LM. Use `--backend pytorch` for the Torch path. On NVIDIA cards the language models of ACE-Step 1.5 and YuE2 run in vLLM, which setup installs with them, and in Transformers where vLLM does not run. Their weights keep 16 bits, or use 8, where that lets them stay on the card beside the audio models. On smaller cards the two take turns, with 8 bits, or 4 where 8 do not fit. `--bits` chooses the width here too, and the files stay unchanged as well. The built-in C++ backend is specific to Flash. [audio.cpp](AUDIOCPP.md) is a separate backend for compatible GGUF models. See the [model guide](MODELS.md) to choose by task.
 
 All backends read one models directory: the saved setting, otherwise `models/` in a source checkout or `~/.local/share/acemusic/models/` in a package installation. `--models` overrides it. You can also set it from the page, under the directory settings.
 
@@ -154,7 +158,7 @@ acemusic download --sheetsage2
 acemusic setup --sheetsage2
 ```
 
-YuE2 renders the full song before playback. On a graphics card it needs 8 GB. Below 12 GB its two models take turns there, and the one that waits stays in your computer's memory; keep about 7 GB of that free. Choose melody and chords, melody only or direct generation without ABC. Include tempo, key and meter in the description.
+YuE2 renders the full song before playback. On a graphics card it needs 8 GB. Below 20 GB its two models take turns there, and the one that waits stays in your computer's memory; keep about 7 GB of that free. Choose melody and chords, melody only or direct generation without ABC. Include tempo, key and meter in the description.
 
 ```sh
 acemusic setup --model yue2
@@ -228,7 +232,7 @@ Some networks do not reach Hugging Face or GitHub, or only slowly. ACE Music tri
 | --- | --- | --- |
 | ACE Music V1 Flash | Hugging Face | ModelScope, hf-mirror.com |
 | Other models | Hugging Face | hf-mirror.com |
-| llama.cpp, stable-diffusion.cpp, audio.cpp, uv, Python, updates of the app | GitHub | gh-proxy.com, ghproxy.net |
+| llama.cpp, stable-diffusion.cpp, audio.cpp, pi, uv, Python, updates of the app | GitHub | gh-proxy.com, ghproxy.net |
 | Python packages | PyPI | Alibaba Cloud, Tsinghua University |
 | PyTorch for Windows | download.pytorch.org | Alibaba Cloud, Nanjing University |
 
@@ -244,7 +248,9 @@ For a command-line launch, use `acemusic service start --lora /path/to/style.saf
 
 ## If Flash fails to warm up
 
+When the models do not start because memory runs out or the graphics driver fails, ACE Music starts them again with settings that need less: first without the drafter, then with the models taking turns on the graphics card, then with a smaller language model if one is installed. What works is kept until the graphics driver, the settings or the version change, or until more graphics memory is free. Click the model state on the page to read the cause or to try the recommended settings again.
+
 When a model switch fails, the app restores the previous selection. Look for the service log path in the notice or in Settings. For a foreground service, check the terminal.
 
-- **Linux, NVIDIA.** For `nvcc fatal: Unknown option '--compress-mode=size'` while building FlashInfer sampling, check the compiler path in the log and run that compiler with `--version`. Flash checks `FLASHINFER_NVCC`, then `CUDA_HOME`, `CUDA_PATH` and `PATH`. If the compiler probe is inconclusive, set `VLLM_USE_FLASHINFER_SAMPLER=0` before starting a new service to try native sampling. An explicit setting takes precedence.
+- **Linux, NVIDIA.** `Failed to find C compiler` means that none is installed: `sudo apt install gcc` on Ubuntu and Debian, then try again. For `nvcc fatal: Unknown option '--compress-mode=size'` while building FlashInfer sampling, check the compiler path in the log and run that compiler with `--version`. Flash checks `FLASHINFER_NVCC`, then `CUDA_HOME`, `CUDA_PATH` and `PATH`. If the compiler probe is inconclusive, set `VLLM_USE_FLASHINFER_SAMPLER=0` before starting a new service to try native sampling. An explicit setting takes precedence.
 - **Windows.** If the error mentions `libtorchcodec_core5.dll` and `av_channel_layout`, run `where.exe ffmpeg` and `where.exe avutil-57.dll` in the same terminal you launch from. Record the paths and `ffmpeg -version` output. If multiple installations appear, retry from a fresh terminal with only one compatible FFmpeg installation on that terminal’s PATH. Keep the original DLLs in place.

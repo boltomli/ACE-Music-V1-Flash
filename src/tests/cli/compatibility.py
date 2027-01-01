@@ -498,6 +498,10 @@ class Compatibility(unittest.TestCase):
         self.assertEqual((sent["score_bpm"], sent["score_chords"], sent["seed"], sent["abc"]), (124, False, 43, True))
         self.assertTrue(sent["score"])
         self.assertGreater(sent["duration"], 0)
+        result, writes = self.invoke(["remix", FIRST, "Solo piano", "--instrumental", "--json"], b"")
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        sent = next(body for route, body in writes if route == "/api/sessions")
+        self.assertEqual((sent["score_instrumental"], sent["lyrics"]), (True, "[Instrumental]"))
         for args, message in ((["Jazz", "--bpm", "20"], b"between 30 and 300"), (["Jazz", "--speed", "3"], b"between 0.5 and 2"), ([" "], b"Describe the new style")):
             result, writes = self.invoke(["remix", FIRST, *args], b"")
             self.assertEqual(result.returncode, 1)

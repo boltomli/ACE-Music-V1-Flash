@@ -137,7 +137,7 @@ pub(super) fn clear(root: &Path, kept: Duration) {
 }
 
 /// A title as a file name every system accepts.
-fn file_name(title: &str, fallback: &str) -> String {
+pub(super) fn file_name(title: &str, fallback: &str) -> String {
     let safe: String = title
         .chars()
         .take(80)

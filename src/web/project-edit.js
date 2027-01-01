@@ -15,9 +15,11 @@ export const SIZES = {...SHAPES, "4:5": [1080, 1350], "3:4": [1080, 1440], "4:3"
 /** How a value goes from one key to the next. The first is that of pictures, the second that of loudness. */
 export const EASES = ["smooth", "line", "in", "out", "hold"];
 /** What of a clip is its look, for a copy of it without the clip. */
-export const LOOKS = ["x", "y", "scale", "angle", "opacity", "bright", "contrast", "color", "amount", "blend", "mask", "crop", "flipX", "flipY", "fit", "behind", "enter", "leave", "loop", "fadeIn", "fadeOut", "volume"];
+export const LOOKS = ["x", "y", "scale", "angle", "opacity", "bright", "contrast", "color", "warmth", "tint", "highlights", "shadows", "sharpen", "grain", "faded", "vignette", "filter", "chroma", "amount", "blend", "mask", "crop", "flipX", "flipY", "fit", "behind", "enter", "leave", "loop", "fadeIn", "fadeOut", "volume"];
 /** The ways a clip comes in and goes out, and how it moves all the time it is there. */
 export const MOVES = ["fade", "soft", "grow", "shrink", "toleft", "toright", "toup", "todown", "spin", "pop"];
+/** Ways for texts alone: letter by letter. */
+export const WRITES = ["type", "letters"];
 export const LOOPS = ["sway", "breathe", "shake", "turn", "float", "blink"];
 /** What `enter` was called while a transition was a clip's fade over the one before it. */
 const OLD = {dissolve: "dissolve", slide: "cover", rise: "coverup", wipe: "wipe", zoom: "near"};
@@ -207,7 +209,7 @@ export function swap(project, id, source) {
   const length = slower ? clip.length : Math.max(SHORTEST, Math.min(entire ? left : clip.length, left, next - clip.start));
   const {sound, ...kept} = source, mate = old.kind === "video" && clip.link && project.clips.find((other) => other.link === clip.link && other.id !== id && other.source.url === old.url);
   if (sound === false && clip.own) project = withClips(project, project.clips.map((other) => other === clip ? (({own, ...rest}) => rest)(clip) : other));
-  const now = clipOf(project, id), fresh = {source: kept, ...clip.beats && kept.url !== old.url && {beats: undefined}, from, length, ...slower && {speed: Math.floor((source.length - from) / length * 1e6) / 1e6}};
+  const now = clipOf(project, id), fresh = {source: kept, ...kept.url !== old.url && {...clip.beats && {beats: undefined}, ...clip.even && {even: undefined}}, from, length, ...slower && {speed: Math.floor((source.length - from) / length * 1e6) / 1e6}};
   return withClips(project, project.clips.filter((other) => other !== mate || sound !== false).map((other) => other === now ? fitted({...now, ...fresh}) : other === mate ? fitted({...mate, ...fresh, source: {...kept, kind: "audio"}}) : other));
 }
 
@@ -332,7 +334,7 @@ export function freeze(project, id, time, source, length) {
   const at = Math.round(time), clip = clipOf(project, id);
   if (!clip || locked(project, clip) || at < clip.start || at > endOf(clip)) return {project, clip: null};
   const pair = together(project, new Set([id])), rows = project.clips.filter((other) => pair.has(other.id) && !locked(project, other)).map(({track}) => track), look = {};
-  for (const name of LOOKS) { const value = valueAt(clip, name, at - clip.start); if (value !== undefined && !["fadeIn", "fadeOut", "enter", "leave", "loop", "volume"].includes(name)) look[name] = value; }
+  for (const name of LOOKS) { const value = name === "mask" ? maskAt(clip, at - clip.start) : valueAt(clip, name, at - clip.start); if (value !== undefined && !["fadeIn", "fadeOut", "enter", "leave", "loop", "volume"].includes(name)) look[name] = value; }
   let next = split(project, at, pair).project;
   // Too near to an edge to cut there: it goes before or after the clip.
   const cut = clipOf(next, id).length < clip.length ? at : at - clip.start < clip.length / 2 ? clip.start : endOf(clip);
@@ -475,15 +477,15 @@ export function tidy(project) {
 export function takeSound(project, id) {
   const clip = clipOf(project, id);
   if (!clip?.own || locked(project, clip)) return project;
-  const {own, soundIn, soundOut, volume, keys, ...rest} = clip, {volume: level, ...others} = keys || {}, {width, height, ...source} = clip.source, whole = clip.source.kind === "compound" ? clip.source : source;
+  const {own, soundIn, soundOut, volume, even, keys, ...rest} = clip, {volume: level, ...others} = keys || {}, {width, height, ...source} = clip.source, whole = clip.source.kind === "compound" ? clip.source : source;
   const next = withClips(project, project.clips.map((other) => other === clip ? {...rest, ...Object.keys(others).length && {keys: others}} : other));
-  return place(next, soundOf({...whole, kind: clip.source.kind}), {start: clip.start, length: clip.length, from: clip.from, ...clip.speed && {speed: clip.speed}, ...clip.curve && {curve: clip.curve}, ...clip.pitch && {pitch: true}, ...volume !== undefined && {volume}, ...level && {keys: {volume: level}}, ...soundIn && {fadeIn: soundIn}, ...soundOut && {fadeOut: soundOut}}).project;
+  return place(next, soundOf({...whole, kind: clip.source.kind}), {start: clip.start, length: clip.length, from: clip.from, ...clip.speed && {speed: clip.speed}, ...clip.curve && {curve: clip.curve}, ...clip.pitch && {pitch: true}, ...volume !== undefined && {volume}, ...even && {even}, ...level && {keys: {volume: level}}, ...soundIn && {fadeIn: soundIn}, ...soundOut && {fadeOut: soundOut}}).project;
 }
 export function putSound(project, id) {
   const clip = clipOf(project, id);
   if (!clip || locked(project, clip)) return project;
   const mate = clip.link && project.clips.find((other) => other.link === clip.link && other.id !== id && other.source.url === clip.source.url), {link, ...rest} = clip;
-  return withClips(project, project.clips.filter((other) => other !== mate).map((other) => other === clip ? {...mate ? rest : clip, own: true, ...mate?.volume !== undefined && {volume: mate.volume}} : other));
+  return withClips(project, project.clips.filter((other) => other !== mate).map((other) => other === clip ? {...mate ? rest : clip, own: true, ...mate?.volume !== undefined && {volume: mate.volume}, ...mate?.even && {even: mate.even}} : other));
 }
 
 /** Change what clips look or sound like. */
@@ -519,21 +521,34 @@ export function setAt(project, ids, change, time) {
   return withClips(project, project.clips.map((clip) => {
     if (!ids.has(clip.id) || locked(project, clip)) return clip;
     const plain = {}, keys = {...clip.keys}, at = clampTo(Math.round(time - clip.start), 0, clip.length);
-    for (const [name, value] of Object.entries(change)) if (keys[name]?.length) keys[name] = withKey(keys[name], at, value); else plain[name] = value;
-    return fitted({...clip, ...plain, ...clip.keys && {keys}});
+    for (const [name, value] of Object.entries(change)) {
+      const moves = keys[name]?.length;
+      if (!moves || name === "mask") plain[name] = value;
+      // Another shape, or none, begins anew.
+      if (moves && name === "mask" && (value?.shape !== clip.mask?.shape || value.shape === "pen" && !value.closed)) delete keys.mask;
+      else if (moves) keys[name] = withKey(keys[name], at, name === "mask" ? placed(value) : value);
+    }
+    const {keys: was, ...rest} = clip;
+    return fitted({...rest, ...plain, ...Object.keys(keys).length && {keys}});
   }));
 }
 const KEY = RATE / 60;                         // keys nearer to each other than this are one
 const withKey = (list, at, value) => { const was = list.find(([time]) => Math.abs(time - at) <= KEY); return [...list.filter(([time]) => Math.abs(time - at) > KEY), [at, value, ...was?.[2] ? [was[2]] : []]].sort((a, b) => a[0] - b[0]); };
+/** What of a mask can change over time: a key of a mask holds all of it. */
+const placed = ({x = 0, y = 0, w = 0.7, h = 0.7, angle = 0, feather = 0, round = 0, points}) => ({x, y, w, h, angle, feather, round, ...points && {points}});
+/** The mask of a clip `at` samples after its start. */
+export const maskAt = (clip, at) => clip.mask && clip.keys?.mask?.length ? {...clip.mask, ...valueAt(clip, "mask", at)} : clip.mask;
+const hold = (clip, name, value) => ({[name]: name === "mask" ? {...clip.mask, ...value} : value});
 /** The key of a value at a time of the project, if there is one. */
 export const keyAt = (clip, name, time) => clip.keys?.[name]?.find(([at]) => Math.abs(at - (time - clip.start)) <= KEY);
 /** Put a key at a time, or take away the one that is there. Without its last key a value stays as it was there. */
 export function toggleKey(project, id, name, time, usual) {
   const clip = clipOf(project, id);
   if (!clip || locked(project, clip)) return project;
-  const at = clampTo(Math.round(time - clip.start), 0, clip.length), found = keyAt(clip, name, time), value = valueAt(clip, name, at, usual), {[name]: own = [], ...others} = clip.keys || {};
+  if (name === "mask" && !clip.mask) return project;
+  const at = clampTo(Math.round(time - clip.start), 0, clip.length), found = keyAt(clip, name, time), value = name === "mask" ? placed(maskAt(clip, at)) : valueAt(clip, name, at, usual), {[name]: own = [], ...others} = clip.keys || {};
   const list = found ? own.filter((key) => key !== found) : withKey(own, at, value), {keys, ...rest} = clip, next = {...others, ...list.length && {[name]: list}};
-  return withClips(project, project.clips.map((other) => other === clip ? {...rest, ...!list.length && {[name]: value}, ...Object.keys(next).length && {keys: next}} : other));
+  return withClips(project, project.clips.map((other) => other === clip ? {...rest, ...!list.length && hold(clip, name, value), ...Object.keys(next).length && {keys: next}} : other));
 }
 
 /** Give the values named, or all, another list of keys: `change(list, name)` gives it. A value without keys stays as its last one was. */
@@ -543,7 +558,7 @@ export function setKeys(project, id, change, names) {
   const {keys, ...rest} = clip, next = {...keys};
   for (const name of names || Object.keys(next)) {
     const was = next[name] || [], list = change(was, name);
-    if (list.length) next[name] = [...list].sort((a, b) => a[0] - b[0]); else { delete next[name]; if (was.length) rest[name] = was[0][1]; }
+    if (list.length) next[name] = [...list].sort((a, b) => a[0] - b[0]); else { delete next[name]; if (was.length) Object.assign(rest, hold(clip, name, was[0][1])); }
   }
   return withClips(project, project.clips.map((other) => other === clip ? {...rest, ...Object.keys(next).length && {keys: next}} : other));
 }
@@ -719,6 +734,10 @@ export function readProject(saved, depth = 0) {
   return tidy(project);
 }
 
+/** Between two values: numbers, or what is made of numbers. Points that have bends on one side only are straight on the other. */
+const between = (a, b, x) => typeof a === "number" ? a + ((b ?? a) - a) * x
+  : Array.isArray(a) ? !Array.isArray(b) || Array.isArray(a[0]) && a.length !== b.length ? a : Array.from({length: Math.max(a.length, b.length)}, (_, i) => between(a[i] ?? 0, b[i] ?? 0, x))
+  : Object.fromEntries(Object.entries(a).map(([name, value]) => [name, between(value, b[name], x)]));
 const CURVE = {smooth: (x) => x * x * (3 - 2 * x), line: (x) => x, in: (x) => x * x * x, out: (x) => 1 - (1 - x) ** 3, hold: () => 0};
 /** What a clip has for `name` at `time` samples after its start: a value, or one between two keys. */
 export function valueAt(clip, name, time, other) {
@@ -729,5 +748,5 @@ export function valueAt(clip, name, time, other) {
   if (!next) return keys[0][1];
   const [a, from, ease] = keys[next - 1], [b, to] = keys[next], x = (time - a) / (b - a);
   // Loudness goes straight from key to key; pictures start and stop gently.
-  return from + (to - from) * CURVE[ease || (name === "volume" ? "line" : "smooth")](x);
+  return between(from, to, CURVE[ease || (name === "volume" ? "line" : "smooth")](x));
 }

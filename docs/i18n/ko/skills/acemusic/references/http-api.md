@@ -22,7 +22,7 @@
 
 | 요청 | 응답 |
 | --- | --- |
-| `GET /api/info` | `readiness` (`warming`, `ready`, `failed`), `busy`, `current`(생성 중인 첫 번째 곡의 ID), `running`(생성 중인 모든 곡의 ID), `queued`(ID), `lm_backend`, `flash_precision`, `audio_backend`, `audio_device`, `sampling_defaults` |
+| `GET /api/info` | `readiness` (`warming`, `ready`, `failed`), 권장 구성으로 시작하지 못해 더 가벼운 구성을 쓸 때의 `smaller`(`cause`, `kind`, `steps`), `failed`일 때의 `failure`(`cause`, `kind`), `busy`, `current`(생성 중인 첫 번째 곡의 ID), `running`(생성 중인 모든 곡의 ID), `queued`(ID), `lm_backend`, `flash_precision`, `audio_backend`, `audio_device`, `sampling_defaults` |
 | `GET /api/identity` | `{"service": "acemusic", "version", "build"}`: 이 서비스와 같은 포트를 쓰는 다른 프로그램을 구별합니다 |
 | `GET /api/startup` | `models`(이름/경로/백엔드별 최신 로더 상태), `models_root`, `warmup`(구성 요소별 워커 누적 실행 시간(초)과 상태), `hardware`(장치/플랫폼, GPU별 메모리 종류와 전체/사용 가능한 바이트 수. null 필드는 정보를 얻을 수 없다는 뜻이며, Apple의 사용 가능한 메모리는 시작 시 측정한 추정치입니다), `readiness`, `seconds`(보고된 로드 및 예열 소요 시간으로, 준비가 완료되면 최종 값이 됩니다). 모델 상태에는 `name`, `path`, `backend`, `status` (`loading`, `loaded`, `failed`)가 포함되며, 완료 시 측정한 `seconds`, 실패 시 `error`가 포함됩니다. 목록이 비어 있으면 아직 로더 측정값이 도착하지 않은 상태입니다. |
 | `GET /api/service/config` | 읽기 전용 실행 옵션(문자열 값), 최종 확정된 모델/오디오 디렉터리, 사용 가능한 런타임 백엔드/장치/정밀도입니다. 기존 서비스를 재사용할 때 명시적으로 지정한 `service start` 옵션을 확인하는 데 사용합니다. 응답에서 생략된 값은 확인할 수 없습니다. |
@@ -31,6 +31,7 @@
 | `GET /api/settings` | `models`, `audio`: 사용 중인 폴더 |
 | `POST /api/settings` `{"models": DIR, "audio": DIR, "launch": {...}}` | 폴더를 저장하고 해당 폴더를 사용하도록 서비스를 재시작합니다(202). `launch`는 선택 사항이며, 생략하면 저장된 실행 설정을 유지합니다. GPU에 맞춰 선택한 구성을 사용하려면 `{"mode": "auto"}`를, 직접 설정하려면 `{"mode": "manual", ...}`에 `precision`, `staged`, `low_vram`, `split_vocab`, `decoder_half` 중 필요한 필드를 지정합니다. 알 수 없는 필드나 잘못된 자료형은 거부합니다. `GET /api/launch`는 권장 구성과 실제 적용된 구성을 반환합니다. |
 | `GET /api/launch` | 감지한 하드웨어, 이에 맞는 권장 구성, 이번 실행에 적용된 구성 |
+| `POST /api/launch` `{"recommended": true}` | 더 가벼운 구성으로 바뀌었거나 시작에 실패한 뒤 권장 구성으로 다시 시작(202) |
 | `GET /api/logs?errors=1` | `lines`(`text`, `error`): 사용자 이름, 폴더, 키가 없는 서비스 로그의 끝부분이고, `errors=1`이면 오류만 포함합니다. `system` 정보가 있습니다. 로그가 터미널로 가면 `available`은 false입니다 |
 | `GET /api/logs/export` | 같은 방식으로 정리한 더 긴 로그를 하나의 텍스트 파일로 제공합니다. |
 | `GET /api/downloads`, `POST /api/downloads` `{"source": NAME}` | 다운로드 소스: `auto`, `official`, `mirror` |
@@ -122,8 +123,14 @@
 | `POST /api/sessions/{id}/video/media?file=NAME&at=N` | 영상에 사용할 사진이나 동영상을 영상 자체처럼 조각으로 추가합니다. `finish=N`은 추가를 끝내고, `cancel=1`은 취소하고, `remove=1`은 삭제합니다 |
 | `GET /api/sessions/{id}/video/media` | 추가된 파일. `?file=NAME`을 붙이면 그중 하나 |
 | `GET /api/assistants` | 이 컴퓨터에서 찾은 어시스턴트: `id`, `name`, `connected`. `POST {"id": "claude", "connect": true}`는 해당 어시스턴트에 스킬을 제공하고, `false`는 제거합니다 |
-| `GET /api/language` | 이 컴퓨터의 언어 모델: `servers`와 그 `models`, 선택된 `chosen`, 다운로드할 수 있는 작사 모델 `library`, 진행 중인 다운로드 `pull`. `POST {"server", "model"}`은 선택, `{"address"}`는 OpenAI 호환 서버 추가, `{"pull"}`은 `library`의 모델을 ID로 다운로드, `{"stop": true}`는 중지합니다 |
-| `GET /api/assistant?place=` | 페이지 자체 어시스턴트와의 대화: `state`, `messages`, `draft`, `error`, `revision`. `place`가 비어 있으면 페이지, 프로젝트 ID면 편집기, `write`면 곡 입력 양식입니다. `since=REVISION`을 붙이면 새 내용이 없는 동안 상태만 반환합니다. `POST {"place", "text"}`는 말하기, `{"agree"}`는 결제 질문에 답하기, `{"stop": true}`는 중지, `{"clear": true}`는 비우기입니다. `write`에서는 `want`가 `caption`, `description`(영어 설명), `lyrics` 중 하나이며, 없으면 설명, `---` 한 줄, 가사 순서로 답합니다. `caption`, `lyrics`, `instrumental`은 양식의 현재 내용을 알려 줍니다 |
+| `GET /api/language` | 이 컴퓨터의 언어 모델과 서버 `pi`의 [온라인 언어 모델](../../../docs/APP.md#online-language-models): `servers`와 그 `models`, 선택된 `chosen`, 다운로드할 수 있는 작사 모델 `library`, 진행 중인 다운로드 `pull`. `starting`이 true인 동안에는 온라인 모델이 더 나올 수 있고, 선택한 온라인 모델이 없어지면 `missing`에 그 이름이 들어갑니다. `POST {"server", "model"}`은 선택, `{"address"}`는 OpenAI 호환 서버 추가, `{"pull"}`은 `library`의 모델을 ID로 다운로드, `{"stop": true}`는 중지합니다 |
+| `GET /api/language/providers` | 온라인 언어 모델의 설정: 모델에 연결하는 프로그램 `pi`(`installed`, `pin`은 이 릴리스가 설치하는 버전, `size`, 다운로드 중에는 `done`과 `total`이 있는 `job`, 시작하지 못한 이유인 `error`), 고를 수 있는 `protocols`와 `presets`, 사용자의 `providers`와 그 `models`. 키는 있는지 여부(`key`)만 알려 줍니다. `POST`는 같은 내용을 반환하며 다음 중 하나를 합니다. `{"install": true}`, `{"stop": true}`, `{"uninstall": true}`와 오류 뒤에 다시 시작하는 `{"retry": true}`는 pi용입니다. `{"save": {"id", "preset", "name", "protocol", "url", "key", "on", "models", "chosen"}}`는 제공업체를 바꾸고, `id`가 없으면 추가합니다(생략한 항목은 그대로, 빈 `key`는 키 삭제, `saved`는 그 ID). `{"remove": ID}`는 삭제, `{"find": ID}`는 제공업체에 모델을 묻기(`found`), `{"test": {"id", "model"}}`는 모델에 짧은 답을 한 번 요청하기이며 제공업체가 요금을 청구할 수 있습니다(`tested`) |
+| `GET /api/assistant/talks` | 페이지 자체 어시스턴트와의 대화 목록(최신순): `talks`에 `id`, `title`, `changed`(1970년부터의 초), `state` |
+| `GET /api/assistant?talk=ID` | 대화 하나: `title`, `state`, `messages`, `draft`(쓰고 있는 답), `progress`(`text`, `done`, `total`), `queued`, `error`, `revision`. `state`는 사용자 차례이면 비어 있고, 그 밖에는 `waiting`, `thinking`, `writing`, `working`, `shortening`, `asking`, `leaving`(다른 음악 모델로 서비스가 다시 시작되고 그 뒤 대화가 이어짐) 중 하나입니다. `since=REVISION`을 붙이면 바뀌었을 때만 `messages`를 반환합니다. 메시지의 `role`은 `user`, `assistant`, `step`(도구 실행: `name`, `state`, `about`, 만든 것의 `card`), `note`입니다. `asking`은 사용자만 답하는 질문으로 번호 `ask`, `kind`(`pay`, `install` 또는 모델 폴더인 `folder`), `name`, `bytes`, `license`가 있습니다. `POST {"text", "talk", "sight", "songs"}`는 말하기이며 `talk`이 없으면 새 대화를 시작합니다. `sight`는 열려 있는 것(`project`, `at`, `selected`, `song`), `songs`는 함께 보낼 곡의 ID, `pictures`는 최대 4장의 JPEG 그림(`title`과 base64 `data`), `skills`는 추가한 스킬의 이름입니다. `talk`과 함께 `{"agree": true, "ask": NUMBER}`는 질문에 답하기, `{"stop": true}`는 중지(아직 전하지 않은 말은 `unsaid`로 반환), `{"again": true}`는 오류 뒤 다시 시도, `{"title"}`은 이름 바꾸기, `{"delete": true}`는 삭제입니다. |
+| `GET /api/assistant/picture?talk=ID&name=NAME` | 대화에 첨부한 그림(JPEG). 이름은 메시지의 `pictures`에 있습니다 |
+| `GET /api/assistant/skills` | 사용자가 추가한 스킬: `skills`에 `name`과 `about`. `POST {"files": [{"path", "data"}]}`는 폴더 안의 모든 스킬을 추가하고(경로는 폴더 안의 경로, 데이터는 base64) 이름을 `added`로 반환합니다. `{"remove": NAME}`은 하나를 제거합니다 |
+| `GET /api/assistant?place=write` | 곡 입력 양식의 작사 도움말로, 같은 `state`, `messages`, `draft`, `error`, `revision`이 있습니다. `POST {"place": "write", "text", "want"}`의 `want`는 `caption`, `description`(영어 설명), `lyrics` 중 하나이며, 없으면 설명, `---` 한 줄, 가사 순서로 답합니다. `caption`, `lyrics`, `instrumental`은 양식의 현재 내용을 알려 줍니다. `{"stop": true}`는 중지, `{"clear": true}`는 비우기입니다 |
+| `GET /api/models` | 프로그램이 쓸 수 있는 모든 모델: `models`에 `id`, `name`, `kind`, `about`, `installed`, `used`, `recommended`, `download`(바이트), `license`, `commercial`, `gated`, `online`, `reason`(여기서 실행할 수 없는 이유), `installs`에 진행 중인 다운로드. `POST {"install": ID}`는 모델을 내려받고, `{"cancel": ID}`는 취소하고, `{"use": ID}`는 설치된 모델로 바꿉니다. 음악 모델을 바꾸면 서비스가 다시 시작됩니다(`restarting`) |
 
 곡의 `status`는 `created`, `queued`, `running`, `pausing`, `paused`, `stopped`, `complete`, `failed` 중 하나입니다.
 
@@ -190,6 +197,9 @@
 | `GET /api/sessions/{id}/stems/{name}/notes.mid` | 채보 결과의 MIDI 파일 |
 | `POST /api/sessions/{id}/stems/{name}/lyrics` `{"model": ID, "language"}` | `tools.asr`의 모델로 보컬 트랙의 가사를 받아 적습니다. `language`는 선택 항목입니다. `job.status`가 `running`이 아닐 때까지 GET을 폴링합니다 |
 | `GET /api/sessions/{id}/stems/{name}/lyrics` | 보관된 가사: `model`, `family`, `license`, `seconds`, `language`, `text`, `lines`(`start`, `end`, `text`), `words`(`word`, `start`, `end`) |
+| `GET /api/sessions/{id}/timed-lyrics` | 곡의 가사와 시간: `lines`(`row`: `lyrics`의 줄 번호, 0부터. `text`, 초 단위 `start`, `end`, `estimated`), `sung`(부를 줄의 수), `track`(들은 트랙, `vocals` 또는 `mix`. 그 전에는 `null`), `source`(지금 듣게 될 트랙. 오디오가 없으면 `null`), `model`, `language`, `job`(스템과 같음) |
+| `POST /api/sessions/{id}/timed-lyrics` `{"model": ID, "language"}` | `tools.asr`의 모델로 곡을 듣습니다. 분리되어 있으면 보컬만 듣습니다. 두 필드 모두 선택 항목입니다. `job.status`가 `running`이 아닐 때까지 GET을 폴링합니다. `stems/cancel`로 멈춥니다 |
+| `GET /api/sessions/{id}/timed-lyrics.lrc` | 시간이 표시된 가사의 LRC 파일. 아직 시간이 없으면 상태 400 |
 | `POST /api/sessions/{id}/stems/{name}/convert` `{"model", "reference", "pitch_shift"}` | 보컬 트랙의 음색을 변환해 새 트랙 `{name}-{family}`(`job.output`)로 만듭니다. `reference`는 `{"song": ID, "track": "vocals"}` 또는 `{"upload": "ref-…"}`; `pitch_shift`는 반음 단위(−24~24) |
 | `POST /api/sessions/{id}/stems/{name}/sing` `{"model", "reference", "lyrics", "pitch_shift"}` | 보컬의 멜로디에 맞춰 참고 목소리로 `lyrics`(기본값: 곡의 가사)를 불러 새 트랙 `{name}-sung`로 만듭니다. ROSVOT이 필요합니다. 중국어와 oh, la 같은 추임새; 업로드한 참고에는 `reference.lyrics`를 지정합니다 |
 | `POST /api/sessions/{id}/stems/references`(본문: 오디오 파일, ≤ 50 MB, < 10분) | `{"upload": "ref-…"}` |
@@ -220,10 +230,12 @@
 | `GET /api/projects/{id}/make` | 여기서 만들 수 있는 것(`speech`, `sound`, `music`, `picture`, `video`와 각 모델)과 `jobs` |
 | `POST /api/projects/{id}/make` `{"items", "by", "paid"}` | 클립을 1~40개 만들어 제자리에 놓습니다. 바로 `clips`(ID)를 반환하므로 `making`으로 진행 상황을 확인합니다. `paid`가 없으면 온라인 모델은 거부됩니다. `{"cancel": CLIP}`은 하나를 멈춥니다 |
 | `GET /api/projects/{id}/look?at=1,2.5` | 영상의 프레임을 JPEG 한 장에 모읍니다. `at`의 시각(최대 48개) 또는 `from`과 `to` 사이의 `count`장입니다. `width`는 프레임 하나의 너비입니다 |
-| `POST /api/projects/{id}/export` `{"quality", "from", "to"}` | 영상을 내보냅니다. `quality`는 720, 1080, 2160입니다. `GET`은 진행 상황을 반환합니다: `done`(0~1), `finished`(바이트 수) 또는 `error` |
+| `POST /api/projects/{id}/export` `{"quality", "fps", "from", "to"}` | 영상을 내보냅니다. `quality`는 480, 720, 1080, 1440, 2160, `fps`는 24, 25, 30, 50, 60입니다(생략하면 프로젝트의 프레임 수). `GET`은 진행 상황을 반환합니다: `done`(0~1), `finished`(바이트 수) 또는 `error` |
 | `GET /api/projects/{id}/film` | 내보낸 MP4 |
 | `POST /api/projects/{id}/media?file=NAME&at=N` | 파일을 최대 16 MiB씩 나누어 저장합니다. `finish=N`으로 끝냅니다. NAME은 16진수 32자리와 파일 확장자입니다. `GET`은 파일을 반환합니다 |
 | `POST /api/projects/{id}/files` `{"file", "name"}` | 저장한 파일을 원래 이름 `name`으로 프로젝트에 등록합니다. `GET`은 목록을 반환합니다 |
+| `POST /api/projects/{id}/copy` `{"name"}` | 별도의 프로젝트로 복제합니다. 파일도 따로 가지며 이름은 `name`입니다. `id`와 `revision`을 반환합니다 |
+| `POST /api/projects/{id}/sound?at=N` | 완성된 믹스 WAV를 `media`처럼 나누어 받습니다. `format=flac`, `mp3`, `m4a`, `opus`, `ogg`로 그 형식으로 바꾸고, `GET`으로 한 번 받습니다 |
 | `POST /api/projects/{id}/delete` `{}` | 프로젝트와 그 파일을 삭제합니다 |
 
 `edits`의 작업과 `make`의 항목은 [에이전트 스킬](../guide.md#edit-a-film-on-many-tracks)에 설명되어 있습니다. `look`, `export`, 영상이나 소리 추가에는 서비스가 실행되는 컴퓨터에 Chrome, Edge, Chromium, Brave 중 하나가 필요합니다.

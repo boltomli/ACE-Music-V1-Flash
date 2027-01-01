@@ -54,7 +54,7 @@ class ReferenceAudioTest(unittest.TestCase):
 
             adapter = pipeline.StepPipeline.__new__(pipeline.StepPipeline)
             adapter.pipe = object()
-            adapter.backend = "mlx"
+            adapter.device = "gpu"
             session = SimpleNamespace(options=options, state=None, emit=Mock(), save=Mock())
             with patch.object(pipeline, "cover_codes", return_value=list(range(60))) as encode:
                 adapter.write_codes(session)

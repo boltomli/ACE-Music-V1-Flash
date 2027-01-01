@@ -22,7 +22,7 @@ Web ページと `acemusic` コマンドは、このサービス（`acemusic ser
 
 | リクエスト | レスポンス |
 | --- | --- |
-| `GET /api/info` | `readiness`（`warming`、`ready`、`failed`）、`busy`、`current`（生成中の最初の曲の ID）、`running`（生成中のすべての曲の ID）、`queued`（ID）、`lm_backend`、`flash_precision`、`audio_backend`、`audio_device`、`sampling_defaults` |
+| `GET /api/info` | `readiness`（`warming`、`ready`、`failed`）、推奨構成で起動できず軽い構成を使うときの `smaller`（`cause`、`kind`、`steps`）、`failed` のときの `failure`（`cause`、`kind`）、`busy`、`current`（生成中の最初の曲の ID）、`running`（生成中のすべての曲の ID）、`queued`（ID）、`lm_backend`、`flash_precision`、`audio_backend`、`audio_device`、`sampling_defaults` |
 | `GET /api/identity` | `{"service": "acemusic", "version", "build"}`：同じポートを使う別のプログラムと、このサービスを区別します。 |
 | `GET /api/startup` | `models`（名前・パス・バックエンドごとの最新のローダー状態）、`models_root`、`warmup`（コンポーネントごとのワーカーの累積処理秒数と状態）、`hardware`（デバイス・プラットフォーム、各 GPU のメモリの種類と総容量・利用可能容量のバイト数。null のフィールドは情報を取得できなかった項目です。Apple の利用可能メモリは、起動時に取得した推定値です）、`readiness`、`seconds`（報告された読み込みとウォームアップの所要時間。準備完了時に確定します）。モデルの状態には `name`、`path`、`backend`、`status`（`loading`、`loaded`、`failed`）、完了時に測定した `seconds`、失敗時の `error` が含まれます。空のリストは、ローダーの測定値がまだ届いていないことを示します。 |
 | `GET /api/service/config` | 読み取り専用の起動オプション（文字列値）、解決済みのモデル・オーディオディレクトリ、実行環境で利用可能なバックエンド・デバイス・精度です。サービスを再利用する際に、明示的に指定した `service start` オプションを確認するために使用します。省略されている値は確認できません。 |
@@ -31,6 +31,7 @@ Web ページと `acemusic` コマンドは、このサービス（`acemusic ser
 | `GET /api/settings` | `models`、`audio`：使用中のフォルダーです。 |
 | `POST /api/settings` `{"models": DIR, "audio": DIR, "launch": {...}}` | フォルダーを保存し、そのフォルダーを使ってサービスを再起動します（202）。`launch` は省略可能で、省略すると保存済みの起動設定を維持します。GPU に合わせて選ばれた構成を使う場合は `{"mode": "auto"}`、手動で指定する場合は `{"mode": "manual", ...}` に `precision`、`staged`、`low_vram`、`split_vocab`、`decoder_half` の任意の項目を追加します。不明なフィールドや型が正しくない値は拒否されます。`GET /api/launch` で推奨構成と実際に適用された構成を確認できます。 |
 | `GET /api/launch` | 検出したハードウェア、そのハードウェアの推奨構成、今回の起動で適用した構成です。 |
+| `POST /api/launch` `{"recommended": true}` | 軽い構成に切り替わった後や起動に失敗した後に、推奨構成で起動し直します（202）。 |
 | `GET /api/logs?errors=1` | `lines`（`text`、`error`）：サービスのログの末尾。ユーザー名、フォルダー、キーは除かれ、`errors=1` ではエラーの行だけを返す。`system`：システム情報。ログがターミナルに出力される場合、`available` は false |
 | `GET /api/logs/export` | より長いログを、同じ処理をした1つのテキストファイルで返す |
 | `GET /api/downloads`、`POST /api/downloads` `{"source": NAME}` | ダウンロード元：`auto`、`official`、`mirror` |
@@ -122,8 +123,14 @@ Web ページと `acemusic` コマンドは、このサービス（`acemusic ser
 | `POST /api/sessions/{id}/video/media?file=NAME&at=N` | 動画に使う画像や動画を、動画本体と同じように分割して追加します。`finish=N` で完了、`cancel=1` で中止、`remove=1` で削除します |
 | `GET /api/sessions/{id}/video/media` | 追加したファイルの一覧。`?file=NAME` を付けるとその 1 つを返します |
 | `GET /api/assistants` | このコンピューターで見つかったアシスタント：`id`、`name`、`connected`。`POST {"id": "claude", "connect": true}` でスキルを追加し、`false` で取り除きます |
-| `GET /api/language` | このコンピューターの言語モデル：`servers` とその `models`、選択中の `chosen`、ダウンロードできる作詞モデルの `library`、進行中のダウンロード `pull`。`POST {"server", "model"}` で選択、`{"address"}` で OpenAI 互換サーバーを追加、`{"pull"}` で `library` のモデルを ID でダウンロード、`{"stop": true}` で中止します |
-| `GET /api/assistant?place=` | ページ自身のアシスタントとの会話：`state`、`messages`、`draft`、`error`、`revision`。`place` は空ならページ、プロジェクト ID ならエディター、`write` なら曲の入力欄です。`since=REVISION` を付けると、新しい内容がない間は状態だけを返します。`POST {"place", "text"}` で話しかけ、`{"agree"}` で支払いの確認に答え、`{"stop": true}` で止め、`{"clear": true}` で消します。`write` では、`want` に `caption`、`description`（英語の説明）、`lyrics` を指定できます。省くと、説明、`---` だけの行、歌詞の順に返します。`caption`、`lyrics`、`instrumental` は入力欄の今の内容です |
+| `GET /api/language` | このコンピューターの言語モデルと、サーバー `pi` の[オンラインの言語モデル](../../../docs/APP.md#online-language-models)：`servers` とその `models`、選択中の `chosen`、ダウンロードできる作詞モデルの `library`、進行中のダウンロード `pull`。`starting` が true の間は、オンラインのモデルがまだ増えることがあります。選択中のオンラインのモデルがなくなると、`missing` にその名前が入ります。`POST {"server", "model"}` で選択、`{"address"}` で OpenAI 互換サーバーを追加、`{"pull"}` で `library` のモデルを ID でダウンロード、`{"stop": true}` で中止します |
+| `GET /api/language/providers` | オンラインの言語モデルの設定：モデルに接続するプログラム `pi`（`installed`、`pin` はこのリリースがインストールするバージョン、`size`、ダウンロード中は `done` と `total` を含む `job`、起動できなかった理由の `error`）、選べる `protocols` と `presets`、ユーザーの `providers` とその `models`。キーについては有無（`key`）だけを返します。`POST` は同じ内容を返し、次のどれか 1 つを行います。`{"install": true}`, `{"stop": true}`, `{"uninstall": true}` と、エラーのあとで起動し直す `{"retry": true}` は pi のためのものです。`{"save": {"id", "preset", "name", "protocol", "url", "key", "on", "models", "chosen"}}` はプロバイダーを変更し、`id` がなければ追加します（省いた項目はそのまま、空の `key` はキーを削除、`saved` はその ID）。`{"remove": ID}` は削除、`{"find": ID}` はプロバイダーにモデルを問い合わせ（`found`）、`{"test": {"id", "model"}}` はモデルに短い返事を 1 つ求めます。プロバイダーに課金されることがあります（`tested`） |
+| `GET /api/assistant/talks` | ページ自身のアシスタントとの会話の一覧（新しい順）：`talks` に `id`、`title`、`changed`（1970 年からの秒数）、`state` |
+| `GET /api/assistant?talk=ID` | 1 つの会話：`title`、`state`、`messages`、`draft`（書いている途中の返事）、`progress`（`text`、`done`、`total`）、`queued`、`error`、`revision`。`state` は、ユーザーの番なら空、それ以外は `waiting`、`thinking`、`writing`、`working`、`shortening`、`asking`、`leaving`（別の音楽モデルでサービスが再起動し、その後会話が続く）のどれかです。`since=REVISION` を付けると、変わったときだけ `messages` を返します。メッセージの `role` は `user`、`assistant`、`step`（ツールの実行。`name`、`state`、`about` と、できたものの `card`）、`note` です。`asking` はユーザーだけが答える質問で、番号 `ask`、`kind`（`pay`、`install`、モデルのフォルダーの `folder`）、`name`、`bytes`、`license` があります。`POST {"text", "talk", "sight", "songs"}` で話しかけ、`talk` を省くと新しい会話が始まります。`sight` は開いているもの（`project`、`at`、`selected`、`song`）、`songs` は添える曲の ID、`pictures` は 4 枚までの JPEG 画像（`title` と base64 の `data`）、`skills` は追加したスキルの名前です。`talk` を付けて、`{"agree": true, "ask": NUMBER}` は質問への答え、`{"stop": true}` は停止（まだ伝えていない文は `unsaid` で返ります）、`{"again": true}` はエラー後の再試行、`{"title"}` は名前の変更、`{"delete": true}` は削除です。 |
+| `GET /api/assistant/picture?talk=ID&name=NAME` | 会話に添付された画像（JPEG）。名前はメッセージの `pictures` にあります |
+| `GET /api/assistant/skills` | ユーザーが追加したスキル：`skills` に `name` と `about`。`POST {"files": [{"path", "data"}]}` はフォルダー内のすべてのスキルを追加し（パスはフォルダー内のもの、データは base64）、名前を `added` で返します。`{"remove": NAME}` は 1 つ削除します |
+| `GET /api/assistant?place=write` | 曲の入力欄での作詞の手伝い。同じ `state`、`messages`、`draft`、`error`、`revision` があります。`POST {"place": "write", "text", "want"}` の `want` には `caption`、`description`（英語の説明）、`lyrics` を指定できます。省くと、説明、`---` だけの行、歌詞の順に返します。`caption`、`lyrics`、`instrumental` は入力欄の今の内容です。`{"stop": true}` で止め、`{"clear": true}` で消します |
+| `GET /api/models` | このプログラムで使えるすべてのモデル：`models` に `id`、`name`、`kind`、`about`、`installed`、`used`、`recommended`、`download`（バイト）、`license`、`commercial`、`gated`、`online`、`reason`（ここで動かない理由）、`installs` に進行中のダウンロード。`POST {"install": ID}` でダウンロードし、`{"cancel": ID}` で中止し、`{"use": ID}` でインストール済みのモデルに切り替えます。音楽モデルを変えるとサービスが再起動します（`restarting`） |
 
 曲の `status` は、`created`、`queued`、`running`、`pausing`、`paused`、`stopped`、`complete`、`failed` のいずれかです。
 
@@ -190,6 +197,9 @@ Web ページと `acemusic` コマンドは、このサービス（`acemusic ser
 | `GET /api/sessions/{id}/stems/{name}/notes.mid` | 採譜結果の MIDI ファイル |
 | `POST /api/sessions/{id}/stems/{name}/lyrics` `{"model": ID, "language"}` | `tools.asr` のモデルでボーカルトラックの歌詞を書き起こします。`language` は省略できます。`job.status` が `running` でなくなるまで GET をポーリングします |
 | `GET /api/sessions/{id}/stems/{name}/lyrics` | 保存された歌詞：`model`、`family`、`license`、`seconds`、`language`、`text`、`lines`（`start`、`end`、`text`）、`words`（`word`、`start`、`end`） |
+| `GET /api/sessions/{id}/timed-lyrics` | 曲の歌詞とその時間：`lines`（`row`：`lyrics` の行番号、0 から。`text`、秒単位の `start` と `end`、`estimated`）、`sung`（歌う行の数）、`track`（聞き取ったトラック、`vocals` か `mix`。その前は `null`）、`source`（今なら聞き取るトラック。音声がなければ `null`）、`model`、`language`、`job`（ステムと同じ） |
+| `POST /api/sessions/{id}/timed-lyrics` `{"model": ID, "language"}` | `tools.asr` のモデルで曲を聞き取ります。分離済みならボーカルだけを聞き取ります。どちらの項目も省略できます。`job.status` が `running` でなくなるまで GET をポーリングします。`stems/cancel` で停止します |
+| `GET /api/sessions/{id}/timed-lyrics.lrc` | 時間付きの歌詞の LRC ファイル。まだ時間がなければステータス 400 |
 | `POST /api/sessions/{id}/stems/{name}/convert` `{"model", "reference", "pitch_shift"}` | ボーカルトラックを声質変換し、新しいトラック `{name}-{family}`（`job.output`） にします。`reference` は `{"song": ID, "track": "vocals"}` または `{"upload": "ref-…"}`。`pitch_shift` は半音単位（−24〜24） |
 | `POST /api/sessions/{id}/stems/{name}/sing` `{"model", "reference", "lyrics", "pitch_shift"}` | ボーカルのメロディーに乗せ、参考の声で `lyrics`（既定は曲の歌詞）を歌い、新しいトラック `{name}-sung` にします。ROSVOT が必要です。中国語と oh、la などの掛け声。アップロードした参考では `reference.lyrics` を指定します |
 | `POST /api/sessions/{id}/stems/references`（本文：音声ファイル、≤ 50 MB、< 10 分） | `{"upload": "ref-…"}` |
@@ -220,10 +230,12 @@ Web ページと `acemusic` コマンドは、このサービス（`acemusic ser
 | `GET /api/projects/{id}/make` | ここで生成できるもの（`speech`、`sound`、`music`、`picture`、`video` とそのモデル）と `jobs` |
 | `POST /api/projects/{id}/make` `{"items", "by", "paid"}` | 1〜40 個のクリップを生成し、それぞれの位置に置きます。すぐに `clips`（ID）を返すので、`making` で進み具合を確認します。`paid` がないとオンラインモデルは拒否されます。`{"cancel": CLIP}` で 1 つを止めます |
 | `GET /api/projects/{id}/look?at=1,2.5` | 動画のフレームを 1 枚の JPEG に並べます。`at` の時刻（最大 48）か、`from` から `to` までの `count` 枚です。`width` は 1 枚ごとの幅です |
-| `POST /api/projects/{id}/export` `{"quality", "from", "to"}` | 動画を書き出します。`quality` は 720、1080、2160 です。`GET` は進み具合を返します。`done`（0〜1）、`finished`（バイト数）、`error` のいずれかです |
+| `POST /api/projects/{id}/export` `{"quality", "fps", "from", "to"}` | 動画を書き出します。`quality` は 480、720、1080、1440、2160、`fps` は 24、25、30、50、60 です（省略するとプロジェクトのフレームレート）。`GET` は進み具合を返します。`done`（0〜1）、`finished`（バイト数）、`error` のいずれかです |
 | `GET /api/projects/{id}/film` | 書き出した MP4 |
 | `POST /api/projects/{id}/media?file=NAME&at=N` | ファイルを最大 16 MiB ずつ保存します。`finish=N` で完了します。NAME は 32 桁の 16 進数と拡張子です。`GET` はファイルを返します |
 | `POST /api/projects/{id}/files` `{"file", "name"}` | 保存したファイルを、元の名前 `name` でプロジェクトに登録します。`GET` は一覧を返します |
+| `POST /api/projects/{id}/copy` `{"name"}` | 別のプロジェクトとして複製します。ファイルもそれぞれ別になり、名前は `name` です。`id` と `revision` を返します |
+| `POST /api/projects/{id}/sound?at=N` | できあがったミックスの WAV を `media` と同じように分けて受け取ります。`format=flac`、`mp3`、`m4a`、`opus`、`ogg` でその形式に変換し、`GET` で一度だけ受け取れます |
 | `POST /api/projects/{id}/delete` `{}` | プロジェクトとそのファイルを削除します |
 
 `edits` の操作と `make` の項目は[エージェントスキル](../guide.md#edit-a-film-on-many-tracks)で説明しています。`look`、`export`、動画や音声の追加には、サービスのコンピューターに Chrome、Edge、Chromium、Brave のいずれかが必要です。

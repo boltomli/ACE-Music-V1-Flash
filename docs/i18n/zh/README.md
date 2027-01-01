@@ -3,7 +3,6 @@
 <h3 align="center">Loop Is All You Need for SOTA Music Generation</h3>
 <p align="center">
     <a href="https://acemusic.ai"><img src="https://img.shields.io/badge/ACE%20Music-acemusic.ai-111111" alt="ACE Music"></a>
-    <a href="https://arxiv.org/abs/2612.40640"><img src="https://img.shields.io/badge/arXiv-2612.40640-B31B1B?logo=arxiv&logoColor=white" alt="论文"></a>
     <a href="https://huggingface.co/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-model-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face"></a>
     <a href="https://huggingface.co/spaces/ACE-Music/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/Hugging%20Face-Space-FFD21E?logo=huggingface&logoColor=black" alt="Hugging Face Space"></a>
     <a href="https://modelscope.cn/models/acemusic/ACE-Music-V1-Flash"><img src="https://img.shields.io/badge/ModelScope-model-624AFF?logo=modelscope&logoColor=white" alt="ModelScope"></a>
@@ -186,7 +185,7 @@ npx skills add ACE-Music/ACE-Music-V1-Flash
 
 在 Claude Code 中：先运行 `/plugin marketplace add ACE-Music/ACE-Music-V1-Flash`，再运行 `/plugin install acemusic@acemusic`。在 Gemini 中：运行 `gemini skills install https://github.com/ACE-Music/ACE-Music-V1-Flash.git --path skills/acemusic`。
 
-在应用里，打开 **设置** › **AI 助手**，点一下就能为 ChatGPT、Claude、Cursor 和 Gemini CLI 装好。页面还能用你电脑上的语言模型[写歌词和描述](docs/APP.md#write-lyrics-and-descriptions)，剪辑里的助手也使用它。
+在应用里，打开 **设置** › **AI 助手**，点一下就能为 ChatGPT、Claude、Cursor 和 Gemini CLI 装好。页面还能用你电脑上的语言模型或[在线语言模型](docs/APP.md#online-language-models)来[写歌词和描述](docs/APP.md#write-lyrics-and-descriptions)，剪辑里的助手也使用它。
 
 <a id="docs"></a>
 
@@ -225,14 +224,12 @@ npx skills add ACE-Music/ACE-Music-V1-Flash
 如果 Flash 对你的工作有帮助，请引用：
 
 ```BibTeX
-@misc{gong2026acemusicv1flash,
+@misc{acemusic2026flash,
 	title={ACE Music v1 Flash: Loop Is All You Need for SOTA Music Generation},
-	author={Junmin Gong and Junyan Jiang and Shengyuan Xu and Sen Wang and Yulin Song and Wenxiao Zhao and Jing Guo and Ruibin Yuan},
+	author={Junmin Gong, Yulin Song, Wenxiao Zhao, Sen Wang, Shengyuan Xu, Jing Guo, Ruibin Yuan, Junyan Jiang},
+	howpublished={\url{https://github.com/ACE-Music/ACE-Music-V1-Flash}},
 	year={2026},
-	eprint={2612.40640},
-	archivePrefix={arXiv},
-	primaryClass={cs.SD},
-	url={https://arxiv.org/abs/2612.40640}
+	note={GitHub repository}
 }
 ```
 

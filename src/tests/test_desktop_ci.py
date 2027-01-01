@@ -4,10 +4,11 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.build_desktop import engine_package
+from tools.build_desktop import ENGINES, GRAPHICS, add_engine, engine_package
 from tools.plan_desktop_ci import build_matrix, FULL
 
 
@@ -25,6 +26,36 @@ class EnginePackageTest(unittest.TestCase):
                 self.assertEqual(manifest["url"], "bundled:engine.gz")
                 archive = path.parent / f"audio-cpu-{platform}-x64-{manifest['sha256']}.gz"
                 self.assertEqual(gzip.decompress(archive.read_bytes()), b"engine")
+
+    def test_the_engine_for_graphics_cards_has_its_own_folder_in_the_app(self):
+        for target, platform, suffix in (
+            ("x86_64-unknown-linux-gnu", "linux", ""),
+            ("x86_64-pc-windows-msvc", "windows", ".exe"),
+        ):
+            with self.subTest(target=target), TemporaryDirectory() as tmp:
+                root, resources = Path(tmp).resolve(), {}
+                for name, engines, folder in (("first", ENGINES, "audiocpp"), ("second", GRAPHICS, "audiocpp/graphics")):
+                    (root / name).mkdir()
+                    (root / name / ("audiocpp_server" + suffix)).write_bytes(name.encode())
+                    add_engine(resources, root / name, root / "out", "bundled", target, engines, folder)
+                places = {place: Path(path) for path, place in resources.items()}
+                self.assertEqual(
+                    set(places), {f"{f}/{n}" for f in ("audiocpp", "audiocpp/graphics") for n in ("engine.gz", "build.json", "download.json")}
+                )
+                self.assertEqual(gzip.decompress(places["audiocpp/engine.gz"].read_bytes()), b"first")
+                self.assertEqual(gzip.decompress(places["audiocpp/graphics/engine.gz"].read_bytes()), b"second")
+                manifest = json.loads(places["audiocpp/graphics/download.json"].read_text())
+                self.assertEqual(manifest["sha256"], hashlib.sha256(b"second").hexdigest())
+                self.assertEqual(
+                    places["audiocpp/graphics/engine.gz"].name, f"audio-vulkan-{platform}-x64-{manifest['sha256']}.gz"
+                )
+
+    def test_a_release_holds_every_engine(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github/workflows/desktop.yml").read_text()
+        kept = re.search(r"engine='(\^audio-.*)'", workflow).group(1)
+        for _, name in [*ENGINES.values(), *GRAPHICS.values()]:
+            self.assertRegex(f"audio-{name}-{'0' * 64}.gz", kept)
+        self.assertIn("for platform in metal-arm64 {cpu,vulkan}-{linux,windows}-x64; do", workflow)
 
     def test_local_and_release_catalog_reference_the_same_independent_engine(self):
         with TemporaryDirectory() as tmp:
@@ -86,6 +117,8 @@ class DesktopCI(unittest.TestCase):
         )
         self.assertTrue(all("package-desktop" in tasks for tasks in pull_request("src/tools/audiocpp/install.py").values()))
         self.assertTrue(all(tasks == FULL for tasks in pull_request(".github/workflows/desktop.yml").values()))
+        self.assertEqual(pull_request("src/cpp/ci/windows-x64-vulkan.ps1"), {"windows": {"package-desktop"}})
+        self.assertEqual(pull_request("src/cpp/ci/linux-x64-vulkan.sh"), {"linux": {"package-desktop"}})
 
     def test_platform_specific_changes(self):
         tasks = pull_request("src/crates/acemusic/src/daemon/windows_job.rs")

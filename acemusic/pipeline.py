@@ -12,6 +12,7 @@ import numpy as np
 
 from . import reference
 from .backend.audio_ipc import ShmBufferPool, fused_supported, shm_supported
+from .host.failure import FOLLOWS, told
 from .host.logging_setup import get_logger
 from .process import Worker
 from .section import FILE as SECTION_FILE, join, render_plan, soften
@@ -194,6 +195,17 @@ class Pipeline:
                 self.workers["dit"].wait_ready()
         log.info("loading the language model at {}-bit weights", weight_bits)
         return Worker(self.lm_command, self.lm_log, on_load=self.on_load, quiet=self.quiet, name="lm")
+
+    def why(self, error) -> str:
+        """The message of an error. One that only says that a model process or its engine ended
+        is replaced by the reason in that process's log."""
+        message = str(error)
+        if FOLLOWS.search(message):
+            workers = [worker for worker in dict.fromkeys(self.workers.values()) if hasattr(worker, "cause")]
+            # Of two, the one that ended.
+            workers.sort(key=lambda worker: worker.process.poll() is None)
+            return next(filter(None, (worker.cause() for worker in workers)), message)
+        return told(error)
 
     @property
     def max_batch(self):
@@ -982,7 +994,10 @@ class Pipeline:
                 if session.options.get("profile_timing")
                 else {}
             )
-            session.emit("error", message=str(error), **extra)
+            message = str(error)
+            if "worker exited" not in message and FOLLOWS.search(message):
+                message = self.why(error)
+            session.emit("error", message=message, **extra)
             if sent:
                 session.request_cancel()
                 while True:

@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -97,7 +96,7 @@ class Step15CodesTest(unittest.TestCase):
 
         options = pipeline.normalize({"caption": "Jazz", **values}, "4B", "xl-sft")["options"]
         pipe = pipeline.StepPipeline.__new__(pipeline.StepPipeline)
-        pipe.backend, pipe.tokenizer, pipe.lm, pipe.allowed = "mlx", Mock(), Mock(), range(1)
+        pipe.device, pipe.tokenizer, pipe.lm, pipe.allowed = "gpu", Mock(), Mock(), range(1)
         session = SimpleNamespace(options=options, emit=Mock(), cancelled=Mock())
         with patch.object(pipeline, "write_plan", return_value=(dict(written), 9)) as write:
             return pipe.plan(session, options["lyrics"] or "[Instrumental]"), write
@@ -123,7 +122,8 @@ class Step15CodesTest(unittest.TestCase):
             pipeline.normalize(dict(values, reference_id="a" * 32), "4B", "xl-sft", "songs")
 
         adapter = pipeline.StepPipeline.__new__(pipeline.StepPipeline)
-        adapter.backend, adapter.staged, adapter.pipe, adapter.params = "transformers", False, object(), {}
+        adapter.device, adapter.pipe, adapter.params = "cuda", object(), {}
+        adapter.lm = Mock(backend="vllm", leaves=False)
         adapter.plan = Mock(return_value=dict(caption="Smoky jazz", duration=12, bpm=90, language="en"))
         adapter.sample_codes = Mock(side_effect=AssertionError("No music tokens without thinking"))
         session = SimpleNamespace(
@@ -141,6 +141,39 @@ class Step15CodesTest(unittest.TestCase):
         self.assertEqual(args["instruction"], "Fill the audio semantic mask based on the given conditions:")
         self.assertIsNone(args["audio_codes"])
         self.assertIn(args["instruction"], audio.cover_prompts(data)[0])
+
+    def test_the_audio_models_leave_when_pytorch_takes_over_between_songs(self):
+        from acemusic.backend.step15 import pipeline
+
+        adapter = pipeline.StepPipeline.__new__(pipeline.StepPipeline)
+        adapter.device, adapter.params, adapter.pipe = "cuda", {}, object()
+        adapter.allowed, adapter.tokenizer, adapter.asked_staged = range(10), None, False
+        adapter.lm = Mock(backend="vllm", leaves=False, away=False)
+        adapter.collect = Mock()
+        adapter.load_audio = lambda: setattr(adapter, "pipe", object())
+        codes = list(range(10)) * 5
+        adapter.plan = Mock(return_value=dict(caption="Piano", duration=10, language="en"))
+        adapter.sample_codes = Mock(return_value=codes)
+        options = pipeline.normalize(dict(caption="Piano"), "4B", "xl-sft")["options"]
+
+        def song():
+            session = SimpleNamespace(
+                options=dict(options, seed=3), state=None, emit=Mock(), save=Mock(), cancelled=Mock(), dit_progress=Mock()
+            )
+            with patch.object(step15, "decode", return_value="pcm") as decode, patch.object(step15, "prompt_ids", return_value=[1, 2]):
+                adapter.render(session)
+                adapter.rest()
+            return decode.call_args.kwargs["staged"]
+
+        kept = adapter.pipe
+        self.assertFalse(song())
+        self.assertIs(adapter.pipe, kept)
+        # The song's length is known before PyTorch has to take the card.
+        adapter.lm.load.assert_called_with(2 + 50)
+        # As SongLM says it from now on.
+        adapter.lm.leaves, adapter.lm.backend = True, "transformers"
+        self.assertTrue(song())
+        self.assertIsNone(adapter.pipe)
 
     def test_repeating_codes_are_found_and_changing_ones_are_not(self):
         rng = np.random.default_rng(1)
@@ -172,7 +205,7 @@ class Step15CodesTest(unittest.TestCase):
                 streamer.put_tokens([allowed.start + code])
 
         adapter = StepPipeline.__new__(StepPipeline)
-        adapter.backend, adapter.allowed, adapter.lm = "mlx", range(1000, 65000), object()
+        adapter.device, adapter.allowed, adapter.lm = "gpu", range(1000, 65000), object()
         session = SimpleNamespace(
             options=dict(seed=3),
             state=dict(metadata=dict(duration=120)),
@@ -196,7 +229,7 @@ class Step15CodesTest(unittest.TestCase):
             self.assertEqual(runs[2][1:], (0, 600))
             # Audio that already played cannot be taken back.
             runs.clear()
-            self.assertEqual(adapter.sample_codes(session, [1, 2], Mock())[-1], 5)
+            self.assertEqual(adapter.sample_codes(session, [1, 2], Mock(saved=[]))[-1], 5)
             self.assertEqual([run[1:] for run in runs], [(0, 600)])
 
     def test_community_vae_requires_an_explicit_selection_and_complete_weights(self):
@@ -248,43 +281,37 @@ class Step15CodesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "contiguous"):
             step15.audio_ids(tokenizer)
 
-    def test_vllm_gets_a_single_prompt_and_a_bounded_audio_vocabulary(self):
-        engine = Mock()
-        engine.generate.return_value = [SimpleNamespace(outputs=[SimpleNamespace(token_ids=[3, 4])])]
-        vllm = SimpleNamespace(LLM=Mock(return_value=engine), SamplingParams=Mock())
-        args = SimpleNamespace(lm=Path("local"), seed=1, backend="vllm")
-        with patch.dict(sys.modules, vllm=vllm), patch.dict(os.environ):
-            ids = step15.sample(args, [11, 22], range(3, 7), 2)
-        self.assertEqual(ids, [3, 4])
-        engine.generate.assert_called_once_with(
-            [{"prompt_token_ids": [11, 22]}], vllm.SamplingParams.return_value, use_tqdm=False
-        )
-        params = vllm.SamplingParams.call_args.kwargs
-        self.assertNotIn("allowed_token_ids", params)
-        self.assertEqual(params["extra_args"], {"ace_audio_range": [3, 7]})
-        self.assertEqual(vllm.LLM.call_args.kwargs["max_num_seqs"], 1)
-        self.assertEqual(
-            vllm.LLM.call_args.kwargs["logits_processors"], ["acemusic.backend.step15.vocab:AudioCodebook"]
-        )
-        self.assertEqual(params["max_tokens"], 2)
-        self.assertFalse(params["detokenize"])
-        self.assertNotIn("cfg_scale", params)
+    def test_the_shared_layer_gets_the_codebook_and_pytorch_writes_where_vllm_cannot(self):
+        args, streamer = SimpleNamespace(backend="vllm", seed=1), Mock()
+        model = Mock()
+        model.write.return_value = [3, 4]
+        self.assertEqual(step15.sample(args, [11, 22], range(3, 7), 2, model=model, streamer=streamer), [3, 4])
+        prompt, wanted, publish, cancelled = model.write.call_args.args
+        self.assertEqual((prompt, cancelled), ([11, 22], None))
+        publish([3])
+        streamer.put_tokens.assert_called_once_with([3])
+        self.assertEqual((wanted.allowed, wanted.max_tokens, wanted.seed, wanted.end), (range(3, 7), 2, 1, None))
+        self.assertEqual((wanted.temperature, wanted.top_p, wanted.top_k), (0.85, 1.0, 0))
+        streamer.end.assert_called_once()
+        model.pytorch.assert_not_called()
 
-    def test_vllm_codebook_excludes_padding_and_resets_before_duration(self):
-        interface = "vllm.v1.worker.gpu.sample.logits_processor.interface"
-        with patch.dict(sys.modules, {interface: SimpleNamespace(LogitsProcessor=object)}):
-            from acemusic.backend.step15.vocab import AudioCodebook
+        # Stopped by its caller: what there is, as on the other runtimes. Any other end is an error.
+        def stopped(prompt, wanted, publish, cancelled):
+            publish([3])
+            raise InterruptedError
 
-            processor = AudioCodebook()
-            scores = np.zeros((1, 217204))
-            request = SimpleNamespace(extra_args={"ace_audio_range": [151669, 215669]})
-            self.assertTrue(processor.add_request(0, request))
-            actual = processor.apply(scores.copy(), None)
-            expected = step15.AudioOnly(range(151669, 215669))(None, scores.copy())
-            np.testing.assert_array_equal(actual, expected)
-            self.assertEqual(np.isfinite(actual).sum(), 64000)
-            self.assertFalse(processor.add_request(0, SimpleNamespace(extra_args=None)))
-            self.assertTrue(np.isfinite(processor.apply(scores, None)).all())
+        cut = Mock(write=stopped)
+        self.assertEqual(step15.sample(args, [11], range(3, 7), 2, model=cut, cancelled=lambda: True), [3])
+        with self.assertRaises(InterruptedError):
+            step15.sample(args, [11], range(3, 7), 2, model=cut, cancelled=lambda: False)
+
+        # None: this song does not fit into vLLM, or vLLM does not run here.
+        model.write.return_value = None
+        written = model.pytorch.return_value.generate
+        written.return_value.__getitem__ = lambda self, key: SimpleNamespace(tolist=lambda: [5, 6])
+        with patch.dict(sys.modules, torch=Mock()):
+            self.assertEqual(step15.sample(args, [11, 22], range(3, 7), 2, model=model), [5, 6])
+        self.assertEqual(written.call_args.kwargs["max_new_tokens"], 2)
 
     def test_formats_are_not_interchangeable_even_when_ids_fit(self):
         data = dict(format=step15.FORMAT, metadata={"duration": 12}, codes=[0, 63999] * 30)
@@ -554,8 +581,8 @@ class Step15DecodeMemoryTest(unittest.TestCase):
             dit_progress=Mock(),
         )
         pipeline = StepPipeline.__new__(StepPipeline)
-        pipeline.staged = True
-        pipeline.backend = "transformers"
+        pipeline.device = "cuda"
+        pipeline.lm = Mock(backend="transformers", leaves=True)
         pipeline.pipe = object()
         pipeline.params = step15.sampling_params(True)
         with patch("acemusic.backend.step15.decode", return_value="pcm") as decode_mock:

@@ -9,8 +9,6 @@ English · [简体中文](i18n/zh/docs/HOW_IT_WORKS.md) · [日本語](i18n/ja/d
 
 *Figure 1. Top: three models in sequence. Orange is the language model and what it writes (a plan, an optional score in ABC notation drawn dashed, then music tokens); blue is the audio side, the DiT and the audio decoder. Bottom: streaming on one axis of frames, 25 per second of song. The DiT renders the first window as soon as 768 frames of tokens exist, so playback starts while the language model is still writing. Each later window renders 256 frames again (light blue) so that it continues the audio already heard, and adds 512 new frames (blue).*
 
-The paper, [ACE Music v1 Flash: Loop Is All You Need for SOTA Music Generation](https://arxiv.org/abs/2612.40640), covers the model, its training and the evaluation in full. This page is the short version.
-
 Three models run one after another. The language model writes the song as a sequence of music tokens, the DiT turns those tokens into an audio latent, and the audio decoder turns the latent into sound.
 
 **1. The language model plans, then writes.** It is a 2B Qwen3.5-style model and produces one continuous text in three stages:

@@ -185,12 +185,12 @@ function show() {
     ring.classList.toggle("unknown", now.part == null);
     ring.style.strokeDasharray = now.part == null ? "" : `${100 * now.part} 100`;
   }
-  const said = Date.now() < hatching ? "" : Date.now() < greeted ? t("pet.hello", {name: now.pet.shiny ? t("pet.shiny", {name: petName(pet)}) : petName(pet)}) : Date.now() < own ? t("pet.say." + pet) : Date.now() < grown ? t("pet.grown", {name: petName(pet), level: levelOf(times[pet])}) : feeling === "cheer" ? t("mini.ready", {title: now.title}) : Date.now() < poked ? now.title || t("mini.empty") : busy;
+  const said = Date.now() < hatching ? "" : Date.now() < greeted ? t("pet.hello", {name: now.pet.shiny ? t("pet.shiny", {name: petName(pet)}) : petName(pet)}) : Date.now() < own ? t("pet.say." + pet) : Date.now() < grown ? t("pet.grown", {name: petName(pet), level: levelOf(times[pet])}) : feeling === "cheer" ? t("mini.ready", {title: now.title}) : Date.now() < poked ? now.title || t("mini.empty") : busy || now.line;
   $("bubble").hidden = !said;
   setText($("bubble"), said);
 
   setText($("title"), now.title || t("mini.empty"));
-  setText($("state"), busy || now.state || "");
+  setText($("state"), busy || now.line || now.state || "");
   const cover = $("art");
   cover.hidden = !now.cover;
   if (now.cover && cover.getAttribute("src") !== now.cover) cover.src = now.cover;

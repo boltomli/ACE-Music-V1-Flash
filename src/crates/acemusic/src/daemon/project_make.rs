@@ -89,6 +89,14 @@ pub(super) fn jobs(project: &str) -> Value {
         .collect()
 }
 
+/// How many clips are being made or wait for it, in all projects.
+pub(super) fn ordered() -> usize {
+    let jobs = JOBS.lock().unwrap();
+    jobs.iter()
+        .filter(|job| job.state != "failed" && !job.cancelled)
+        .count()
+}
+
 /// The project is deleted: nothing is made for it any more.
 pub(super) fn forget(project: &str) {
     for job in JOBS.lock().unwrap().iter_mut() {
@@ -129,12 +137,13 @@ pub(super) fn build(app: &App) -> Option<String> {
     chosen(&app.launch).or_else(|| chosen(&saved_settings()["launch"]))
 }
 
+/// The installed models for speech or sounds, the chosen one first.
 fn sounds(app: &App, kind: &str) -> Result<Vec<Value>> {
-    Ok(audiocpp::sounds(
-        &models(app)?,
-        if kind == "speech" { "tts" } else { "sfx" },
-        build(app).as_deref(),
-    ))
+    let (models, kind) = (models(app)?, if kind == "speech" { "tts" } else { "sfx" });
+    let mut all = audiocpp::sounds(&models, kind, build(app).as_deref());
+    let chosen = audiocpp::chosen(&models, kind);
+    all.sort_by_key(|model| model["id"].as_str() != chosen.as_deref());
+    Ok(all)
 }
 
 /// Why no song can be made now, or nothing.
@@ -272,6 +281,8 @@ struct Plan {
     request: Value,
     lane: Lane,
     seconds: f64,
+    /// How long it is made, of which the clip can be a part; nothing when the model decides that.
+    made: Option<f64>,
 }
 
 fn plan(app: &App, shape: i8, given: &Map<String, Value>) -> Result<Plan> {
@@ -320,7 +331,7 @@ fn plan(app: &App, shape: i8, given: &Map<String, Value>) -> Result<Plan> {
             known.join(", ")
         );
     }
-    let (lane, seconds) = match kind {
+    let (lane, seconds, made) = match kind {
         "speech" | "sound" => {
             let all = sounds(app, kind)?;
             let what = if kind == "speech" {
@@ -369,13 +380,13 @@ fn plan(app: &App, shape: i8, given: &Map<String, Value>) -> Result<Plan> {
             if kind == "sound" {
                 request.insert("seconds".into(), json!(length));
             }
-            (Lane::Sound, length)
+            (Lane::Sound, length, Some(length))
         }
         "music" => {
             if let Some(reason) = no_music(app) {
                 bail!(reason);
             }
-            (Lane::Song, seconds.unwrap_or(120.0))
+            (Lane::Song, seconds.unwrap_or(120.0), seconds)
         }
         _ => {
             let video = kind == "video";
@@ -404,7 +415,7 @@ fn plan(app: &App, shape: i8, given: &Map<String, Value>) -> Result<Plan> {
             // A clip as long as it was wanted, out of one that may be a little longer.
             let made = found.seconds.filter(|_| video);
             let wanted = seconds.or(made).unwrap_or(5.0);
-            (lane, made.map_or(wanted, |made| made.min(wanted)))
+            (lane, made.map_or(wanted, |made| made.min(wanted)), made)
         }
     };
     let seed = seed.map_or_else(|| rand::random::<u32>() & 0x7fff_ffff, |seed| seed as u32);
@@ -413,6 +424,7 @@ fn plan(app: &App, shape: i8, given: &Map<String, Value>) -> Result<Plan> {
         request: Value::Object(request),
         lane,
         seconds,
+        made,
     })
 }
 
@@ -425,9 +437,35 @@ fn name_of(text: &str) -> String {
     format!("{}…", line.chars().take(47).collect::<String>().trim_end())
 }
 
-/// Put what is asked for on the timeline and begin to make it: one request, or `items` with
-/// several that follow each other. With `clip` a clip is made again, or filled anew.
-fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<Value> {
+/// An order that can be made as it stands: what it puts on the timeline, and the work for each clip.
+struct Order {
+    ops: Vec<Value>,
+    work: Vec<(Job, Value)>,
+    /// What costs money, in the order it was asked for.
+    billed: Vec<Billed>,
+}
+
+/// A clip that is made online and paid for.
+pub(super) struct Billed {
+    /// Its place in the order.
+    pub item: usize,
+    /// None for a song, which the loaded model makes.
+    pub model: Option<String>,
+    pub text: String,
+    /// None when the model decides how long it is.
+    pub seconds: Option<f64>,
+}
+
+/// What would be paid for, if this were ordered.
+pub(super) fn billed(app: &App, project: &str, data: &Value) -> Result<Vec<Billed>> {
+    let folder = app.projects().join(project);
+    ensure!(folder.join(projects::FILE).is_file(), "Not found");
+    Ok(check(app, &folder, project, data)?.billed)
+}
+
+/// Read what is asked for, one request or `items` with several that follow each other, and refuse
+/// what could not be made.
+fn check(app: &App, folder: &Path, project: &str, data: &Value) -> Result<Order> {
     let by = projects::writer(data);
     let saved = projects::read(folder)?;
     let side = |name: &str| saved["project"][name].as_f64().unwrap_or(1.0);
@@ -450,7 +488,7 @@ fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<V
     let batch = (items.len() > 1).then(|| new_id()[..12].to_owned());
     let mut names: HashMap<String, String> = HashMap::new();
     let mut last: HashMap<&'static str, String> = HashMap::new();
-    let (mut ops, mut ordered) = (Vec::new(), Vec::new());
+    let (mut ops, mut work, mut billed) = (Vec::new(), Vec::new(), Vec::new());
     for (index, item) in items.iter().enumerate() {
         let said = |error: anyhow::Error| match items.len() {
             1 => error,
@@ -520,12 +558,16 @@ fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<V
             }
         }
         let plan = plan(app, shape, &given).map_err(said)?;
-        // What costs money is made only for somebody who said yes to that.
-        let billed = plan.lane == Lane::Online || plan.lane == Lane::Song && billed_music(app);
-        ensure!(
-            !billed || data["paid"] == true || given.get("paid") == Some(&json!(true)),
-            "This is made online and billed to the user's account. Ask the user first, then ask again with 'paid'"
-        );
+        let costs = plan.lane == Lane::Online || plan.lane == Lane::Song && billed_music(app);
+        if costs && given.get("paid") != Some(&json!(true)) {
+            let text = |name: &str| plan.request[name].as_str().map(str::to_owned);
+            billed.push(Billed {
+                item: index,
+                model: text("model"),
+                text: text("text").unwrap_or_default(),
+                seconds: plan.made,
+            });
+        }
         let kind = plan.request["kind"].as_str().unwrap().to_owned();
         let name = name_of(plan.request["text"].as_str().unwrap());
         let source = json!({"kind": "pending", "of": kind, "name": name, "group": group, "made": plan.request, "batch": batch});
@@ -565,7 +607,7 @@ fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<V
         if let Some(name) = given.get("as").and_then(Value::as_str) {
             names.insert(name.to_owned(), id.clone());
         }
-        ordered.push((
+        work.push((
             Job {
                 id: new_id(),
                 project: project.into(),
@@ -589,20 +631,33 @@ fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<V
     if let Some(op) = ops.first_mut().filter(|_| batch.is_some()) {
         op["room"] = json!(long);
     }
-    let clips: Vec<Value> = ordered.iter().map(|(job, _)| json!(job.clip)).collect();
+    Ok(Order { ops, work, billed })
+}
+
+/// Put what is asked for on the timeline and begin to make it. With `clip` a clip is made again,
+/// or filled anew.
+fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<Value> {
+    let by = projects::writer(data);
+    let Order { ops, work, billed } = check(app, folder, project, data)?;
+    // What costs money is made only for somebody who said yes to that.
+    ensure!(
+        billed.is_empty() || data["paid"] == true,
+        crate::mcp::CLIPS_BILLED
+    );
+    let clips: Vec<Value> = work.iter().map(|(job, _)| json!(job.clip)).collect();
     if ops.is_empty() {
         projects::greet(project, &by, data["doing"].as_str());
     } else {
         let note = data["note"]
             .as_str()
-            .map_or_else(|| format!("Make: {}", ordered[0].0.name), str::to_owned);
+            .map_or_else(|| format!("Make: {}", work[0].0.name), str::to_owned);
         let mut change = json!({"ops": ops, "by": by, "note": note});
         if !data["doing"].is_null() {
             change["doing"] = data["doing"].clone();
         }
         projects::edits(folder, project, &change, &|source| Ok(source.clone()))?;
     }
-    for (job, request) in ordered {
+    for (job, request) in work {
         let id = job.id.clone();
         {
             let mut jobs = JOBS.lock().unwrap();
@@ -611,7 +666,7 @@ fn order(app: &Arc<App>, folder: &Path, project: &str, data: &Value) -> Result<V
             jobs.push(job);
         }
         let (app, folder) = (app.clone(), folder.to_owned());
-        std::thread::spawn(move || work(&app, &folder, &id, &request));
+        std::thread::spawn(move || self::work(&app, &folder, &id, &request));
     }
     Ok(
         json!({"clips": clips, "making": jobs(project), "revision": projects::read(folder)?["revision"]}),
@@ -876,12 +931,13 @@ fn sound(app: &App, id: &str, request: &Value, output: &Path) -> Result<Option<V
             options[theirs] = request[ours].clone();
         }
     }
-    app.writer.make_way();
+    let held = app.take_card();
     let done = app.engine().call(
         "speak",
         json!({"job": id, "recipe": plan["recipe"], "server": plan["server"], "text": request["text"],
             "options": options, "seconds": request["seconds"], "output": output}),
     );
+    drop(held);
     if stopped(id) {
         let _ = fs::remove_file(output);
         return Ok(None);

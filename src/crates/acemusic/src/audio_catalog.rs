@@ -1,8 +1,8 @@
 //! Same package source as audio.cpp's model manager. Read only the trusted
 //! engine's specs. The GUI sends IDs, never repository names or local paths.
-use acemusic::audio_install::{PIN, catalog_path};
-use acemusic::fetch::{self, Hub, Progress, RemoteFile, Source};
-use acemusic::settings::valid_audiocpp_id;
+use crate::audio_install::{PIN, catalog_path};
+use crate::fetch::{self, Hub, Progress, RemoteFile, Source};
+use crate::settings::valid_audiocpp_id;
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashSet};
@@ -71,31 +71,35 @@ fn relative(name: &str) -> bool {
         && name.split('/').all(|s| !matches!(s, "" | "." | ".."))
 }
 
-// Keep already downloaded, hash-pinned single-file recipes in their old locations.
+/// Packages with a short id. Each is one file that is downloaded, by its checksum, to where the
+/// first releases put it.
+pub const SHORT: [(&str, &str); 20] = [
+    ("ace_music_v1_flash_q4_0", "flash-q4"),
+    ("ace_music_v1_flash_q8_0", "flash-q8"),
+    ("ace_music_v1_flash_f16", "flash-f16"),
+    ("supertonic_3_q8_0", "supertonic"),
+    ("moss_soundeffect_q8_0", "moss-sfx"),
+    ("htdemucs_q8_0", "htdemucs"),
+    ("htdemucs_6stems_q8_0", "htdemucs-6s"),
+    ("bs_roformer_sw_q8_0", "bs-roformer-sw"),
+    ("bs_roformer_q8_0", "bs-roformer"),
+    ("mel_band_roformer_q8_0", "mel-roformer"),
+    ("dbs_bsrnn_f32", "dbs"),
+    ("deformer_m_f32", "deformer"),
+    ("deformer_s_f32", "deformer-s"),
+    ("dettato_f16", "dettato"),
+    ("muscriptor_small_f32", "muscriptor"),
+    ("rosvot_f32", "rosvot"),
+    ("sheetsage2_orig", "sheetsage2-cpp"),
+    ("soulx_singer_svs_q8_0", "soulx-svs"),
+    ("soulx_singer_svc_q8_0", "soulx-svc"),
+    ("seed_vc_mlx_q8_0", "seed-vc"),
+];
+
 fn pinned(id: &str) -> Option<&'static str> {
-    match id {
-        "ace_music_v1_flash_q4_0" => Some("flash-q4"),
-        "ace_music_v1_flash_q8_0" => Some("flash-q8"),
-        "ace_music_v1_flash_f16" => Some("flash-f16"),
-        "supertonic_3_q8_0" => Some("supertonic"),
-        "moss_soundeffect_q8_0" => Some("moss-sfx"),
-        "htdemucs_q8_0" => Some("htdemucs"),
-        "htdemucs_6stems_q8_0" => Some("htdemucs-6s"),
-        "bs_roformer_sw_q8_0" => Some("bs-roformer-sw"),
-        "bs_roformer_q8_0" => Some("bs-roformer"),
-        "mel_band_roformer_q8_0" => Some("mel-roformer"),
-        "dbs_bsrnn_f32" => Some("dbs"),
-        "deformer_m_f32" => Some("deformer"),
-        "deformer_s_f32" => Some("deformer-s"),
-        "dettato_f16" => Some("dettato"),
-        "muscriptor_small_f32" => Some("muscriptor"),
-        "rosvot_f32" => Some("rosvot"),
-        "sheetsage2_orig" => Some("sheetsage2-cpp"),
-        "soulx_singer_svs_q8_0" => Some("soulx-svs"),
-        "soulx_singer_svc_q8_0" => Some("soulx-svc"),
-        "seed_vc_mlx_q8_0" => Some("seed-vc"),
-        _ => None,
-    }
+    SHORT
+        .iter()
+        .find_map(|(package, short)| (*package == id).then_some(*short))
 }
 
 /// The license line a track-tool recipe carries into the Studio's model pickers, from
@@ -128,6 +132,18 @@ const ALIGNER: (&str, &str) = (
     "Qwen3-ForcedAligner-0.6B-GGUF/qwen3-forced-aligner-0.6b-q8_0.gguf",
     "aligner/qwen3-forced-aligner-0.6b-q8_0.gguf",
 );
+
+/// YuE2's decoder. audio.cpp lists it as a package of its own; without it the language model
+/// loads and no song can be heard.
+const YUE2_DECODER: (&str, &str) = ("yue2-vae-f16.gguf", "yue2-vae-f16.gguf");
+
+/// The file a package cannot work without and its own list leaves out: it is installed with it.
+fn companion(id: &str) -> Option<(&'static str, &'static str)> {
+    if ALIGNED_ASR.contains(&id) {
+        return Some(ALIGNER);
+    }
+    id.starts_with("yue2_main_").then_some(YUE2_DECODER)
+}
 
 fn tasks(spec: &Value, id: &str) -> Vec<&'static str> {
     // Upstream also tags talking portraits as SFX. Those produce video.
@@ -243,8 +259,9 @@ fn add_package(
     if files.is_empty() {
         return None;
     }
-    if ALIGNED_ASR.contains(&id) {
-        files.push((ALIGNER.0.into(), ALIGNER.1.into()));
+    let extra = companion(id);
+    if let Some((remote, local)) = extra {
+        files.push((remote.into(), local.into()));
     }
     let metadata = indexed(repository, revision, &files);
     let revision = metadata.as_ref().map_or(revision, |(pinned, _)| *pinned);
@@ -254,7 +271,7 @@ fn add_package(
     let root = Path::new("packages").join(target);
     let gguf: Vec<_> = files
         .iter()
-        .filter(|(_, name)| name.ends_with(".gguf") && name != ALIGNER.1)
+        .filter(|(_, name)| name.ends_with(".gguf") && extra.is_none_or(|(_, local)| name != local))
         .collect();
     let entry = if family == "minimax_h3" {
         gguf.iter()
@@ -433,11 +450,27 @@ pub fn rankings_date() -> Value {
 
 fn catalog() -> &'static BTreeMap<String, Package> {
     static INDEX: OnceLock<BTreeMap<String, Package>> = OnceLock::new();
-    INDEX.get_or_init(|| {
-        catalog_path()
-            .and_then(|path| load(&path).ok())
-            .unwrap_or_default()
-    })
+    static NOTHING: BTreeMap<String, Package> = BTreeMap::new();
+    if let Some(index) = INDEX.get() {
+        return index;
+    }
+    // Without a catalogue it is looked for again: an engine that is installed later brings one.
+    match catalog_path().and_then(|path| load(&path).ok()) {
+        Some(index) => INDEX.get_or_init(|| index),
+        None => &NOTHING,
+    }
+}
+
+/// Whether the outputs of a family may be sold: `yes`, `conditional`, `no` or `unknown`.
+pub fn commercial(family: &str) -> &'static str {
+    rankings()["families"][family]["commercial"]
+        .as_str()
+        .unwrap_or("unknown")
+}
+
+/// The license of a track tool, by its id in Setup.
+pub fn license_of(id: &str) -> Option<&'static str> {
+    catalog().get(id)?.recipe.as_ref()?["license"].as_str()
 }
 
 pub fn extend(cards: &mut Value) {
@@ -629,6 +662,15 @@ impl Selection {
         ))
     }
 
+    /// Bytes still to download. A repository the index does not know is asked for them.
+    pub fn missing(&self) -> Result<u64> {
+        if self.configured()? && self.present() {
+            return Ok(0);
+        }
+        let (_, files, folder) = self.plan(None)?;
+        Ok(fetch::preview_bytes(&folder, &files))
+    }
+
     pub fn install(
         &self,
         token: Option<String>,
@@ -737,6 +779,27 @@ mod tests {
         p["files"] = json!(["model.gguf"]);
         add_package(&mut items, &spec, &p, "metal").unwrap();
         assert!(items["cpp-tts-french"].recipe.is_none());
+    }
+
+    #[test]
+    fn yue2_brings_its_decoder() {
+        let spec = json!({"family":"yue2","tasks":["music"],
+            "package_defaults":{"download":{"repo":"org/yue2","kind":"huggingface_snapshot"}}});
+        let mut items = BTreeMap::new();
+        for (id, folder) in [
+            ("yue2_main_q8_0", "YuE2"),
+            ("yue2_rs_ftw_4_6b_q8_0", "YuE2/rs"),
+        ] {
+            let p =
+                json!({"id":id,"files":["model.gguf"],"target_directory":folder,"format":"gguf"});
+            add_package(&mut items, &spec, &p, "cuda").unwrap();
+        }
+        let item = &items["cpp-music-yue2_main_q8_0"];
+        assert_eq!(item.files[1].1, "yue2-vae-f16.gguf");
+        let path = item.recipe.as_ref().unwrap()["path"].as_str().unwrap();
+        assert!(path.ends_with("model.gguf"));
+        // The RS-FTW files hold their decoder.
+        assert_eq!(items["cpp-music-yue2_rs_ftw_4_6b_q8_0"].files.len(), 1);
     }
 
     #[test]

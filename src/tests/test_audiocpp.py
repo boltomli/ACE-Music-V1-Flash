@@ -37,7 +37,7 @@ class AudioCppTest(unittest.TestCase):
     def pipeline(self, family, params, kind="music", mode="offline", **extra):
         config = dict(family=family, kind=kind, path="voice.gguf", backend="cpu", mode=mode, **extra)
         (self.folder / "test.json").write_text(json.dumps(config))
-        server = Mock()
+        server = Mock(**{"give_way.return_value": False})
         server.start.return_value = params
         server.child.poll.return_value = None
         with patch.object(cpp, "Server", return_value=server):
@@ -91,8 +91,48 @@ class AudioCppTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             pipe.normalize(dict(request, audiocpp_options={"voice_id": "../alba"}))
 
+    def test_omnivoice_is_given_the_words_it_knows(self):
+        # Issue 378: everything else was refused by the engine, after the model was loaded.
+        params = {"instruct": {"type": "string"}}
+        pipe = self.pipeline("omnivoice", params, kind="tts")
+        groups = pipe.fields["instruct"]["words"]
+        self.assertEqual(list(groups), ["voice", "age", "pitch", "delivery", "accent"])
+
+        def tone(text):
+            return pipe.normalize(dict(caption="Hello", audiocpp_options={"instruct": text}))["options"]["audiocpp_options"]["instruct"]
+
+        self.assertEqual(tone("Female, young adult，whisper"), "female, young adult, whisper")
+        # It knows the same words in Chinese.
+        self.assertEqual(tone("女，低音调, 四川话"), "female, low pitch, 四川话")
+        self.assertEqual(tone(""), "")
+        for text in ("heavy industrial metal, male", "male, female", "british accent, 四川话"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "at most one of each group: female, male; child"):
+                tone(text)
+        # Another model is told anything.
+        free = self.pipeline("qwen3_tts", params, kind="tts")
+        self.assertNotIn("words", free.fields["instruct"])
+        self.assertEqual(cpp.checked_options({"instruct": "like a pirate"}, free.fields), {"instruct": "like a pirate"})
+
+    def test_qwen3_is_told_a_speaker_of_the_language_when_none_is_chosen(self):
+        params = {"voice_id": {"type": "enum", "values": ["ono_anna", "ryan", "sohee", "vivian"]}}
+        pipe = self.pipeline("qwen3_tts", params, kind="tts")
+        for text, voice in (
+            ("Hello", "ryan"),
+            ("你好", "vivian"),
+            ("こんにちは、世界", "ono_anna"),
+            ("안녕하세요", "sohee"),
+        ):
+            options = pipe.normalize(dict(caption=text))["options"]
+            self.assertEqual(pipe.request(options), {"text": text, "options": {"voice_id": voice}})
+        options = pipe.normalize(dict(caption="Hello", audiocpp_options={"voice_id": "sohee"}))["options"]
+        self.assertEqual(pipe.request(options)["options"], {"voice_id": "sohee"})
+        # Another model chooses for itself.
+        self.assertEqual(
+            self.pipeline("ming3_audio", params, kind="tts").request(options | {"audiocpp_options": {}})["options"], {}
+        )
+
     def test_a_line_for_the_editor_uses_what_the_model_knows_and_keeps_it_warm(self):
-        server = Mock()
+        server = Mock(**{"give_way.return_value": False})
         server.start.return_value = {"seed": {"type": "int"}, "speed": {"type": "float", "default": 1}}
         server.child.poll.return_value = None
         server.audio.side_effect = lambda request, streaming: iter([np.ones((480, 2), "float32")])
@@ -113,8 +153,41 @@ class AudioCppTest(unittest.TestCase):
             self.assertEqual(begun.call_count, 2)
             with self.assertRaises(ValueError):
                 voice.make({**config, "kind": "sep"}, "server", "x", {})
+        # A song that begins has the memory of a voice that waits, and not of one that speaks.
+        server.close.reset_mock()
+        voice.leave()
+        server.close.assert_called_once_with()
+        voice.leave()
+        server.close.assert_called_once_with()
+        server.audio.side_effect = lambda request, streaming: [voice.leave(), np.ones((480, 2), "float32")][1:]
+        with patch.object(cpp, "Server", return_value=server) as begun:
+            voice.make(config, "server", "Again", {})
+            begun.assert_called_once()
+            server.close.assert_called_once_with()
+            # Given up at the last moment, its server does not stay behind for good.
+            with self.assertRaises(RuntimeError):
+                voice.make(config, "server", "Never", {}, None, Mock(side_effect=RuntimeError("Cancelled")))
+            self.assertEqual(server.close.call_count, 2)
         quiet = np.concatenate([np.zeros((48000, 2)), np.ones((4800, 2)), np.zeros((48000, 2))])
         self.assertEqual(len(cpp.quiet_ends(quiet)), 4800 + 2 * 3840)
+
+    def test_a_cancel_before_the_process_exists_is_not_lost(self):
+        binary = self.root / "audiocpp_server"
+        binary.touch()
+        server = cpp.Server(dict(family="htdemucs", kind="sep", path="split.gguf", backend="cpu"), binary)
+        child = Mock(**{"poll.return_value": None})
+
+        def begin(*args, **options):
+            # While the configuration was written and the cards were listed.
+            server.interrupt()
+            return child
+
+        with patch.object(cpp.subprocess, "Popen", side_effect=begin), patch.object(server, "request") as asked:
+            with self.assertRaises(InterruptedError):
+                server.start()
+        asked.assert_not_called()
+        child.kill.assert_called_once_with()
+        self.assertIsNone(server.child)
 
     def test_language_control_follows_the_model_schema(self):
         for spec in ({"type": "string"}, {"type": "enum", "values": ["zh", "en"]}):

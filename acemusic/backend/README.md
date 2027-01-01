@@ -12,7 +12,7 @@ The command line and web service use the same session coordinator. It owns the m
 
 Apple silicon uses the same MLX environment for Flash, both ACE-Step versions and YuE2. Install the `mlx` extra from source. The model-specific Torch extras below apply to PyTorch installations. The original model files work directly. Switching backends needs no converted weights. SheetSage2 stays separate.
 
-On MLX, ACE-Step 1.5 automatically uses 8-bit LM projections for the 0.6B LM, and on Macs with at least 24 GiB of memory. Below 24 GiB, ACE-Step 1.5 runs in stages. The staged 4B LM and YuE2 use 8 bits with at least 16 GiB, otherwise 4 bits. These thresholds are estimates. Override with `--bits 4`, `--bits 8` or `--bits 16`. This is an in-memory choice. It leaves the audio models and files unchanged. ACE-Step 1.0 has no music LM. Use `--backend pytorch` for the Torch path. On Linux with NVIDIA, ACE-Step 1.5 can automatically use an installed vLLM profile with at least 24 GiB of available GPU memory and no explicit device or staging override. Otherwise it uses Transformers. C++ and GGUF remain Flash-specific.
+On MLX, ACE-Step 1.5 automatically uses 8-bit LM projections for the 0.6B LM, and on Macs with at least 24 GiB of memory. Below 24 GiB, ACE-Step 1.5 runs in stages. The staged 4B LM and YuE2 use 8 bits with at least 16 GiB, otherwise 4 bits. These thresholds are estimates. Override with `--bits 4`, `--bits 8` or `--bits 16`. This is an in-memory choice. It leaves the audio models and files unchanged. ACE-Step 1.0 has no music LM. Use `--backend pytorch` for the Torch path. On NVIDIA cards the language models of ACE-Step 1.5 and YuE2 run in vLLM, which setup installs with them, and in Transformers where vLLM does not run. Their weights keep 16 bits, or use 8, where that lets them stay on the card beside the audio models. On smaller cards the two take turns, with 8 bits, or 4 where 8 do not fit. `--bits` chooses the width here too, and the files stay unchanged as well. C++ and GGUF remain Flash-specific.
 
 ## Check the PyTorch audio models independently
 
@@ -467,6 +467,23 @@ vLLM checks at startup that the share of GPU memory set by `--gpu-memory-utiliza
 `--target` can also be a compressed-tensors checkpoint of the language model: pack-quantized projections in groups of 32, asymmetric INT4 or symmetric INT8, with the embedding left in BF16. vLLM runs these with its Marlin kernel. `src/tools/quantize_lm.py` writes such a checkpoint from the BF16 one without calibration data. `--bits 4` or `--bits 8` with the vLLM language model selects one: `--target` when it holds that width, otherwise `MODELS/lm-int4` or `MODELS/lm-int8`, the same directories the profile and the desktop setup use. vLLM does not quantize as it loads, so a missing checkpoint is an error that names the `quantize_lm.py` command, not a silent BF16 run. `--bits 8` means INT8: the released `lm-fp8` and `lm-mxfp8` also store 8-bit weights but in another format, so they are loaded with `--target` (or the service's `--precision fp8` / `mxfp8`), and a `--target` whose format differs from `--bits` is refused rather than swapped. The language model reports them as `FP8` and `MXFP8`, not `8-bit`, so a song is not resumed on a model of another format.
 
 `src/tools/generate.ps1` wraps the generation command for PowerShell: it sets the two environment variables, takes the weight directory and the Python interpreter as parameters, and `-LowVram` selects the low-VRAM mode.
+
+## The language models of ACE-Step 1.5 and YuE2
+
+Both run in Flash's language-model worker: a process of its own with vLLM, started, asked, cancelled and restarted in the same way. `pytorch/lm.py` holds the engine for all of them (`VllmEngine`), and `pytorch/lm_song.py` is the worker of these two. Flash adds its looped network, its draft model and its stages; these two are plain Qwen3 models that answer one prompt at a time. `song_lm.py` chooses the width of the weights and the share of the card from the size of the model, because the fixed numbers of Flash's table are too small for them, takes turns with the audio models where the card cannot hold both, and lets PyTorch write where vLLM does not run.
+
+The INT8 and INT4 weights are made with the function that `src/tools/quantize_lm.py` uses for Flash, while the released weights are loaded; Flash's come as files. Applied to Flash's own weights it gives the released INT8 file byte for byte. For INT4 the same holds on the processor, checked on nine matrices; on the GPU fewer than 1% of the bytes differ by rounding.
+
+The table shows what the width costs: the average loss (negative log-probability, in nats) of 600 codes of ACE-Step and 900 of YuE2 that the 16-bit model wrote, and the size of the weights. In 16 bits YuE2 gives the same numbers as an unmodified vLLM. Measured on an H100.
+
+| Model | 16 bits | INT8 | INT4 |
+| --- | --- | --- | --- |
+| ACE-Step 1.5 4B | 8.129 / 7.80 GiB | 8.137 / 4.63 GiB | 8.232 / 3.27 GiB |
+| YuE2 | 3.691 / 4.03 GiB | 3.691 / 2.80 GiB | 3.708 / 2.17 GiB |
+
+- **INT4 in ACE-Step 1.5** keeps INT8 in the first six layers, as on MLX. Without that the loss is 9.15.
+- **FP16**, for cards before the RTX 30 series, gives the same losses within 0.02. The numbers inside ACE-Step's model reach 1,100,000 and FP16 ends at 65,504, so `fp16.py` makes everything that is added to the hidden state 128 times smaller, which its norms undo. The other two models stay in range: 19,115 in YuE2 and 1,154 in Flash.
+- **Not tested:** a real card without BF16, Windows, and the 0.6B and 1.7B models of ACE-Step in vLLM. Nobody has compared the widths by listening.
 
 ## Replay a real song
 

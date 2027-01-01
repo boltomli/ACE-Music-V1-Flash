@@ -9,6 +9,7 @@ female one; given a man's score, the model sings it as a man whatever the descri
   accompaniment voice as they are.
 - ``retime`` gives the score another tempo, and ``melody_only`` takes its chord names out, for a
   remix in another style.
+- ``instrumental`` gives the sung melody to an instrument.
 - ``transpose`` moves everything by semitones, as a singer changes key: the K: field, every note
   of every voice, and the chord names, spelled in the new key.
 """
@@ -48,6 +49,17 @@ MODES = {
     "loc": -5,
 }
 _KEY = re.compile(r"^(\s*)([A-G])([#b]?)(\s*)([A-Za-z]*)(.*)$", re.DOTALL)
+
+
+def for_voice(score: str, values: dict) -> str:
+    """The score for another voice, as a request asks for it: the whole of it in another key by
+    ``score_semitones``, and the vocal line higher or lower by ``score_octaves``."""
+    for name, limit in (("score_semitones", 12), ("score_octaves", 2)):
+        amount = values.get(name) or 0
+        if not float(amount).is_integer() or not -limit <= int(amount) <= limit:
+            raise ValueError(f"{name} must be a whole number from -{limit} to {limit}")
+    score = transpose(score, int(values.get("score_semitones") or 0))
+    return shift_vocal(score, int(values.get("score_octaves") or 0))
 
 
 # --- octaves of the vocal line --------------------------------------------------------------
@@ -332,6 +344,158 @@ def _transpose_music(body: str, semitones: int, state: dict) -> str:
 # --- a remix: another tempo, a free harmony ---------------------------------------------------
 
 
+_WRITTEN = re.compile(
+    r"""(?P<quote>"[^"]*")|(?P<acc>\^\^|__|[\^_=])?(?P<name>z|[A-Ga-g][,']*)(?P<length>\d*)(?P<tie>-?)|\s+"""
+)
+
+
+def _notes(bar: str):
+    """The notes and rests of a bar as [chord names, accidental, name, length, tie], or None where
+    it holds anything else."""
+    notes, chords, at = [], "", 0
+    while at < len(bar):
+        match = _WRITTEN.match(bar, at)
+        if not match:
+            return None
+        at = match.end()
+        if match["quote"]:
+            chords += match["quote"]
+        elif match["name"]:
+            notes.append([chords, match["acc"] or "", match["name"], int(match["length"] or 1), match["tie"]])
+            chords = ""
+    return None if chords or not notes else notes
+
+
+def _halves(notes: list, full: int, first: bool) -> tuple[list, list]:
+    """A bar of ``full`` units as two bars. A note over the middle is tied, and what lasts for a
+    whole bar, the chord and the accidentals, is written again in the second one."""
+    half, length = full // 2, sum(note[3] for note in notes)
+    if length <= half:
+        # An upbeat stands at the end of its bar, a last note at the beginning.
+        rest = ["", "", "z", full - length, ""]
+        notes = [rest, *notes] if first else [*notes, rest]
+    bars, at, chord, altered = ([], []), 0, "", {}
+    for chords, accidental, name, length, tie in notes:
+        chord = "".join(re.findall(r'"[A-G][^"]*"', chords)) or chord
+        if accidental:
+            altered[name] = accidental
+        if at < half < at + length:
+            bars[0].append([chords, accidental, name, half - at, "" if name == "z" else "-"])
+            chords, length, at = "", at + length - half, half
+        later = at >= half
+        if later and not bars[1] and not re.search('"[A-G]', chords):
+            chords = chord + chords
+        if later and name in altered:
+            accidental = altered.pop(name)
+        bars[later].append([chords, accidental, name, length, tie])
+        at += length
+    return bars
+
+
+def _rewritten(abc: str, longer: int, divide: bool) -> str | None:
+    """The score with the lengths of its notes times ``longer`` and, to ``divide`` them, every bar as
+    two of the same metre, in lines of four bars as the model writes them. None where it holds
+    more than notes, rests, ties and chord names."""
+    header = re.search(r"^K:.*\n", abc, re.M)
+    unit = re.search(r"^L:[ \t]*1/(\d+)[ \t]*$", abc, re.M)
+    metre = re.search(r"^M:[ \t]*(\d+)/(\d+)[ \t]*$", abc, re.M)
+    if not (header and unit and metre):
+        return None
+
+    def bar_length(match):
+        return int(match[1]) * int(unit[1]) / int(match[2])
+
+    start = bar_length(metre)
+    full, begun, voice, lines = {}, set(), None, []
+    group = {}  # the bars of each voice since the last heading: [metre line before it, text]
+
+    def write():
+        for at in range(0, max(map(len, group.values()), default=0), 4):
+            for name, bars in group.items():
+                if not bars[at : at + 4]:
+                    continue
+                if name:
+                    lines.append(name)
+                text, rests = "", 0
+                for change, bar in [*bars[at : at + 4], (None, None)]:
+                    if rests and (change or bar != "Z"):
+                        text += f"Z{rests if rests > 1 else ''}|"
+                        rests = 0
+                    if change:
+                        text += ("\n" if text else "") + change + "\n"
+                    if bar == "Z":
+                        rests += 1
+                    elif bar:
+                        text += bar + "|"
+                lines.append(text)
+        group.clear()
+
+    rows = abc[header.end() :].split("\n")
+    change = None
+    for number, row in enumerate(rows):
+        if row.startswith("%"):
+            write()
+            lines.append(row)
+        elif re.fullmatch(r"V:\s*\S+\s*", row):
+            if row in group:
+                write()
+            voice = row
+        elif match := re.fullmatch(r"M:\s*(\d+)/(\d+)\s*", row):
+            full[voice], change = bar_length(match), row
+        elif row.strip():
+            *bars, rest = row.split("|")
+            if rest.strip() and any(later.strip() for later in rows[number + 1 :]):
+                return None
+            length = full.get(voice, start) * longer
+            if divide and length % 2:
+                return None
+            for bar in filter(str.strip, bars):
+                if match := re.fullmatch(r"\s*Z(\d*)\s*", bar):
+                    written = ["Z"] * (int(match[1] or 1) * (2 if divide else 1))
+                elif notes := _notes(bar):
+                    for note in notes:
+                        note[3] *= longer
+                    written = [
+                        "".join(
+                            f"{chords}{accidental}{name}{count if count > 1 else ''}{tie}"
+                            for chords, accidental, name, count, tie in half
+                        )
+                        for half in (_halves(notes, int(length), voice not in begun) if divide else [notes])
+                    ]
+                else:
+                    return None
+                begun.add(voice)
+                for bar in written:
+                    group.setdefault(voice, []).append((change, bar))
+                    change = None
+    write()
+    return abc[: header.end()] + "\n".join(lines) + "\n"
+
+
+def _recounted(abc: str, pace: float) -> str | None:
+    """The score counted in twice (``pace`` 0.5) or half (2) as many beats, with notes twice or half
+    as long. None where it cannot be written so."""
+    unit = re.search(r"^L:[ \t]*1/(\d+)[ \t]*$", abc, re.M)
+    if not unit:
+        return None
+    # The model writes in sixteenths and thirty-seconds.
+    longer = 2 if pace == 0.5 and int(unit[1]) <= 16 else 1
+    counted = abc
+    if longer == 1:
+        counted = abc.replace(unit[0], f"L:1/{int(int(unit[1]) * pace)}")
+    if len(re.findall(r"\bM:", abc)) == 1 == len(re.findall(r"\bL:", abc)):
+        # The bars stay, and have twice or half as many beats.
+        old, new = ("2/4", "4/4") if pace == 0.5 else ("4/4", "2/4")
+        bars, count = re.subn(rf"^M:[ \t]*{old}[ \t]*$", f"M:{new}", counted, flags=re.M)
+        if count:
+            return bars if longer == 1 else _rewritten(bars, longer, divide=False)
+    if pace == 0.5:
+        # The bars are read in the old unit.
+        divided = _rewritten(abc, longer, divide=True)
+        return divided and divided.replace(unit[0], re.search(r"^L:.*$", counted, re.M)[0])
+    return None
+
+
 def retime(abc: str, bpm: float | None = None, *, speed: float | None = None) -> tuple[str, float]:
     """The score at ``bpm`` quarter notes a minute, and how many times faster it plays.
 
@@ -348,21 +512,42 @@ def retime(abc: str, bpm: float | None = None, *, speed: float | None = None) ->
     if speed is not None:
         return with_tempo(abc, old * speed), speed
     pace = min((1, 0.5, 2), key=lambda factor: abs(math.log(bpm * factor / old)))
-    unit = re.search(r"^L:[ \t]*1/(\d+)[ \t]*$", abc, re.M)
-    # The bar lines stay, so only these bars can be counted twice as fast or as slow.
-    bars = {0.5: ("2/4", "4/4"), 2: ("4/4", "2/4")}.get(pace)
-    written = bpm * pace
-    if (
-        bars
-        and unit
-        and int(unit[1]) * pace >= 1
-        and len(re.findall(r"\bM:", abc)) == 1 == len(re.findall(r"\bL:", abc))
+    counted = None if pace == 1 else _recounted(abc, pace)
+    # A score that cannot be counted anew has half or double the tempo that was asked for.
+    return with_tempo(counted or abc, bpm if counted else bpm * pace), bpm * pace / old
+
+
+def instrumental(abc: str) -> str:
+    """The score with its vocal voice under the name of an instrument, so that nobody sings the melody.
+
+    With the voice still named like a vocal, the model often sings it, whatever the lyrics say
+    (issue #302). Lines of words go; the notes and the names of the sections stay.
+    """
+    voices = [ident for ident, _ in _voices(abc)]
+    sung = vocal_voice(abc)
+    if sung is None or not any(
+        re.search("vocal|voice", f"{ident} {rest}", re.I) for ident, rest in _voices(abc) if ident == sung
     ):
-        counted, count = re.subn(rf"^M:[ \t]*{bars[0]}[ \t]*$", f"M:{bars[1]}", abc, flags=re.M)
-        if count:
-            abc = counted.replace(unit[0], f"L:1/{int(int(unit[1]) * pace)}")
-            written = bpm
-    return with_tempo(abc, written), bpm * pace / old
+        return abc
+    name = next(f"Ins{number}" for number in range(2, 100) if f"Ins{number}" not in voices)
+
+    def renamed(attributes):
+        attributes = re.sub(r'\b(name|nm)="[^"]*"', rf'\1="{name} Melody"', attributes)
+        return re.sub(r'\b(snm|sname|subname)="[^"]*"', rf'\1="{name}."', attributes)
+
+    lines = []
+    for line in abc.split("\n"):
+        if re.match(r"[wW]:", line):
+            continue
+        voice = _VOICE.match(line)
+        if voice and voice[1] == sung:
+            line = f"V: {name}{renamed(voice[2])}"
+        elif not voice:
+            line = re.sub(
+                rf"\[V:\s*{re.escape(sung)}(?=[\s\]])([^\]]*)\]", lambda m: f"[V:{name}{renamed(m[1])}]", line
+            )
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def melody_only(abc: str) -> str:

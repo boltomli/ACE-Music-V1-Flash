@@ -19,6 +19,7 @@
 - [一時停止、再開、停止、再生成](#pause-continue-stop-regenerate)
 - [カバー曲](#covers)
 - [ステム](#stems)
+- [時間付きの歌詞](#timed-lyrics)
 - [アートワーク](#artwork)
 - [ミュージックビデオ](#music-videos)
 - [サービス](#the-service)
@@ -292,6 +293,7 @@ acemusic remix 71e7e6b0 "Deep house, warm pads, four on the floor kick" --bpm 12
 - `--bpm` で新しいテンポを指定します。メロディは元に最も近い速さを保ちます。74 BPM の曲を 174 BPM の drum and bass にすると、メロディは 2 倍以上の速さではなく 87 で歌われます。長さはテンポに合わせて変わります。
 - `--speed` は元の曲に対する速さの倍率です（0.5〜2）。`--bpm` とは併用できません。`--speed 1.2` で 20% 速くなります。
 - `--melody-only` はコードを外し、モデルに選ばせます。元の曲からさらに離れます。
+- `--instrumental` は歌のないバージョンを作ります。歌のメロディは楽器が演奏します。
 - 説明文はそのまま使われます。ドラム、ベース、主役の楽器と、不要なものを書いてください。スタイルの出来は、モデルがそれをどれだけ知っているかによります。
 - `--lyrics-file` で別の歌詞を渡せます。アップロードした曲には最初は歌詞がありません。ここか `acemusic edit` で追加しないと、リミックスは歌詞なしで作られます。
 - 楽譜のない曲には、カバーと同じく SheetSage2 が必要です。リミックスには Flash が必要です。
@@ -337,6 +339,20 @@ acemusic separate 71e7e6b0 --model bs-roformer-sw --again
 ```
 
 インストールされているモデルが 1 つだけなら、`--model` は不要です。分離済みの曲はすぐにステムを返します。`--again` を付けるか別の `--model` を指定すると、もう一度分離します。`--cancel` は実行中の分離を停止し、以前のステムは残ります。`--json` はステム、セクション、所要時間を出力します。ページの[スタジオ](APP.md#the-studio)でも同じステムを開けます。
+
+<a id="timed-lyrics"></a>
+
+## 時間付きの歌詞
+
+`lyrics` は、ライブラリの曲の歌詞に歌われる時間を付け、LRC ファイルに書き出します。Qwen3-ASR などの[歌詞の書き起こしモデル](AUDIOCPP.md)が必要です。
+
+```sh
+acemusic lyrics 71e7e6b0                              # print the lines with their times
+acemusic lyrics 71e7e6b0 -o song.lrc                  # save them
+acemusic lyrics 71e7e6b0 --language Japanese --again  # listen again, in a given language
+```
+
+モデルが曲を聞き取るのは一度だけで、ステムがあればボーカルだけを聞き取ります。その後は時間がすぐに得られます。時間が付いた行の数と、そのうち推定の行の数が表示されます。`--json` は各行と秒単位の `start`、`end` を出力します。ページでの使い方は[歌に合わせた歌詞](APP.md#lyrics-in-time-with-the-song)にあります。
 
 <a id="artwork"></a>
 
@@ -542,6 +558,7 @@ acemusic run "Acoustic folk, soft female vocal, 96 BPM" \
 | `ACEMUSIC_ABC2MIDI`, `ACEMUSIC_ABC2XML` | 楽譜の変換ツールです。 |
 | `ACEMUSIC_AUDIOCPP_SERVER` | 自分で用意した [audio.cpp](AUDIOCPP.md) サーバープログラムの絶対パスです。インストール済みの版の代わりに使われます。 |
 | `ACEMUSIC_SD_CLI` | [アートワーク](SDCPP.md)用に自分で用意した `sd-cli` プログラムのパスです。インストール済みの版の代わりに使われます。 |
+| `ACEMUSIC_PI` | [オンラインの言語モデル](APP.md#online-language-models)用に自分で用意した [pi](https://github.com/earendil-works/pi) プログラムのパスです。インストール済みの版の代わりに使われます。 |
 | `ACEMUSIC_ALLOWED_HOSTS` | リバースプロキシ向けに、サービスが追加で応答するホスト名をコンマ区切りで指定します。サービスの起動時に読み込まれます。 |
 | `ACEMUSIC_AUDIO_IPC` | `file` を指定すると、モデルのプロセス間で、共有メモリの代わりにファイルを使ってオーディオを受け渡します。共有メモリで問題が起きるコンピューター向けです。 |
 | `ACEMUSIC_LOG_LEVEL` | モデルのプロセスが出力するログの詳しさです。`DEBUG`、`INFO`（デフォルト）、`WARNING`、`ERROR` のいずれかを指定します。 |
@@ -561,7 +578,7 @@ acemusic run "Acoustic folk, soft female vocal, 96 BPM" \
 | `acemusic: command not found` | インストール先のディレクトリ（デフォルトは `~/.local/bin`）が `PATH` に含まれていません。このディレクトリを追加するか、フルパスでプログラムを実行してください。 |
 | `ps` でサービスが起動していないと表示されます。 | 最初の曲を作る前なら正常です。`acemusic service start` で起動できます。 |
 | 状態が `warming` のままです。 | モデルを読み込んでいます。進まない場合は `~/.config/acemusic/service.log` を確認してください。 |
-| 状態が `failed` です。 | `service.log` と、曲の保存フォルダーの `logs/` にあるログを確認し、原因を解消してから再起動してください。 |
+| 状態が `failed` です。 | `acemusic ps --json` の `failure` に原因が出ます。より軽い設定はすでに試されています。原因を解消してから起動し直してください。詳しくは `service.log` と、曲の保存フォルダーの `logs/` にあるログを確認します。 |
 | モデルが見つかりません。 | `acemusic download` を実行するか、手元のフォルダーを `acemusic service start --models DIR` で指定してください。 |
 | メモリ不足でプロセスが強制終了されました。 | モデルを保持しているほかのサービスを終了するか、より低い精度を選ぶか、`--staged` を付けて起動してください。 |
 | `score` または `--cover` で SheetSage2 が必要だと表示されます。 | [COVER.md](COVER.md) の手順でセットアップし、`acemusic sheetsage2` で確認してください。 |

@@ -8,6 +8,8 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from ...timeline import SAMPLE_RATE, SAMPLES_PER_FRAME
+from ..fp16 import fit, number_format
+from ..song_checkpoint import GIB, weight_bytes
 from .cover import initial_state, schedule
 from .lm import CODEBOOK, RATE, validate
 
@@ -15,6 +17,9 @@ from .lm import CODEBOOK, RATE, validate
 # (matching cover.py's encoder window and mlx/oobleck.py's receptive-field halo).
 VAE_DECODE_TILE = 250
 VAE_DECODE_HALO = 16
+# What the DiT and the VAE need beside their weights: for ten minutes of music on an H100, Turbo
+# took 2.4 GiB and XL 3.1 GiB.
+WORKING_MEMORY = 3 * GIB
 
 DIT_RELEASES = json.loads((Path(__file__).parents[2] / "data" / "step15_dit.json").read_text(encoding="utf-8"))
 # Initial selection shared by the settings and download previews. An explicit
@@ -119,6 +124,12 @@ def audio_path(root, dit):
     return root
 
 
+def audio_bytes(root, dit, vae="official"):
+    """What the text encoder, the DiT and the VAE take on the card while they make a song."""
+    folders = (audio_path(root, dit), root / "Qwen3-Embedding-0.6B", vae_path(root, vae))
+    return sum(weight_bytes(folder.rglob("*.safetensors")) for folder in folders) + WORKING_MEMORY
+
+
 def load_audio(root, dit, device_name, *, vae="official"):
     root = audio_path(root, dit)
     params = recipe(root, dit)
@@ -127,11 +138,10 @@ def load_audio(root, dit, device_name, *, vae="official"):
     enable_gpu_compatibility()
     from acemusic.backend.pytorch.worker import select_device
 
-    import torch
     from diffusers import AceStepPipeline
 
     device = select_device(device_name)
-    dtype = torch.float32 if device.type == "cpu" else torch.bfloat16
+    dtype = number_format(device)
     if (root / "model_index.json").is_file():
         shared = {}
         if not (root / "text_encoder").is_dir():
@@ -157,6 +167,9 @@ def load_audio(root, dit, device_name, *, vae="official"):
     from ...lora import merge_torch
 
     merge_torch("ace-step-1.5", pipe.transformer)
+    fit(pipe.transformer, pipe.transformer.proj_in_conv)
+    for encoder in (pipe.condition_encoder.lyric_encoder, pipe.condition_encoder.timbre_encoder):
+        fit(encoder, encoder.embed_tokens)
     pipe.to(device)
     if pipe.sample_rate != SAMPLE_RATE or pipe.latents_per_second != RATE * 5:
         raise ValueError("Incompatible VAE geometry")

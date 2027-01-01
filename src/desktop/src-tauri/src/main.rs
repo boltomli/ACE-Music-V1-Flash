@@ -1,13 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! A small native shell around the same page served to browser users.
-mod audio_catalog;
-mod audio_engine;
-mod audio_models;
 mod download;
 mod launch;
+#[cfg(any(target_os = "linux", test))]
+mod media;
 mod menu_text;
 mod mini;
 mod models;
+mod question;
 mod update;
 mod window_state;
 
@@ -277,17 +277,17 @@ struct Leaving {
     ending: AtomicBool,
 }
 
-/// A question of the client itself, answered in its own window.
+/// Ask in the window, wherever it was, before something is lost.
 fn ask(app: &AppHandle, text: String, yes: &str) -> bool {
+    show_window(app);
     let words = app.state::<Current>();
-    app.dialog()
-        .message(text)
-        .title("ACE Music")
-        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
-            words.fill(yes, &[]),
-            words.fill("cancel", &[]),
-        ))
-        .blocking_show()
+    let question = question::Question {
+        text,
+        buttons: vec![words.fill(yes, &[]), words.fill("cancel", &[])],
+        grave: true,
+        ..Default::default()
+    };
+    question::ask(app, &question) == Some(0)
 }
 
 /// Close the client and leave the service running.
@@ -308,6 +308,9 @@ fn put_windows_away(app: &AppHandle) {
 /// End everything: the client, the service whoever started it, and with it every model process.
 fn quit_completely(app: &AppHandle) {
     if app.state::<Leaving>().ending.swap(true, Ordering::AcqRel) {
+        if question::open() {
+            show_window(app);
+        }
         return;
     }
     let app = app.clone();
@@ -339,10 +342,7 @@ fn end_everything(app: &AppHandle) -> bool {
         match launcher.end() {
             Ok(()) => return true,
             Err(error) => {
-                app.dialog()
-                    .message(words.text("stop_failed", &format!("{error:#}")))
-                    .title("ACE Music")
-                    .blocking_show();
+                question::tell(app, words.text("stop_failed", &format!("{error:#}")));
             }
         }
     }
@@ -401,10 +401,8 @@ fn leave(app: &AppHandle) {
             let text = app
                 .state::<Current>()
                 .text("stop_failed_running", &format!("{error:#}"));
-            app.dialog()
-                .message(text)
-                .title("ACE Music")
-                .blocking_show();
+            show_window(&app);
+            question::tell(&app, text);
             leave_service(&app);
             return;
         }
@@ -458,16 +456,23 @@ fn inspect_models(
             .as_deref()
             .and_then(acemusic::plan::Precision::parse),
     ));
-    result["audiocpp"] = serde_json::json!(audio_models::installed(root));
+    result["audiocpp"] = serde_json::json!(acemusic::audio_models::installed(root));
     result["pictures"] = serde_json::json!(
         [false, true]
             .map(|video| acemusic::pictures::installed(root, video))
             .concat()
     );
     result["writers"] = serde_json::json!(acemusic::llama::installed(root));
+    let pi = acemusic::pi::missing_bytes().is_ok_and(|bytes| bytes == 0);
+    result["online"] = if pi {
+        serde_json::json!(["pi"])
+    } else {
+        serde_json::json!([])
+    };
+    result["online_ready"] = serde_json::json!(pi);
     result["writer_engine_ready"] = serde_json::json!(acemusic::llama::engine().is_some());
     result["picture_engine_ready"] = serde_json::json!(acemusic::pictures::engine().is_some());
-    result["audio_engine_ready"] = serde_json::json!(audio_engine::ready());
+    result["audio_engine_ready"] = serde_json::json!(acemusic::audio_engine::ready());
     Ok(result)
 }
 
@@ -484,6 +489,29 @@ async fn pick_folder(
         .blocking_pick_folder()
         .and_then(|folder| folder.into_path().ok())
         .map(|folder| folder.to_string_lossy().into_owned()))
+}
+
+/// Choose where the Python environment goes. Names the folder it is in from now on, and the one
+/// that still holds the earlier environment.
+#[tauri::command]
+async fn pick_runtime_folder(
+    window: tauri::WebviewWindow,
+    app: tauri::AppHandle,
+) -> Result<Option<serde_json::Value>, String> {
+    require_launcher(&window)?;
+    let Some(folder) = app
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(|folder| folder.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let before = acemusic::runtime::root();
+    let folder = acemusic::runtime::choose_root(&folder).map_err(|error| format!("{error:#}"))?;
+    let left =
+        (folder != before && acemusic::runtime::holds_environments(&before)).then_some(before);
+    Ok(Some(serde_json::json!({"folder": folder, "left": left})))
 }
 
 /// What a model download would fetch for this computer, and how much of it is missing.
@@ -565,6 +593,8 @@ fn require_launcher(window: &tauri::WebviewWindow) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    media::add_system_plugins();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             show_window(app)
@@ -625,6 +655,7 @@ fn main() {
             news_seen,
             inspect_models,
             pick_folder,
+            pick_runtime_folder,
             apply_setup,
             models_offer,
             download_models,
@@ -638,14 +669,15 @@ fn main() {
                 let app = app.handle().clone();
                 launcher.replace = Some(Box::new(move || {
                     let words = app.state::<Current>();
-                    app.dialog()
-                        .message(words.text("other_version", ""))
-                        .title("ACE Music")
-                        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
-                            words.text("other_version_restart", ""),
-                            words.text("other_version_keep", ""),
-                        ))
-                        .blocking_show()
+                    let question = question::Question {
+                        text: words.fill("other_version", &[]),
+                        buttons: vec![
+                            words.fill("other_version_restart", &[]),
+                            words.fill("other_version_keep", &[]),
+                        ],
+                        ..Default::default()
+                    };
+                    question::ask(&app, &question) == Some(0)
                 }));
             }
             let launcher = Arc::new(launcher);

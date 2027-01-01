@@ -83,7 +83,7 @@ test('a missing API key is entered, not reported', () => {
   context.problem('[Enter an ACE Music API key first]');
   context.problem('[CUDA out of memory]');
   assert.deepEqual(said, ['key', '[CUDA out of memory]']);
-  for (const file of ['acemusic/backend/acemusic_api.py', 'src/crates/acemusic/src/daemon/api.rs']) {
+  for (const file of ['acemusic/backend/acemusic_api.py', 'src/crates/acemusic/src/daemon/switch.rs']) {
     assert.ok(fs.readFileSync(path.resolve(__dirname, '../../..', file), 'utf8').includes('"Enter an ACE Music API key first"'), file);
   }
   // Covers and retries start songs too, so the check stands in the one place they share.

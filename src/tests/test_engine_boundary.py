@@ -8,7 +8,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 
@@ -63,6 +63,24 @@ with protocol_output() as output:
                 with executor.media_lock:
                     reply = playback.submit(executor.handle, "pcm", request).result(timeout=5)
             self.assertEqual((song / reply["file"]).read_bytes(), samples[2:8].tobytes())
+
+    def test_a_song_has_the_memory_of_a_speech_model_that_waits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executor = Executor(SimpleNamespace(out=Path(directory), fixed_window=False), lambda _: None)
+            executor.info["readiness"], executor.voice = "ready", Mock()
+            order = Mock()
+            executor.voice.leave, executor.computation = order.leave, order.computation
+            with patch("acemusic.engine.Thread"):
+                executor.handle("start", {"jobs": [{"id": "song"}]})
+            self.assertEqual([call[0] for call in order.mock_calls][:1], ["leave"])
+            # So do stems, which take more than a line of speech.
+            order.reset_mock()
+            with patch.object(executor, "separate"):
+                executor.handle("separate", {"job": "stems", "id": "song"})
+            order.leave.assert_called_once_with()
+            with patch.object(executor, "speak"):
+                executor.handle("speak", {"job": "line"})
+            order.leave.assert_called_once_with()
 
     def test_pcm_ranges_reuse_gain_only_for_the_same_recording(self):
         from acemusic import audio_output
@@ -193,6 +211,40 @@ with protocol_output() as output:
                 resumed.load(original.checkpoint.name)
             self.assertEqual(resumed.pcm.read_bytes(), b"\0" * 16)
             self.assertEqual(resumed.checkpoint.name, "compute-" + "c" * 32 + ".npz")
+
+    def test_a_song_that_cannot_be_read_fails_alone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            facts, made = [], []
+            executor = Executor(SimpleNamespace(out=Path(directory), fixed_window=False), facts.append)
+            executor.info["readiness"] = "ready"
+
+            def run(session):
+                made.append(session.id)
+                session.status = "complete"
+
+            executor.pipeline = SimpleNamespace(run=run)
+            options = validate_options({"caption": "Test"})
+            jobs = [{"id": name * 32, "attempt": "c" * 32, "options": options} for name in "ab"]
+            jobs[0]["checkpoint"] = "compute-damaged.npz"
+            (executor.root / jobs[0]["id"]).mkdir(parents=True)
+            (executor.root / jobs[0]["id"] / "compute-damaged.npz").write_bytes(b"half of a file")
+
+            def outcomes():
+                return [(fact["job"][0], fact["outcome"]) for fact in facts if fact["kind"] == "finished"]
+
+            # Alone, and beside a song that can be made.
+            self.assertEqual(executor.handle("start", {"jobs": jobs[:1]}), {"accepted": True})
+            self.assertEqual(outcomes(), [("a", "failed")])
+            self.assertEqual([fact["kind"] for fact in facts], ["progress", "finished", "idle"])
+            self.assertEqual(facts[0]["data"]["event"], "error")
+            self.assertTrue(facts[0]["data"]["message"])
+            facts.clear()
+            executor.handle("start", {"jobs": jobs})
+            executor.thread.join(10)
+            self.assertEqual(made, ["b" * 32])
+            self.assertEqual(outcomes(), [("a", "failed"), ("b", "complete")])
+            self.assertEqual([fact["kind"] for fact in facts].count("idle"), 1)
+            self.assertEqual(facts[-1]["kind"], "idle")
 
     def test_legacy_checkpoint_uses_original_restore_validation(self):
         from acemusic.session import Session

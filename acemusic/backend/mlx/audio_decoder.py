@@ -13,10 +13,12 @@ Tensors are ``[batch, time, frequency, channels]``. The default is FP16 with the
 converted to FP32 before the inverse STFT; run with ``MLX_CONV_WINOGRAD=0`` (direct
 convolution is both faster and closer to the reference on these shapes). Long inputs follow the reference
 chunking: 128-frame chunks every 96 frames, the last chunk aligned to the end, and each
-chunk contributes its samples away from the 16-frame overlap margins.
+chunk contributes its samples away from the 16-frame overlap margins. Full M4 Pro
+decodes with direct FP16 convolutions use 10-frame margins and a 108-frame hop.
 """
 
 import json
+import os
 from pathlib import Path
 
 import mlx.core as mx
@@ -305,7 +307,7 @@ class AceMusicFlashAudioDecoder:
         mx.eval(output)
         return output
 
-    def _spectrum(self, latent):
+    def _spectrum(self, latent, trim=0):
         """[batch, frames, 128] -> real/imaginary spectrum [batch * 2, 4 * frames, 2048, 2] (left rows first)."""
         batch, frames, _ = latent.shape
         name = "bottleneck_block"
@@ -319,8 +321,14 @@ class AceMusicFlashAudioDecoder:
         # The two halves of the channels are the left and right streams; they share every later weight.
         x = mx.concatenate(mx.split(x, 2, axis=-1), axis=0)
         for index, stride in enumerate(STRIDES):
+            if index == 3 and trim:
+                # The remaining blocks, output convolution and ISTFT need at most 16 of 40 margin frames.
+                x = mx.contiguous(x[:, trim:-trim])
             x = self._run_block(x, f"decoder_stream.{index}", stride, frames == self.chunk)
-        return mx.conv2d(x, self.weights["output_conv.weight"], padding=3) + self.weights["output_conv.bias"]
+        spectrum = mx.conv2d(x, self.weights["output_conv.weight"], padding=3) + self.weights["output_conv.bias"]
+        if trim:
+            spectrum = mx.pad(spectrum, [(0, 0), (trim, trim), (0, 0), (0, 0)])
+        return spectrum
 
     def _tensor_spectrum(self, x):
         """The blocks and the output convolution on the tensor kernels."""
@@ -334,10 +342,10 @@ class AceMusicFlashAudioDecoder:
             mx.eval(x) if activated is None else mx.eval(x, activated)
         return self.output(x)
 
-    def _decode_chunks(self, chunks):
+    def _decode_chunks(self, chunks, trim=0):
         """[n, frames, 128] -> [n, 2, frames * samples_per_latent]."""
         count, frames, _ = chunks.shape
-        spectrum = self._spectrum(chunks.astype(self.dtype)).astype(mx.float32)
+        spectrum = self._spectrum(chunks.astype(self.dtype), trim).astype(mx.float32)
         # Complex bins last, plus the zero Nyquist bin the model does not predict.
         bins = mx.pad(spectrum[..., 0] + 1j * spectrum[..., 1], [(0, 0), (0, 0), (0, 1)])
         signal = mx.fft.irfft(bins, n=FFT_SIZE, stream=mx.gpu)
@@ -346,17 +354,32 @@ class AceMusicFlashAudioDecoder:
 
     def iter_pcm(self, latent, *, start_sample=0):
         """Yield contiguous stereo PCM pieces from an offset on the original chunk grid."""
+        yield from self._pieces(latent, start_sample, offline=False)
+
+    def _pieces(self, latent, start_sample, offline):
         latent = latent.astype(mx.float32)
         total, spl = latent.shape[0], self.samples_per_latent
         if not 0 <= start_sample <= total * spl:
             raise ValueError("start_sample outside latent window")
         if start_sample == total * spl:
             return
-        hop = self.chunk - self.overlap
+        # Leave the streaming grid and offset reads unchanged.
+        compact = (
+            offline
+            and not start_sample
+            and not self.tensor
+            and self.dtype == mx.float16
+            and (self.chunk, self.overlap, self.chunk_batch) == (128, 32, 1)
+            and mx.metal.is_available()
+            and mx.device_info().get("device_name") == "Apple M4 Pro"
+            and os.environ.get("MLX_CONV_WINOGRAD") == "0"
+        )
+        overlap = 20 if compact else self.overlap
+        hop = self.chunk - overlap
         starts = list(range(0, total - self.chunk + 1, hop))
         if not starts or starts[-1] + self.chunk != total:
             starts.append(max(0, total - self.chunk))
-        margin = (self.overlap // 2) * spl
+        margin = (overlap // 2) * spl
         position = start_sample
         for first in range(0, len(starts), self.chunk_batch):
             group = starts[first : first + self.chunk_batch]
@@ -367,7 +390,8 @@ class AceMusicFlashAudioDecoder:
                 group_end -= margin
             if group_end <= position:
                 continue
-            audio = self._decode_chunks(mx.stack([latent[start : start + self.chunk] for start in group]))
+            trim = 20 if compact and first and not last_group else 0
+            audio = self._decode_chunks(mx.stack([latent[start : start + self.chunk] for start in group]), trim)
             for offset, start in enumerate(group):
                 index = first + offset
                 end = audio.shape[-1] - (margin if index < len(starts) - 1 else 0)
@@ -382,5 +406,5 @@ class AceMusicFlashAudioDecoder:
 
     def decode(self, latent, *, start_sample=0):
         """Return all requested float32 stereo samples in one array."""
-        pieces = list(self.iter_pcm(latent, start_sample=start_sample))
+        pieces = list(self._pieces(latent, start_sample, offline=True))
         return mx.concatenate(pieces, axis=0) if pieces else mx.zeros((0, 2), dtype=mx.float32)

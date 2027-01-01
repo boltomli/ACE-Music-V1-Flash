@@ -3,7 +3,7 @@
 // same clip, the one in front of the page wins, and nothing else is lost.
 import {apply, diff, readProject} from "/project-edit.js";
 
-const WAIT = 500, LOOK = 1500;
+const WAIT = 500, LOOK = 1500, AGAIN = 4000;
 const json = async (path, body, signal) => {
   const response = await fetch(path, body === undefined ? {signal} : {method: "POST", body: JSON.stringify(body), headers: {"Content-Type": "application/json"}, signal});
   const data = await response.json().catch(() => ({}));
@@ -14,6 +14,9 @@ const json = async (path, body, signal) => {
 export const listProjects = async () => (await json("/api/projects")).projects;
 /** `film` is the song whose music video the project is, `stems` the song it takes apart. */
 export const createProject = async (project, film, stems) => (await json("/api/projects", {project, film, stems})).id;
+/** A project of its own that begins as this one is now. */
+export const copyProject = (id, name) => json(`/api/projects/${id}/copy`, {name});
+export const nameProject = (id, name, base) => json(`/api/projects/${id}`, {base, by: "page", set: {name}});
 export const deleteProject = (id) => json(`/api/projects/${id}/delete`, {});
 
 /** `mine` on top of `base` with the changes of others: {base, now, lost, missed} — lost when they do not fit together, missed when one of the others' cannot be followed. */
@@ -46,7 +49,10 @@ export class Keeper {
     this.soon = setTimeout(() => this.flush(), WAIT);
   }
 
-  /** Send what is not sent yet. One request at a time, so that revisions follow each other. */
+  /** Try again in a while to send what is not sent yet. */
+  later() { clearTimeout(this.soon); if (!this.closed) this.soon = setTimeout(() => this.flush(), AGAIN); return false; }
+
+  /** Send what is not sent yet, and say whether everything is kept. One request at a time, so that revisions follow each other. */
   flush() {
     clearTimeout(this.soon);
     return this.busy = (this.busy || Promise.resolve()).then(async () => {
@@ -60,8 +66,14 @@ export class Keeper {
         this.base = sent; this.revision = reply.revision;
         if (this.now === sent) this.tell("saved");
       }
-      return false;
-    }).catch((error) => { this.tell("failed", error); this.soon = setTimeout(() => this.flush(), 4000); return false; });
+      return this.later();
+    }).catch((error) => { this.tell("failed", error); return this.later(); });
+  }
+
+  /** The page goes away: what is not sent yet goes along, as far as a browser still takes it. */
+  leave() {
+    const patch = !this.closed && diff(this.base, this.now), body = patch && JSON.stringify({base: this.revision, by: this.by, ...this.note && {note: this.note}, ...patch});
+    if (body) fetch(`/api/projects/${this.id}`, {method: "POST", body, headers: {"Content-Type": "application/json"}, keepalive: body.length < 60000}).catch(() => {});
   }
 
   look() { if (!this.busyLooking && !this.closed) { this.busyLooking = true; return this.busy = (this.busy || Promise.resolve()).then(() => this.pull()).catch(() => {}).finally(() => { this.busyLooking = false; }); } return this.busy; }

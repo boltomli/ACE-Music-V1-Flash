@@ -34,6 +34,10 @@ Moore Threads GPU에는 자동 구성이 없고 `acemusic setup` 경로도 없�
 
 ## 설치
 
+Windows에서는 앱이 관리하는 Python과 가상 환경을 다른 드라이브에 설치할 수 있습니다. 데스크톱 앱에서는 설정 화면의 **Python 환경**에서 폴더를 고르세요. 명령줄에서는 첫 설치 전에 사용자 환경 변수 `ACEMUSIC_RUNTIME_DIR`에 `D:\ACE\runtime`처럼 짧고 쓰기 가능한 절대 경로를 지정하세요. 그런 다음 PowerShell을 다시 여세요. 기존 파일은 이동하지 않으며 모델 폴더도 바뀌지 않습니다.
+
+uv 다운로드 캐시도 같은 폴더에 저장됩니다. 다른 곳에 두려면 `UV_CACHE_DIR`를 지정하세요. 이 변수를 상속하는 다른 uv 명령에도 적용됩니다.
+
 처음에는 한 줄 명령으로 `acemusic` 프로그램, Python 환경, GPU에 맞는 모델을 설치합니다. 설치 경로에 CLI가 이미 있으면 프로그램만 교체하며 실행 중인 서비스, 설정, 모델은 변경하지 않습니다.
 
 ```sh
@@ -152,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File src/tools/install.ps1 -Rollback
 
 Apple silicon에서는 Flash, ACE-Step 1.0과 1.5, YuE2가 같은 MLX 환경을 사용합니다. 소스에서는 `mlx` 추가 항목을 설치하세요. 아래 모델별 Torch 추가 항목은 PyTorch 설치용입니다. 원본 모델 파일을 그대로 사용하며, 백엔드를 바꿀 때 가중치를 변환할 필요가 없습니다. SheetSage2는 독립 환경에서 실행됩니다.
 
-MLX에서 ACE-Step 1.5는 0.6B LM을 쓰거나 Mac의 메모리가 24 GiB 이상이면 자동으로 LM을 8비트로 실행합니다. 24 GiB 미만이면 ACE-Step 1.5를 단계별로 실행합니다. 단계별로 실행하는 4B LM과 YuE2는 16 GiB 이상에서 8비트, 그 미만에서는 4비트를 사용합니다. 메모리 기준은 추정치입니다. `--bits 4`, `--bits 8`, `--bits 16`으로 직접 지정할 수 있습니다. 이 선택은 메모리에서만 적용되며 오디오 모델과 파일은 변경되지 않습니다. ACE-Step 1.0에는 음악 LM이 없습니다. `--backend pytorch`로 PyTorch를 지정할 수 있습니다. Linux NVIDIA 환경에서 가용 VRAM이 24 GiB 이상이고 기기나 단계별 로딩을 지정하지 않으면 1.5는 설치된 vLLM 환경을 자동 선택할 수 있습니다. 다른 PyTorch 환경에서는 Transformers가 기본입니다. 내장 C++ 백엔드는 Flash 전용입니다. [audio.cpp](AUDIOCPP.md)에서 다른 호환 GGUF 모델도 사용할 수 있습니다. [모델 선택 가이드](MODELS.md)를 참고하세요.
+MLX에서 ACE-Step 1.5는 0.6B LM을 쓰거나 Mac의 메모리가 24 GiB 이상이면 자동으로 LM을 8비트로 실행합니다. 24 GiB 미만이면 ACE-Step 1.5를 단계별로 실행합니다. 단계별로 실행하는 4B LM과 YuE2는 16 GiB 이상에서 8비트, 그 미만에서는 4비트를 사용합니다. 메모리 기준은 추정치입니다. `--bits 4`, `--bits 8`, `--bits 16`으로 직접 지정할 수 있습니다. 이 선택은 메모리에서만 적용되며 오디오 모델과 파일은 변경되지 않습니다. ACE-Step 1.0에는 음악 LM이 없습니다. `--backend pytorch`로 PyTorch를 지정할 수 있습니다. NVIDIA 카드에서는 ACE-Step 1.5와 YuE2의 언어 모델이 vLLM으로 실행됩니다. vLLM은 설정할 때 모델과 함께 설치되며, 실행할 수 없는 환경에서는 Transformers를 사용합니다. 가중치는 16비트 그대로 또는 8비트로 두어 오디오 모델과 함께 카드에 올릴 수 있는 쪽을 고릅니다. 작은 카드에서는 둘이 번갈아 사용하며 언어 모델은 8비트, 그래도 들어가지 않으면 4비트를 씁니다. 여기에서도 `--bits`로 지정할 수 있고 파일은 변경되지 않습니다. 내장 C++ 백엔드는 Flash 전용입니다. [audio.cpp](AUDIOCPP.md)에서 다른 호환 GGUF 모델도 사용할 수 있습니다. [모델 선택 가이드](MODELS.md)를 참고하세요.
 
 모든 백엔드는 하나의 모델 디렉터리를 읽습니다. 저장된 설정이 있으면 이를 사용하고, 없으면 소스 체크아웃에서는 `models/`, 패키지 설치에서는 `~/.local/share/acemusic/models/`를 사용합니다. `--models`로 이 경로를 변경할 수 있습니다. 웹 페이지의 폴더 설정에서도 지정할 수 있습니다.
 
@@ -163,7 +167,7 @@ acemusic download --sheetsage2
 acemusic setup --sheetsage2
 ```
 
-YuE2는 곡 전체가 생성된 후 재생할 수 있습니다. 그래픽 카드로 실행하려면 8 GB가 필요합니다. 12 GB보다 적으면 두 모델이 번갈아 GPU를 사용하고 기다리는 모델은 컴퓨터 메모리에 있으므로 약 7 GB를 비워 두세요. 멜로디와 코드, 멜로디만 또는 ABC 없이 바로 생성을 선택하세요. 설명에 템포, 조성, 박자를 입력할 수 있습니다.
+YuE2는 곡 전체가 생성된 후 재생할 수 있습니다. 그래픽 카드로 실행하려면 8 GB가 필요합니다. 20 GB보다 적으면 두 모델이 번갈아 GPU를 사용하고 기다리는 모델은 컴퓨터 메모리에 있으므로 약 7 GB를 비워 두세요. 멜로디와 코드, 멜로디만 또는 ABC 없이 바로 생성을 선택하세요. 설명에 템포, 조성, 박자를 입력할 수 있습니다.
 
 ```sh
 acemusic setup --model yue2
@@ -236,7 +240,7 @@ Apple silicon에서 MLX는 전체 `drafter/`를 사용합니다. NVIDIA의 기�
 | --- | --- | --- |
 | ACE Music V1 Flash | Hugging Face | ModelScope, hf-mirror.com |
 | 다른 모델 | Hugging Face | hf-mirror.com |
-| llama.cpp, stable-diffusion.cpp, audio.cpp, uv, Python, 앱 업데이트 | GitHub | gh-proxy.com, ghproxy.net |
+| llama.cpp, stable-diffusion.cpp, audio.cpp, pi, uv, Python, 앱 업데이트 | GitHub | gh-proxy.com, ghproxy.net |
 | Python 패키지 | PyPI | Alibaba Cloud, 칭화대학교 |
 | Windows용 PyTorch | download.pytorch.org | Alibaba Cloud, 난징대학교 |
 
@@ -250,9 +254,13 @@ Apple silicon에서 MLX는 전체 `drafter/`를 사용합니다. NVIDIA의 기�
 
 명령줄에서는 `acemusic service start --lora /path/to/style.safetensors --lora-scale 0.75` 로 시작합니다. Flash의 DiT에는 `--dit-lora /path/to/sound.safetensors --dit-lora-scale 0.75`를 추가하며, `--lora`와 함께 또는 단독으로 쓸 수 있습니다. 이 설정을 바꾸려면 명령줄에서 다시 시작하세요. Flash C++ 백엔드에는 Python 패키지 `gguf` 도 필요합니다.
 
+<a id="if-flash-fails-to-warm-up"></a>
+
 ## Flash 예열 실패 시
+
+메모리가 부족하거나 그래픽 드라이버 오류로 모델이 시작되지 않으면 ACE Music이 메모리를 덜 쓰는 설정으로 스스로 다시 시작합니다. 먼저 드래프트 모델 없이, 다음에는 모델이 번갈아 그래픽 카드를 쓰는 설정으로, 마지막으로 설치된 더 작은 언어 모델로 시도합니다. 성공한 설정은 그래픽 드라이버, 설정, 버전이 바뀌거나 그래픽 메모리 여유가 늘어날 때까지 유지됩니다. 페이지의 모델 상태를 클릭하면 원인을 읽거나 권장 설정을 다시 시도할 수 있습니다.
 
 모델 전환에 실패하면 이전 선택을 복원합니다. 알림 또는 설정에서 서비스 로그 경로를 확인하세요. 서비스를 포그라운드에서 실행했다면 터미널 출력을 확인하세요.
 
-- **Linux, NVIDIA.** FlashInfer 샘플링 모듈을 빌드할 때 `nvcc fatal: Unknown option '--compress-mode=size'`가 표시되면 로그에 나온 컴파일러 경로로 `--version`을 실행하세요. Flash는 `FLASHINFER_NVCC`, `CUDA_HOME`, `CUDA_PATH`, `PATH` 순으로 확인합니다. 자동으로 판단할 수 없으면 새 서비스를 시작하기 전에 `VLLM_USE_FLASHINFER_SAMPLER=0`을 설정해 기본 샘플링을 사용해 보세요. 직접 지정한 설정이 우선합니다.
+- **Linux, NVIDIA.** `Failed to find C compiler`는 C 컴파일러가 없다는 뜻입니다. Ubuntu와 Debian에서는 `sudo apt install gcc`를 실행한 뒤 다시 시도하세요. FlashInfer 샘플링 모듈을 빌드할 때 `nvcc fatal: Unknown option '--compress-mode=size'`가 표시되면 로그에 나온 컴파일러 경로로 `--version`을 실행하세요. Flash는 `FLASHINFER_NVCC`, `CUDA_HOME`, `CUDA_PATH`, `PATH` 순으로 확인합니다. 자동으로 판단할 수 없으면 새 서비스를 시작하기 전에 `VLLM_USE_FLASHINFER_SAMPLER=0`을 설정해 기본 샘플링을 사용해 보세요. 직접 지정한 설정이 우선합니다.
 - **Windows.** 오류에 `libtorchcodec_core5.dll`과 `av_channel_layout`이 표시되면 실행에 사용한 터미널에서 `where.exe ffmpeg`와 `where.exe avutil-57.dll`을 실행하고 경로와 `ffmpeg -version` 결과를 기록하세요. 여러 버전이 보이면 새 터미널의 PATH에 호환되는 FFmpeg 하나만 남기고 다시 시도하세요. 기존 DLL 파일은 그대로 두세요.

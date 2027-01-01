@@ -106,6 +106,22 @@ impl Pictures {
         Hold(self)
     }
 
+    /// Whether a picture is being drawn here, or something has asked them to wait.
+    pub(super) fn working(&self) -> bool {
+        let drawing = |state: &State| {
+            state
+                .drawing
+                .as_ref()
+                .is_some_and(|task| task.child.is_some())
+        };
+        self.1.load(Ordering::Acquire) > 0 || drawing(&self.0.lock().unwrap())
+    }
+
+    /// Whether pictures or clips are being made or wait for their turn, here or online.
+    pub(super) fn ordered(&self) -> bool {
+        self.0.lock().unwrap().drawing.is_some()
+    }
+
     /// Stop drawing for this song: it was asked to, or the song is being deleted.
     pub(super) fn forget(&self, song: &str) {
         if let Some(task) = &mut self.0.lock().unwrap().drawing
@@ -198,17 +214,18 @@ fn file_of(entry: &Value) -> String {
 /// What this computer can draw with, for the page and the command line.
 pub(super) fn overview(app: &App) -> Result<Value> {
     let root = models_root(app)?;
+    let engine = pictures::engine_bytes();
     let mut models = pictures::catalog()
         .models
         .iter()
         .map(|(id, model)| {
             let mut card = pictures::card(model);
             card["id"] = json!(id);
-            card["download"] = json!(pictures::download_bytes(id, &root)?);
+            card["download"] = json!(engine + model.remaining(&root));
             card["installed"] = json!(model.present(&root));
-            Ok(card)
+            card
         })
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Vec<_>>();
     let mut problems = vec![];
     for (id, model) in pictures::own(&root) {
         let model = match model {
@@ -227,6 +244,7 @@ pub(super) fn overview(app: &App) -> Result<Value> {
     }
     models.extend(online::cards());
     let reason = pictures::unsupported();
+    let install = install(app);
     let state = app.pictures.0.lock().unwrap();
     Ok(json!({
         "supported": reason.is_none(),
@@ -244,17 +262,23 @@ pub(super) fn overview(app: &App) -> Result<Value> {
         "slow_video": cfg!(target_os = "macos"),
         "problems": problems,
         "styles": pictures::STYLES,
-        "install": state.install.as_ref().map(|install| json!({
-            "model": (!install.engine).then_some(&install.id),
-            "version": install.engine.then_some(&install.id),
-            "status": install.status,
-            "error": install.error,
-            "checking": install.progress.checking,
-            "bytes": install.progress.bytes,
-            "bytes_done": install.progress.bytes_done,
-        })),
+        "install": install,
         "drawing": state.drawing.as_ref().map(|task| &task.song),
     }))
+}
+
+/// The download that runs, or the last one.
+pub(super) fn install(app: &App) -> Value {
+    let state = app.pictures.0.lock().unwrap();
+    json!(state.install.as_ref().map(|install| json!({
+        "model": (!install.engine).then_some(&install.id),
+        "version": install.engine.then_some(&install.id),
+        "status": install.status,
+        "error": install.error,
+        "checking": install.progress.checking,
+        "bytes": install.progress.bytes,
+        "bytes_done": install.progress.bytes_done,
+    })))
 }
 
 /// `GET /api/pictures/versions`: the newest published engine versions for this computer.
@@ -754,7 +778,7 @@ impl Frame {
 }
 
 /// Width and height of a JPEG file, from its frame header.
-fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+pub(super) fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let mut rest = bytes.strip_prefix(&[0xff, 0xd8])?;
     loop {
         let (&mark, &kind) = (rest.first()?, rest.get(1)?);
@@ -1078,11 +1102,11 @@ fn draw(app: &App, drawing: &Drawing) -> Result<bool> {
     let settings = &drawing.model.settings;
     let (steps, video) = (settings.steps, settings.clip.is_some());
     loop {
+        // On Windows a program goes on when the one that began it ends without a word.
+        #[cfg(windows)]
+        let mut _job = None;
         // Free memory is read right before each start: a song may have changed it.
-        let hardware = idle(app).then(|| {
-            app.writer.make_way();
-            acemusic::hardware::detect()
-        });
+        let hardware = (idle(app) && app.writers_gone()).then(acemusic::hardware::detect);
         let output = {
             // Checked and started under one lock: `make_way` either finds the process or
             // is called after its caller made `idle` false.
@@ -1100,12 +1124,26 @@ fn draw(app: &App, drawing: &Drawing) -> Result<bool> {
                         .stderr(Stdio::piped())
                         .spawn()
                         .context("The picture engine could not be started")?;
+                    #[cfg(windows)]
+                    match super::windows_job::JobObject::attach(&child) {
+                        Ok(job) => _job = Some(job),
+                        Err(error) => {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                            return Err(error);
+                        }
+                    }
                     let output = child.stdout.take().zip(child.stderr.take());
                     task.child = Some(child);
                     output
                 }
             }
         };
+        // A language model that began to load meanwhile. Not under the lock above, which `ready`
+        // takes the other way round.
+        if output.is_some() {
+            app.writer.gone(true);
+        }
         let Some((output, log)) = output else {
             std::thread::sleep(Duration::from_millis(200));
             continue;

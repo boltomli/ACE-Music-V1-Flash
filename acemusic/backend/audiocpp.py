@@ -6,8 +6,9 @@ requests can change a small set of generation controls, never paths or routes.
 
 import base64
 from contextlib import contextmanager
+from functools import lru_cache
 import hashlib
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from io import BytesIO
 import json
 import math
@@ -15,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
@@ -23,9 +25,12 @@ import time
 
 import numpy as np
 
+from ..host.failure import MEMORY
+from ..host.logging_setup import get_logger
 from ..process import NO_WINDOW
 from .whole_song import WholeSong, assignment, audio_options
 
+log = get_logger("audiocpp")
 MODEL = "audiocpp"
 KINDS = {"music", "tts", "sfx"}
 # Track tools never run as the generation engine. Each is started for one task on one
@@ -101,6 +106,72 @@ def controls(params, streaming):
     return result
 
 
+# The tone of OmniVoice is made of these words, at most one of each group: anything else its engine
+# refuses (resolve_instruct in src/models/omnivoice/prompt_builder.cpp).
+OMNIVOICE_WORDS = {
+    "voice": ["female", "male"],
+    "age": ["child", "teenager", "young adult", "middle-aged", "elderly"],
+    "pitch": ["very low pitch", "low pitch", "moderate pitch", "high pitch", "very high pitch"],
+    "delivery": ["whisper"],
+    "accent": [
+        "american accent", "british accent", "australian accent", "canadian accent", "indian accent",
+        "chinese accent", "japanese accent", "korean accent", "portuguese accent", "russian accent",
+        "东北话", "四川话", "河南话", "陕西话", "甘肃话", "宁夏话", "济南话", "青岛话", "石家庄话", "贵州话", "云南话", "桂林话",
+    ],
+}
+# It takes most of them in Chinese too.
+OMNIVOICE_CHINESE = {
+    "女": "female", "男": "male",
+    "儿童": "child", "少年": "teenager", "青年": "young adult", "中年": "middle-aged", "老年": "elderly",
+    "极低音调": "very low pitch", "低音调": "low pitch", "中音调": "moderate pitch", "高音调": "high pitch", "极高音调": "very high pitch",
+    "耳语": "whisper",
+}
+
+
+def tone(text, groups):
+    """A tone that is made of the words of a model, as the model writes them."""
+    words = [OMNIVOICE_CHINESE.get(word, word) for word in re.split(r"\s*[,，]\s*", text.strip().lower()) if word]
+    words = list(dict.fromkeys(words))
+    found = [sum(word in group for word in words) for group in groups.values()]
+    if max(found) > 1 or sum(found) < len(words):
+        known = "; ".join(", ".join(group) for group in groups.values())
+        raise ValueError(f"The tone of this model is made of these words, at most one of each group: {known}")
+    return ", ".join(words)
+
+
+def fields_of(config, params, streaming=False):
+    """The options somebody can choose for one installed model."""
+    fields = controls(params, streaming)
+    if config["family"] == "omnivoice" and "instruct" in fields:
+        fields["instruct"]["words"] = OMNIVOICE_WORDS
+    # Pocket TTS has other voices in every language package: they are files beside its weights.
+    if voices := config.get("voices"):
+        if not isinstance(voices, list) or not all(isinstance(v, str) and re.fullmatch(r"[\w-]+", v) for v in voices):
+            raise ValueError("Invalid audio.cpp voice list")
+        fields["voice_id"] = dict(type="enum", values=voices, default=voices[0])
+    return fields
+
+
+# The speakers of Qwen3-TTS by the language they were recorded in; without one the model refuses.
+QWEN3_SPEAKERS = (
+    ("[\uac00-\ud7af]", "sohee"),
+    ("[\u3040-\u30ff]", "ono_anna"),
+    ("[\u4e00-\u9fff]", "vivian"),
+    ("", "ryan"),
+)
+
+
+def spoken(config, fields, text, chosen):
+    """The request for a line of text, with a voice where the model has to be told one."""
+    request = {"text": text, "options": chosen}
+    if config["family"] == "qwen3_tts" and "voice_id" in fields and not chosen.get("voice_id"):
+        chosen["voice_id"] = next(name for letters, name in QWEN3_SPEAKERS if re.search(letters, text))
+    if config["family"] in ("pocket_tts", "pocket_tts_small") and "voice_id" in fields:
+        # The engine reads this one before it prepares the session.
+        request["voice_id"] = chosen.pop("voice_id", fields["voice_id"]["default"])
+    return request
+
+
 def checked_options(values, fields):
     if not isinstance(values, dict):
         raise ValueError("audio.cpp options must be an object")
@@ -121,7 +192,7 @@ def checked_options(values, fields):
             valid = valid and (kind != "int" or isinstance(value, int))
         if not valid:
             raise ValueError(f"Invalid audio.cpp parameter: {key}")
-        result[key] = value
+        result[key] = tone(value, spec["words"]) if "words" in spec else value
     return result
 
 
@@ -185,33 +256,150 @@ def server_environment(family, folder):
     return env
 
 
+# How long the server may work without a sound of it.
+PATIENCE = 30 * 60
+
+
+# What to do when that time is over, or the memory. The page translates these (SERVER_TEXT in src/web/i18n.js).
+SLOW = "The model did not finish within 30 minutes. Choose a smaller model or a shorter length"
+SLOW_PROCESSOR = "The model did not finish within 30 minutes on the processor. Choose a smaller model or a shorter length"
+SLOW_WITHOUT_CARD = "The graphics card could not run this model, and the processor did not finish within 30 minutes. Update the graphics driver or choose a smaller model"
+
+
+NO_ROOM = "There is not enough memory for this model. Close other programs, or choose a smaller model or a shorter length"
+
+
+class TooSlow(RuntimeError):
+    """The model was still at work when its time was over."""
+
+
+# The desktop app for Windows and Linux has two engines: one for the processor, and beside it
+# one built with Vulkan for graphics cards. NVIDIA's second matrix extension stays off: with it
+# MOSS-SoundEffect made noise 32 dB above its sound (H100, driver 580.196, 2026-12-29). The
+# first one, which the cards of every maker have, is right.
+CARD = {"GGML_VK_DISABLE_COOPMAT2": "1"}
+# A driver that breaks this engine costs a model that extension too, and the card itself then,
+# until the service starts again.
+PLAIN = {**CARD, "GGML_VK_DISABLE_COOPMAT": "1"}
+crashes = {}
+
+
+@lru_cache
+def graphics_card(binary):
+    """The card with the most memory that the engine can use, or None. Asked once per service.
+
+    Graphics inside a processor are left out: they share its memory and are seldom faster.
+    """
+    try:
+        reply = subprocess.run(
+            [str(binary), "--list-devices", "--json"],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=60, creationflags=NO_WINDOW, check=True,
+        )
+        cards = [d for d in json.loads(reply.stdout)["devices"] if d["backend"] == "vulkan" and d["type"] == "gpu"]
+        card = max(cards, key=lambda d: d["memory"]["total_bytes"], default=None)
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+        log.warning("audio.cpp cannot use the graphics card: {}", error)
+        return None
+    log.info("audio.cpp graphics card: {}", card["description"] if card else "none")
+    return card
+
+
+def failed(said, reason):
+    """The error for what the engine answered: what to do about it where its memory did not suffice."""
+    if not MEMORY.search(reason):
+        return RuntimeError(f"{said}: {reason}")
+    log.error("{}: {}", said, reason)
+    return RuntimeError(NO_ROOM)
+
+
+def crashed(code):
+    """Whether a process broke, rather than ended by itself or by our signal."""
+    if code is None:
+        return False
+    if os.name == "nt":
+        # The exception is the code (0xC0000005), and 3 is `abort`.
+        return code == 3 or code & 0xFFFFFFFF >= 0xC0000000
+    return -code in {signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE}
+
+
 class Server:
     def __init__(self, config, binary=None):
         # Rust resolves the selected build. Never search cwd or PATH for executables.
         self.binary = Path(binary or os.environ.get("ACEMUSIC_AUDIOCPP_SERVER", ""))
         if not self.binary.is_absolute() or not self.binary.is_file():
             raise ValueError("Install audiocpp_server or set ACEMUSIC_AUDIOCPP_SERVER")
+        # The engine for graphics cards, where the app has one and the recipe may use it.
+        self.graphics = config.get("graphics") if binary else os.environ.get("ACEMUSIC_AUDIOCPP_GRAPHICS")
+        self.offered = bool(self.graphics)
         self.config = config
+        self.device = config.get("backend")
+        self.on_card = False
+        self.interrupted = False
         self.child = None
+        self.code = None
         self.temp = None
 
     @contextmanager
     def request(self, route, body=None):
         # Timeouts here are socket inactivity limits, not generated song durations.
-        conn = LocalConnection(self.host, self.port, timeout=1800 if body else 5)
+        conn = LocalConnection(self.host, self.port, timeout=PATIENCE if body else 5)
         try:
             payload = json.dumps(body).encode() if body is not None else None
             conn.request("POST" if body else "GET", route, payload, {"Content-Type": "application/json"})
             response = conn.getresponse()
             if response.status != 200:
                 reason = response.read(2048).decode(errors="replace")
-                raise RuntimeError(f"audio.cpp HTTP {response.status}: {reason}")
+                said = f"audio.cpp HTTP {response.status}"
+                # Below 500 the request itself is refused.
+                raise failed(said, reason) if response.status >= 500 else RuntimeError(f"{said}: {reason}")
             yield response
+        except TimeoutError:
+            if body is None:
+                raise
+            slow = SLOW if self.device != "cpu" else SLOW_WITHOUT_CARD if self.offered else SLOW_PROCESSOR
+            raise TooSlow(slow) from None
         finally:
             conn.close()
 
     def start(self):
+        """Load the model, on the graphics card where there is one, and return its options."""
+        while not self.interrupted:
+            broken = crashes.get(self.config["family"], 0)
+            card = graphics_card(self.graphics) if self.graphics and broken < 2 else None
+            self.on_card = card is not None
+            self.device = "vulkan" if card else self.config["backend"]
+            try:
+                return self.load(card, {} if card is None else PLAIN if broken else CARD)
+            except Exception as error:
+                if not self.give_way(error):
+                    raise
+        raise InterruptedError("Cancelled")
+
+    def give_way(self, error):
+        """Whether to start again after a failure on the graphics card, with less of it."""
+        if not self.on_card or self.interrupted or isinstance(error, TooSlow) or "audio.cpp HTTP 4" in str(error):
+            return False
+        if self.child is not None and isinstance(error, (OSError, HTTPException)):
+            # The connection breaks a moment before the process has ended.
+            try:
+                self.child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
         self.close()
+        family = self.config["family"]
+        if crashed(self.code):
+            crashes[family] = crashes.get(family, 0) + 1
+            left = "without the driver's matrix extensions" if crashes[family] == 1 else "on the processor"
+        else:
+            # Its memory did not suffice, for example. The next task asks the card again.
+            self.graphics, left = None, "on the processor"
+        log.warning("audio.cpp {} failed on the graphics card ({}, exit {}). Again {}", family, error, self.code, left)
+        return True
+
+    def load(self, card, environment):
+        """One attempt to start the engine, on `card` or on the recipe's own device."""
+        self.close()
+        self.code = None
         self.temp = TemporaryDirectory(prefix="ace-")
         folder = Path(self.temp.name)
         self.port = 8080
@@ -227,9 +415,10 @@ class Server:
         # MiniMax-H3 uses the generation API even for spoken prompts.
         speech = kind == "tts" and entry["family"] != "minimax_h3"
         entry.update(id="output", task=TOOLS[kind][1] if kind in TOOLS else "tts" if speech else "gen")
-        config = dict(
-            host=self.host, port=self.port, backend=self.config["backend"], threads=4, lazy_load=False, models=[entry]
-        )
+        config = dict(host=self.host, port=self.port, backend=self.device, threads=4, lazy_load=False, models=[entry])
+        if card:
+            config["device"] = card["index"]
+        binary = Path(self.graphics) if card else self.binary
         spec = self.binary.parent / "model_specs" / (entry["family"] + ".json")
         # Tauri seals the model specifications under Contents/Resources.
         if not spec.is_file() and self.binary.parent.name == "MacOS":
@@ -240,15 +429,16 @@ class Server:
         path.write_text(json.dumps(config), encoding="utf-8")
         try:
             self.child = subprocess.Popen(
-                [str(self.binary), "--config", str(path), "--no-ui"],
+                [str(binary), "--config", str(path), "--no-ui"],
                 cwd=folder,
-                env=server_environment(entry["family"], folder),
+                env={**server_environment(entry["family"], folder), **environment},
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 creationflags=NO_WINDOW,
             )
             until = time.monotonic() + 600
-            while self.child.poll() is None and time.monotonic() < until:
+            # An interruption finds no process to end before this point.
+            while not self.interrupted and self.child.poll() is None and time.monotonic() < until:
                 try:
                     with self.request("/v1/models?include_params=true&include_spec=true") as response:
                         (model,) = json.loads(response.read(1024 * 1024))["data"]
@@ -264,19 +454,27 @@ class Server:
                     return {field["name"]: field for field in model["params"]}
                 except (ConnectionRefusedError, FileNotFoundError):
                     time.sleep(0.15)
+            if self.interrupted:
+                raise InterruptedError("Cancelled")
             raise RuntimeError("audio.cpp failed to load the selected model. Check the service log")
         except BaseException:
             self.close()
             raise
 
     def interrupt(self):
-        # Stop only the server started by this executor. A new request reloads it.
+        # Stop only the server started by this executor. A new song reloads it.
+        self.interrupted = True
+        self.kill()
+
+    def kill(self):
         if self.child is not None and self.child.poll() is None:
             self.child.kill()
 
     def close(self):
-        self.interrupt()
         if self.child is not None:
+            # How it ended by itself, or None while it still ran.
+            self.code = self.child.poll()
+            self.kill()
             self.child.wait()
             self.child = None
         if self.temp is not None:
@@ -317,7 +515,7 @@ class Server:
                     return
                 message = json.loads(b"".join(parts)[6:])
                 if message.get("type") != "task.stream.event":
-                    raise RuntimeError(f"audio.cpp stream failed: {str(message)[:500]}")
+                    raise failed("audio.cpp stream failed", str(message)[:500])
                 if audio := message["event"].get("audio"):
                     yield samples(audio)
         raise RuntimeError("audio.cpp stream closed before completion")
@@ -374,8 +572,19 @@ class Watcher(threading.Thread):
         self.join(timeout=2)
 
 
-def run(config, binary, request, started=None, limit=4 * MAX_REPLY, optional=()):
-    """One request to a private server that runs only for this call.
+def attempt(server, work):
+    """`work` with a started server, and again where the server goes on after a failure."""
+    while True:
+        try:
+            return work()
+        except Exception as error:
+            if not server.give_way(error):
+                raise
+            server.start()
+
+
+def run(config, binary, request, started=None, limit=4 * MAX_REPLY, optional=(), read=None):
+    """One request to a private server that runs only for this call: its reply, or what `read` makes of it.
 
     `started` receives the server before it loads, so a cancel can stop it. Request
     options named in `optional` are sent only to a model that declares them. While
@@ -386,23 +595,30 @@ def run(config, binary, request, started=None, limit=4 * MAX_REPLY, optional=())
     server = Server(config, binary)
     if started is not None:
         started(server)
-    watcher = None
+
+    def once():
+        watcher = None
+        if (progress := current()) is not None:
+            watcher = Watcher(server, progress, unit="phase" if config.get("family") in PHASED else "chunk")
+            watcher.start()
+        try:
+            with server.request("/v1/tasks/run", {"model": "output", "request": request}) as response:
+                packet = response.read(limit + 1)
+                if len(packet) > limit:
+                    raise ValueError("Oversized audio.cpp response")
+        finally:
+            if watcher is not None:
+                watcher.stop()
+        reply = json.loads(packet)
+        return read(reply) if read else reply
+
     try:
         params = server.start()
         if optional and request.get("options"):
             options = {k: v for k, v in request["options"].items() if k not in optional or k in params}
             request = {**request, "options": options}
-        if (progress := current()) is not None:
-            watcher = Watcher(server, progress, unit="phase" if config.get("family") in PHASED else "chunk")
-            watcher.start()
-        with server.request("/v1/tasks/run", {"model": "output", "request": request}) as response:
-            packet = response.read(limit + 1)
-            if len(packet) > limit:
-                raise ValueError("Oversized audio.cpp response")
-        return json.loads(packet)
+        return attempt(server, once)
     finally:
-        if watcher is not None:
-            watcher.stop()
         server.close()
 
 
@@ -430,25 +646,35 @@ def separate(config, binary, audio, folder, started=None):
     """
     if config.get("kind") != SEPARATION:
         raise ValueError("Choose an audio.cpp separation recipe")
+
+    def read(result):
+        outputs = result.get("named_audio_outputs") or []
+        if not outputs and result.get("audio"):
+            outputs = [{"id": "output", "audio": result["audio"]}]
+        if not outputs:
+            raise RuntimeError("audio.cpp returned no stems")
+        stems = {}
+        for item in outputs:
+            name = str(item.get("id", "")).strip().lower().replace(" ", "_")
+            if not STEM.fullmatch(name) or name in stems:
+                raise ValueError(f"Invalid or repeated audio.cpp stem name: {name[:40]!r}")
+            stems[name] = fit(samples(item["audio"], seconds=len(audio) / 48000 + 2), len(audio))
+        if len(stems) > 16:
+            raise ValueError("audio.cpp returned more than 16 stems")
+        return stems
+
     source = write_input(audio, config["sample_rate"], Path(folder) / "mix.wav")
     try:
-        result = run(config, binary, {"audio": str(source)}, started)
+        return run(config, binary, {"audio": str(source)}, started, read=read)
     finally:
         source.unlink(missing_ok=True)
-    outputs = result.get("named_audio_outputs") or []
-    if not outputs and result.get("audio"):
-        outputs = [{"id": "output", "audio": result["audio"]}]
-    if not outputs:
-        raise RuntimeError("audio.cpp returned no stems")
-    stems = {}
-    for item in outputs:
-        name = str(item.get("id", "")).strip().lower().replace(" ", "_")
-        if not STEM.fullmatch(name) or name in stems:
-            raise ValueError(f"Invalid or repeated audio.cpp stem name: {name[:40]!r}")
-        stems[name] = fit(samples(item["audio"], seconds=len(audio) / 48000 + 2), len(audio))
-    if len(stems) > 16:
-        raise ValueError("audio.cpp returned more than 16 stems")
-    return stems
+
+
+def recording(result, length):
+    """The audio in a reply, as 48 kHz stereo of `length` samples."""
+    if not result.get("audio"):
+        raise RuntimeError("audio.cpp returned no audio")
+    return fit(samples(result["audio"], seconds=length / 48000 + 5), length)
 
 
 # Families that read only a bounded window per request: the window in seconds.
@@ -663,10 +889,7 @@ def convert(config, binary, source, reference, folder, started=None, options=Non
         request = {"audio": str(write_input(segment, rate, folder / "source.wav", 1)), "voice_ref": str(voice)}
         if options:
             request["options"] = options
-        result = run(config, binary, request, started)
-        if not result.get("audio"):
-            raise RuntimeError("audio.cpp returned no audio")
-        converted = fit(samples(result["audio"], seconds=len(segment) / 48000 + 5), len(segment))
+        converted = run(config, binary, request, started, read=lambda reply, size=end - begin: recording(reply, size))
         if len(cuts) > 2 and len(converted) > 2 * fade:
             ramp = np.linspace(0, 1, fade, dtype="float32")[:, None]
             converted[:fade] *= ramp
@@ -697,10 +920,7 @@ def synthesize(config, binary, reference, reference_metadata, target_metadata, l
             **(options or {}),
         },
     }
-    result = run(config, binary, request, started)
-    if not result.get("audio"):
-        raise RuntimeError("audio.cpp returned no audio")
-    return fit(samples(result["audio"], seconds=length / 48000 + 5), length)
+    return run(config, binary, request, started, read=lambda reply: recording(reply, length))
 
 
 class Voice:
@@ -714,6 +934,8 @@ class Voice:
 
     def __init__(self):
         self.key = self.server = self.params = self.timer = None
+        # The timer and a song that begins end the server from other threads.
+        self.lock = threading.RLock()
 
     def make(self, config, binary, text, options, seconds=None, started=None):
         """The sound as 48 kHz stereo float PCM."""
@@ -721,19 +943,16 @@ class Voice:
             raise ValueError("Choose an audio.cpp speech or sound effect model")
         self._stay()
         key = json.dumps([config, str(binary)], sort_keys=True)
-        if self.key != key or self.server.child is None or self.server.child.poll() is not None:
-            self.close()
-            self.server = Server(config, binary)
+        try:
+            anew = self.key != key or self.server.child is None or self.server.child.poll() is not None
+            if anew:
+                self.close()
+                self.server = Server(config, binary)
             if started is not None:
                 started(self.server)
-            self.params, self.key = self.server.start(), key
-        elif started is not None:
-            started(self.server)
-        try:
-            fields = controls(self.params, False)
-            pocket = config["family"] in ("pocket_tts", "pocket_tts_small")
-            if pocket and config.get("voices"):
-                fields["voice_id"] = dict(type="enum", values=config["voices"], default=config["voices"][0])
+            if anew:
+                self.params, self.key = self.server.start(), key
+            fields = fields_of(config, self.params)
             # What one model knows and another does not is left out, not refused: a clip can
             # be made again with another model.
             chosen = checked_options({k: v for k, v in options.items() if k in fields}, fields)
@@ -747,32 +966,35 @@ class Voice:
                 chosen["prompt"] = text
             if config["family"] == "minimax_h3":
                 chosen.update(height=32, width=32, return_video=False)
-            request = {"text": text, "options": chosen}
-            if pocket and "voice_id" in fields:
-                request["voice_id"] = chosen.pop("voice_id", fields["voice_id"]["default"])
-            (pcm,) = self.server.audio(request, False)
+            request = spoken(config, fields, text, chosen)
+            (pcm,) = attempt(self.server, lambda: list(self.server.audio(request, False)))
         except BaseException:
             self.close()
             raise
-        self.timer = threading.Timer(self.KEEP, self._rest, [self.server])
-        self.timer.daemon = True
-        self.timer.start()
+        with self.lock:
+            self.timer = threading.Timer(self.KEEP, self.leave)
+            self.timer.daemon = True
+            self.timer.start()
         return pcm
 
     def _stay(self):
-        if self.timer is not None:
-            self.timer.cancel()
-            self.timer = None
+        with self.lock:
+            if self.timer is not None:
+                self.timer.cancel()
+                self.timer = None
 
-    def _rest(self, server):
-        # Ends the process alone: the next clip sees that it has gone and starts another.
-        server.interrupt()
+    def leave(self):
+        """End a server that waits for the next clip. One that is making a clip goes on."""
+        with self.lock:
+            if self.timer is not None:
+                self.close()
 
     def close(self):
-        self._stay()
-        if self.server is not None:
-            self.server.close()
-        self.key = self.server = self.params = None
+        with self.lock:
+            self._stay()
+            if self.server is not None:
+                self.server.close()
+            self.key = self.server = self.params = None
 
 
 def quiet_ends(pcm, rate=48000, keep=0.08):
@@ -789,8 +1011,7 @@ class Pipeline(WholeSong):
 
     def __init__(self, args):
         self.name = args.audiocpp
-        config = recipe(args.models, self.name)
-        self.device = config["backend"]
+        self.config = config = recipe(args.models, self.name)
         self.family = config["family"]
         self.kind = config.get("kind", "music")
         self.version = os.environ.get("ACEMUSIC_AUDIOCPP_VERSION", "external")
@@ -798,20 +1019,16 @@ class Pipeline(WholeSong):
         self.server = Server(config)
         self.params = self.server.start()
         try:
-            self.fields = controls(self.params, self.streaming)
-            # Pocket TTS embeds different speakers in each language package.
-            if self.family in {"pocket_tts", "pocket_tts_small"} and config.get("voices"):
-                voices = config["voices"]
-                if not isinstance(voices, list) or not all(
-                    isinstance(v, str) and re.fullmatch(r"[\w-]+", v) for v in voices
-                ):
-                    raise ValueError("Invalid Pocket TTS voice list")
-                self.fields["voice_id"] = dict(type="enum", values=voices, default=voices[0])
+            self.fields = fields_of(config, self.params, self.streaming)
         except Exception:
             self.server.close()
             raise
         # A changed recipe must not resume the previous model's audio.
         self.revision = hashlib.sha256(json.dumps([config, self.version], sort_keys=True).encode()).hexdigest()
+
+    @property
+    def device(self):
+        return self.server.device
 
     def describe(self):
         duration = self.params.get("duration_sec", {})
@@ -885,11 +1102,7 @@ class Pipeline(WholeSong):
         if self.family in ("heartmula", "yue2"):
             fields["tags" if self.family == "heartmula" else "style"] = caption
             caption = lyrics
-        request = {"text": caption, "options": fields}
-        if self.family in {"pocket_tts", "pocket_tts_small"} and "voice_id" in self.fields:
-            # The generic task endpoint reads this before preparing the session.
-            request["voice_id"] = fields.pop("voice_id", self.fields["voice_id"]["default"])
-        return request
+        return spoken(self.config, self.fields, caption, fields)
 
     def render(self, session):
         options = session.options
@@ -897,35 +1110,17 @@ class Pipeline(WholeSong):
             raise ValueError("Select the original audio.cpp recipe before resuming")
         if session.cancelled.is_set():
             raise InterruptedError
-        # A cancelled server has no reusable KV state. Replay with the saved
-        # seed and check the exact published prefix before committing new audio.
-        offset = 0
+        # An earlier song may have been cancelled, and not this one.
+        self.server.interrupted = False
         session.on_cancel = self.server.interrupt
         try:
-            if session.cancelled.is_set():
-                raise InterruptedError
-            if self.server.child is None or self.server.child.poll() is not None:
-                if self.server.start() != self.params:
-                    raise RuntimeError("audio.cpp capabilities changed. Restart the service")
-            if session.cancelled.is_set():
-                raise InterruptedError
-            request = self.request(options)
-            with session.pcm.open("rb") as previous:
-                for pcm in self.server.audio(request, self.streaming):
-                    if session.cancelled.is_set():
-                        raise InterruptedError
-                    skip = min(len(pcm), session.timeline.committed - offset)
-                    if skip and previous.read(skip * 8) != pcm[:skip].astype("<f4").tobytes():
-                        raise ValueError("audio.cpp replay differs from saved audio. Start a new song")
-                    offset += len(pcm)
-                    if offset > 601 * 48000:
-                        raise ValueError("audio.cpp returned too much audio")
-                    if skip < len(pcm):
-                        session.append(session.timeline.committed, pcm[skip:])
-                        session.timeline.committed = offset
-                        session.music_progress(offset // 1920, None)
-            if offset < session.timeline.committed:
-                raise ValueError("audio.cpp replay ended before the saved audio")
+            while True:
+                try:
+                    return self.play(session, options)
+                except Exception as error:
+                    # Another device makes other samples: only a song without any can move.
+                    if session.cancelled.is_set() or session.timeline.committed or not self.server.give_way(error):
+                        raise
         except Exception:
             self.close()
             if session.cancelled.is_set():
@@ -933,6 +1128,35 @@ class Pipeline(WholeSong):
             raise
         finally:
             session.on_cancel = None
+
+    def play(self, session, options):
+        # A cancelled server has no reusable KV state. Replay with the saved
+        # seed and check the exact published prefix before committing new audio.
+        offset = 0
+        if session.cancelled.is_set():
+            raise InterruptedError
+        if self.server.child is None or self.server.child.poll() is not None:
+            if self.server.start() != self.params:
+                raise RuntimeError("audio.cpp capabilities changed. Restart the service")
+        if session.cancelled.is_set():
+            raise InterruptedError
+        request = self.request(options)
+        with session.pcm.open("rb") as previous:
+            for pcm in self.server.audio(request, self.streaming):
+                if session.cancelled.is_set():
+                    raise InterruptedError
+                skip = min(len(pcm), session.timeline.committed - offset)
+                if skip and previous.read(skip * 8) != pcm[:skip].astype("<f4").tobytes():
+                    raise ValueError("audio.cpp replay differs from saved audio. Start a new song")
+                offset += len(pcm)
+                if offset > 601 * 48000:
+                    raise ValueError("audio.cpp returned too much audio")
+                if skip < len(pcm):
+                    session.append(session.timeline.committed, pcm[skip:])
+                    session.timeline.committed = offset
+                    session.music_progress(offset // 1920, None)
+        if offset < session.timeline.committed:
+            raise ValueError("audio.cpp replay ended before the saved audio")
 
     def close(self):
         self.server.close()

@@ -34,6 +34,10 @@ Moore Threads の GPU には自動構成も `acemusic setup` の経路もあり�
 
 ## インストール
 
+Windows では、管理対象の Python と仮想環境を別のドライブに置けます。デスクトップアプリでは、セットアップの **Python 環境**でフォルダーを選びます。コマンドラインでは、初回インストール前にユーザー環境変数 `ACEMUSIC_RUNTIME_DIR` に `D:\ACE\runtime` などの短くて書き込み可能な絶対パスを指定します。その後、PowerShell を開き直します。既存のファイルは移動せず、モデルの保存先も変わりません。
+
+uv のダウンロードキャッシュも同じフォルダーに入ります。別の場所に置くには `UV_CACHE_DIR` を指定します。この変数を引き継ぐ他の uv コマンドにも適用されます。
+
 初回は次の 1 行で、`acemusic` プログラム、Python 環境、GPU に合ったモデルをインストールできます。インストール先に CLI がすでにある場合はプログラムだけを置き換え、実行中のサービス、設定、モデルには手を加えません。
 
 ```sh
@@ -152,7 +156,7 @@ powershell -ExecutionPolicy Bypass -File src/tools/install.ps1 -Rollback
 
 Apple silicon では、Flash、ACE-Step の両バージョン、YuE2 が同じ MLX 環境を使います。ソースからの場合は `mlx` の extra をインストールします。以下に出てくるモデルごとの Torch 用 extra は、PyTorch でインストールする場合のものです。元のモデルファイルをそのまま使えるため、バックエンドを切り替えても重みの変換は不要です。SheetSage2 は別の環境で動作します。
 
-MLX では、ACE-Step 1.5 の 0.6B LM に加え、メモリが 24 GiB 以上の Mac で、LM の線形層に自動で 8 ビットを使います。24 GiB 未満では、ACE-Step 1.5 を段階的に実行します。段階実行時の 4B LM と YuE2 は、16 GiB 以上なら 8 ビット、それ未満なら 4 ビットです。これらの基準は推定値です。`--bits 4`、`--bits 8`、`--bits 16` で上書きできます。量子化はメモリ上だけで行い、オーディオモデルとファイルは変更しません。ACE-Step 1.0 には音楽 LM がありません。Torch を使うには `--backend pytorch` を指定します。NVIDIA GPU 搭載の Linux では、利用可能な GPU メモリが 24 GiB 以上あり、デバイスや段階実行を明示的に指定していなければ、ACE-Step 1.5 はインストール済みの vLLM 環境を自動で使えます。それ以外では Transformers を使います。内蔵の C++ バックエンドは Flash 専用です。[audio.cpp](AUDIOCPP.md) は、互換性のある GGUF モデル用の別のバックエンドです。用途に合わせた選び方は[モデルガイド](MODELS.md)を参照してください。
+MLX では、ACE-Step 1.5 の 0.6B LM に加え、メモリが 24 GiB 以上の Mac で、LM の線形層に自動で 8 ビットを使います。24 GiB 未満では、ACE-Step 1.5 を段階的に実行します。段階実行時の 4B LM と YuE2 は、16 GiB 以上なら 8 ビット、それ未満なら 4 ビットです。これらの基準は推定値です。`--bits 4`、`--bits 8`、`--bits 16` で上書きできます。量子化はメモリ上だけで行い、オーディオモデルとファイルは変更しません。ACE-Step 1.0 には音楽 LM がありません。Torch を使うには `--backend pytorch` を指定します。NVIDIA のカードでは、ACE-Step 1.5 と YuE2 の言語モデルは vLLM で動きます。vLLM はセットアップでモデルと一緒にインストールされ、動かない環境では Transformers を使います。重みは 16 ビットのまま、または 8 ビットにして、オーディオモデルと一緒にカードに置けるほうを選びます。小さいカードでは両者が交互に使い、言語モデルは 8 ビット、それでも収まらなければ 4 ビットになります。ここでも `--bits` で指定でき、ファイルは変更しません。内蔵の C++ バックエンドは Flash 専用です。[audio.cpp](AUDIOCPP.md) は、互換性のある GGUF モデル用の別のバックエンドです。用途に合わせた選び方は[モデルガイド](MODELS.md)を参照してください。
 
 すべてのバックエンドは、共通のモデルディレクトリを読み込みます。保存済みの設定があればその場所を使い、なければソースのチェックアウトでは `models/`、パッケージ版では `~/.local/share/acemusic/models/` を使います。`--models` で上書きできます。Web ページのフォルダー設定からも変更できます。
 
@@ -163,7 +167,7 @@ acemusic download --sheetsage2
 acemusic setup --sheetsage2
 ```
 
-YuE2 は、曲全体をレンダリングしてから再生します。グラフィックスカードで動かすには 8 GB のメモリが必要です。12 GB 未満では 2 つのモデルが交互に GPU を使い、待機中のモデルはコンピューターのメモリに置かれます。約 7 GB を空けておいてください。メロディーとコード、メロディーのみ、ABC を使わない直接生成から選べます。テンポ、調、拍子は説明に含めてください。
+YuE2 は、曲全体をレンダリングしてから再生します。グラフィックスカードで動かすには 8 GB のメモリが必要です。20 GB 未満では 2 つのモデルが交互に GPU を使い、待機中のモデルはコンピューターのメモリに置かれます。約 7 GB を空けておいてください。メロディーとコード、メロディーのみ、ABC を使わない直接生成から選べます。テンポ、調、拍子は説明に含めてください。
 
 ```sh
 acemusic setup --model yue2
@@ -236,7 +240,7 @@ Apple silicon では、MLX が `drafter/` の完全なモデルを使います�
 | --- | --- | --- |
 | ACE Music V1 Flash | Hugging Face | ModelScope、hf-mirror.com |
 | その他のモデル | Hugging Face | hf-mirror.com |
-| llama.cpp、stable-diffusion.cpp、audio.cpp、uv、Python、アプリの更新 | GitHub | gh-proxy.com、ghproxy.net |
+| llama.cpp、stable-diffusion.cpp、audio.cpp、pi、uv、Python、アプリの更新 | GitHub | gh-proxy.com、ghproxy.net |
 | Python パッケージ | PyPI | Alibaba Cloud、清華大学 |
 | Windows 用 PyTorch | download.pytorch.org | Alibaba Cloud、南京大学 |
 
@@ -254,7 +258,9 @@ Apple silicon では、MLX が `drafter/` の完全なモデルを使います�
 
 ## Flash のウォームアップに失敗した場合
 
+メモリ不足やグラフィックスドライバーのエラーでモデルが起動しないとき、ACE Music はより軽い設定で自動的に起動し直します。まずドラフトモデルなしで、次にモデルが順番にグラフィックカードを使う設定で、最後にインストール済みの小さい言語モデルで試します。動いた設定は、ドライバー、設定、バージョンが変わるか、グラフィックメモリの空きが増えるまで使われます。ページのモデルの状態をクリックすると、原因を確認したり、おすすめの設定をもう一度試したりできます。
+
 モデルの切り替えに失敗すると、前の選択に戻ります。通知または設定でサービスログの場所を確認してください。フォアグラウンドで実行中の場合は端末の出力を確認します。
 
-- **Linux、NVIDIA。** FlashInfer のサンプリング処理をビルドするときに `nvcc fatal: Unknown option '--compress-mode=size'` が出たら、ログのコンパイラのパスを使って `--version` を実行してください。Flash は `FLASHINFER_NVCC`、`CUDA_HOME`、`CUDA_PATH`、`PATH` の順で調べます。判定できない場合は、新しいサービスを起動する前に `VLLM_USE_FLASHINFER_SAMPLER=0` を設定して標準のサンプリングを試せます。明示した設定が優先されます。
+- **Linux、NVIDIA。** `Failed to find C compiler` は C コンパイラーが入っていないことを示します。Ubuntu と Debian では `sudo apt install gcc` を実行して、もう一度試してください。FlashInfer のサンプリング処理をビルドするときに `nvcc fatal: Unknown option '--compress-mode=size'` が出たら、ログのコンパイラのパスを使って `--version` を実行してください。Flash は `FLASHINFER_NVCC`、`CUDA_HOME`、`CUDA_PATH`、`PATH` の順で調べます。判定できない場合は、新しいサービスを起動する前に `VLLM_USE_FLASHINFER_SAMPLER=0` を設定して標準のサンプリングを試せます。明示した設定が優先されます。
 - **Windows。** エラーに `libtorchcodec_core5.dll` と `av_channel_layout` が含まれる場合、起動に使った端末で `where.exe ffmpeg` と `where.exe avutil-57.dll` を実行し、パスと `ffmpeg -version` の結果を記録します。複数ある場合は、新しい端末の PATH に互換性のある FFmpeg を一つだけ残して再試行します。元の DLL はそのままにしてください。

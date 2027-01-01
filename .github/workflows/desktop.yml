@@ -60,6 +60,7 @@ jobs:
           # The planner reads Git trees. Only its script and tests need a working copy.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
+            /.github/workflows/desktop.yml
             /src/tools/plan_desktop_ci.py
             /src/tools/build_desktop.py
             /src/tests/__init__.py
@@ -150,6 +151,7 @@ jobs:
           cargo test --locked -p acemusic
           python src/tools/write_cli_reference.py --check
           python -m unittest discover -s src/tests -t src -p "test_runtime_install.py"
+          python -m unittest discover -s src/tests -t src -p "test_pi_service.py"
 
       - name: Install Linux desktop build libraries
         if: runner.os == 'Linux' && (contains(matrix.tasks, 'check-desktop') || contains(matrix.tasks, 'package-desktop'))
@@ -157,6 +159,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf
           if [[ "$BUNDLES" == *rpm* ]]; then sudo apt-get install -y rpm; fi
+          # The AppImage takes along every GStreamer plugin that is installed here.
+          if [[ "$BUNDLES" == *appimage* ]]; then
+            sudo apt-get install -y gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-alsa gstreamer1.0-gl
+          fi
         env:
           BUNDLES: ${{ matrix.bundles }}
 
@@ -183,17 +189,31 @@ jobs:
 
       - uses: ilammy/msvc-dev-cmd@v1
         if: runner.os == 'Windows' && contains(matrix.tasks, 'package-desktop')
-      - name: Build the pinned audio.cpp catalog and standalone engine
+      # The engine for graphics cards takes the SDK of the C++ packages, with its recent shader
+      # compiler: an old one leaves out the fast matrix paths.
+      - name: Install the Vulkan SDK (Linux)
+        if: runner.os == 'Linux' && contains(matrix.tasks, 'package-desktop')
+        run: bash src/cpp/ci/linux-x64-vulkan.sh
+      - name: Install the Vulkan SDK (Windows)
+        if: runner.os == 'Windows' && contains(matrix.tasks, 'package-desktop')
+        shell: pwsh
+        run: src/cpp/ci/windows-x64-vulkan.ps1
+      - name: Build the pinned audio.cpp catalog and standalone engines
         if: contains(matrix.tasks, 'package-desktop')
         run: |
           python -m pip install ninja
-          backend=cpu
-          if [[ "$RUNNER_OS" == macOS ]]; then backend=metal; fi
-          python src/tools/audiocpp/install.py --backend "$backend" --portable --jobs 3 --output engine-stage
+          engines=(--backend cpu --vulkan-output engine-graphics)
+          if [[ "$RUNNER_OS" == macOS ]]; then engines=(--backend metal); fi
+          python src/tools/audiocpp/install.py "${engines[@]}" --portable --jobs 3 --output engine-stage
           # Catch missing runtime libraries before publishing an unusable engine.
           mkdir engine-check
           cp "engine-stage/audiocpp_server$SUFFIX" engine-check/
           "engine-check/audiocpp_server$SUFFIX" --help
+          # A runner has no graphics card: the other engine starts and says so.
+          if [[ "$RUNNER_OS" != macOS ]]; then
+            cp "engine-graphics/audiocpp_server$SUFFIX" "engine-check/graphics$SUFFIX"
+            "engine-check/graphics$SUFFIX" --list-devices --json | grep '"backend":"cpu"'
+          fi
 
       - name: Build selected desktop installers
         if: contains(matrix.tasks, 'package-desktop')
@@ -233,6 +253,7 @@ jobs:
           fi
           # Only tags have public asset URLs. Trial installers work without the CI workspace.
           options=(--audiocpp-dir engine-stage)
+          if [[ "$RUNNER_OS" != macOS ]]; then options+=(--audiocpp-graphics-dir engine-graphics); fi
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             options+=(--audiocpp-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME")
           else
@@ -266,6 +287,10 @@ jobs:
           for signature in "$bundle"/*/*.sig; do
             cp "$signature" "${signature%.sig}" dist-updater/
           done
+
+      - name: Check that the AppImage can play sound
+        if: contains(matrix.tasks, 'package-desktop') && contains(matrix.bundles, 'appimage')
+        run: python src/tools/check_appimage.py src/desktop/src-tauri/target/"$TARGET"/release/bundle/appimage/*.AppImage
 
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/v') && contains(matrix.tasks, 'package-desktop')
@@ -388,7 +413,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for platform in metal-arm64 cpu-linux-x64 cpu-windows-x64; do
+          for platform in metal-arm64 {cpu,vulkan}-{linux,windows}-x64; do
             test "$(find packages -maxdepth 1 -name "audio-$platform-*.gz" -size +0c | wc -l)" = 1
           done
           # Folders (an unpacked macOS .app) are not release files.
@@ -406,7 +431,7 @@ jobs:
             done
             find "$RUNNER_TEMP/replacements" -type f -printf '%f\n' | sort > "$RUNNER_TEMP/built"
             # Leave earlier content-addressed engines available to existing clients.
-            engine='^audio-(metal-arm64|cpu-(windows|linux)-x64)-[0-9a-f]{64}\.gz$'
+            engine='^audio-(metal-arm64|(cpu|vulkan)-(windows|linux)-x64)-[0-9a-f]{64}\.gz$'
             diff -u <(grep -Ev "$engine" "$RUNNER_TEMP/published") <(grep -Ev "$engine" "$RUNNER_TEMP/built")
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/replacements/"*
           else

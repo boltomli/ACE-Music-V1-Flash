@@ -98,18 +98,23 @@ pub(super) fn overview(app: &App) -> Result<Value> {
         .into_iter()
         .map(|(_, bytes)| bytes)
         .sum();
-    let install = app.encoder.0.lock().unwrap();
     Ok(json!({
         "installed": missing == 0,
         "download": missing,
-        "install": install.as_ref().map(|install| json!({
-            "status": install.status,
-            "error": install.error,
-            "checking": install.checking,
-            "bytes": PARTS.bytes(),
-            "bytes_done": install.done.bytes(),
-        })),
+        "install": install(app),
     }))
+}
+
+/// The download that runs, or the last one.
+pub(super) fn install(app: &App) -> Value {
+    let install = app.encoder.0.lock().unwrap();
+    json!(install.as_ref().map(|install| json!({
+        "status": install.status,
+        "error": install.error,
+        "checking": install.checking,
+        "bytes": PARTS.bytes(),
+        "bytes_done": install.done.bytes(),
+    })))
 }
 
 /// `POST /api/encoder`: `install` starts the download and `cancel` stops it.

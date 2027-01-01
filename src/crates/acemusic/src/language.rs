@@ -1,12 +1,14 @@
 //! Language models that run on this computer: those downloaded in Setup (`llama.rs`), those found
 //! where Ollama and LM Studio answer, or at an address the user entered (vLLM, Jan and others
 //! speak the same protocol), asked for one reply at a time. Nothing here goes to the internet:
-//! Ollama's cloud models are left out.
+//! Ollama's cloud models are left out. Models that run online are listed beside them when the
+//! user has set up pi, which asks them itself (`daemon/pi.rs`).
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     env,
     io::{BufRead, BufReader},
+    net::TcpStream,
     time::Duration,
 };
 
@@ -18,6 +20,8 @@ pub const CONTEXT: u64 = 16_384;
 pub const OWN: &str = "acemusic";
 /// In the place of an address: the loaded song model, when it can also write words.
 pub const SONG_MODEL: &str = "song-model";
+/// In the place of an address: online models, which pi asks.
+pub const PI: &str = "pi";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -28,6 +32,8 @@ pub enum Kind {
     Own,
     /// ACE-Step 1.5, which writes a description and lyrics, and nothing else.
     SongModel,
+    /// An online model. pi speaks with it, in as many steps as a request needs.
+    Pi,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +48,8 @@ pub struct Model {
     pub thinks: bool,
     pub context: Option<u64>,
     pub size: Option<u64>,
+    /// Write without the graphics card, which other work fills. Only Ollama can be told.
+    pub aside: bool,
 }
 
 impl Model {
@@ -67,6 +75,25 @@ impl Model {
         }
     }
 
+    /// A model as pi describes it. Its id names the provider too, `who` is the provider's name.
+    pub fn of_pi(card: &Value, who: Option<&str>) -> Option<Self> {
+        let (provider, id) = (card["provider"].as_str()?, card["id"].as_str()?);
+        let name = card["name"].as_str().unwrap_or(id);
+        let inputs = card["input"].as_array();
+        Some(Self {
+            server: PI.into(),
+            kind: Kind::Pi,
+            vision: inputs.is_some_and(|list| list.iter().any(|one| one == "image")),
+            context: card["contextWindow"].as_u64(),
+            size: None,
+            ..Self::own(
+                &format!("{provider}/{id}"),
+                format!("{name} · {}", who.unwrap_or(provider)),
+                0,
+            )
+        })
+    }
+
     /// Whether it follows a request to change lyrics.
     pub fn edits(&self) -> bool {
         self.kind != Kind::SongModel
@@ -84,7 +111,20 @@ impl Model {
             thinks: true,
             context: None,
             size: Some(size),
+            aside: false,
         }
+    }
+
+    /// Whether it runs on this computer.
+    pub fn here(&self) -> bool {
+        url::Url::parse(&self.server)
+            .is_ok_and(|url| matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+    }
+
+    /// Whether it gets short rules and few tools: a model of this computer, or an online one that
+    /// keeps little in mind.
+    pub fn small(&self) -> bool {
+        self.kind != Kind::Pi || self.context.is_some_and(|most| most < 2 * CONTEXT)
     }
 
     pub fn window(&self) -> u64 {
@@ -208,11 +248,27 @@ pub fn servers(own: Option<&str>) -> Vec<Server> {
 }
 
 impl Server {
+    /// Whether somebody takes a connection there. A program on this computer does so at once, but
+    /// Windows tries for two seconds before it says that there is none.
+    fn there(&self) -> bool {
+        let places = url::Url::parse(&self.address)
+            .ok()
+            .and_then(|url| url.socket_addrs(|| None).ok());
+        places.into_iter().flatten().any(|place| {
+            let longest = if place.ip().is_loopback() { 1 } else { 2 };
+            TcpStream::connect_timeout(&place, Duration::from_secs(longest)).is_ok()
+        })
+    }
+
     /// Its models, or nothing when no such program answers.
     pub fn models(&self) -> Option<Vec<Model>> {
+        // It is asked in up to three ways, and looked for only once.
+        if !self.there() {
+            return None;
+        }
         match self.kind {
             Some(Kind::Ollama) => self.of_ollama(),
-            Some(Kind::SongModel) => None,
+            Some(Kind::SongModel | Kind::Pi) => None,
             Some(_) => self.of_openai(),
             None => self.of_ollama().or_else(|| self.of_openai()),
         }
@@ -264,6 +320,7 @@ impl Server {
                 thinks: can("thinking"),
                 context,
                 size: one["size"].as_u64(),
+                aside: false,
             })
         });
         Some(models.collect())
@@ -295,6 +352,7 @@ impl Server {
                     .or(one["meta"]["n_ctx"].as_u64())
                     .or(one["max_model_len"].as_u64()),
                 size: None,
+                aside: false,
             })
         });
         Some(models.collect())
@@ -320,23 +378,26 @@ pub fn remember(server: &str, model: &str) -> std::io::Result<()> {
     crate::settings::merge(&json!({"language": saved}))
 }
 
-/// Every model here, with the servers they are on: first those of this program, last the song
-/// model, whose lyrics are the least sure.
+/// Every model there is, with the servers they are on: first those of this program, then those
+/// found on this computer, those online, and last the song model, whose lyrics are the least sure.
 pub fn all(
     here: Vec<Model>,
     song_model: Option<Model>,
+    online: impl FnOnce() -> Vec<Model> + Send,
     own: Option<&str>,
 ) -> Vec<(Server, Option<Vec<Model>>)> {
     let list = servers(own);
-    let found: Vec<_> = std::thread::scope(|scope| {
+    let (found, online): (Vec<_>, _) = std::thread::scope(|scope| {
+        let online = scope.spawn(online);
         let asked: Vec<_> = list
             .iter()
             .map(|server| scope.spawn(|| server.models()))
             .collect();
-        asked
+        let found = asked
             .into_iter()
             .map(|one| one.join().unwrap_or_default())
-            .collect()
+            .collect();
+        (found, online.join().unwrap_or_default())
     });
     let ours = Server {
         name: "ACE Music",
@@ -351,19 +412,31 @@ pub fn all(
         };
         (server, Some(vec![model]))
     });
+    let far = (!online.is_empty()).then(|| {
+        let server = Server {
+            name: "pi",
+            address: PI.into(),
+            kind: Some(Kind::Pi),
+        };
+        (server, Some(online))
+    });
     std::iter::once((ours, Some(here)))
         .chain(list.into_iter().zip(found))
+        .chain(far)
         .chain(songs)
         .collect()
 }
 
-/// The model the user chose, while it is there; else the first that can use tools, else any.
+/// The model the user chose, while it is there; else the first that can use tools, else any. A
+/// model that runs online costs money and gets what is said to it: only the user takes one. And who
+/// chose one is not given another in its place without a word.
 pub fn choose(found: &[(Server, Option<Vec<Model>>)], saved: &Value) -> Option<Model> {
     let models = || found.iter().filter_map(|(_, list)| list.as_ref()).flatten();
+    let here = || models().filter(|one| one.kind != Kind::Pi && saved["server"] != PI);
     models()
         .find(|one| saved["model"] == one.id && saved["server"] == one.server)
-        .or_else(|| models().find(|one| one.tools))
-        .or_else(|| models().next())
+        .or_else(|| here().find(|one| one.tools))
+        .or_else(|| here().next())
         .cloned()
 }
 
@@ -387,6 +460,8 @@ pub struct Message {
     pub answers: Option<(String, String)>,
     /// JPEG pictures as base64.
     pub pictures: Vec<String>,
+    /// The files of the pictures the user added to it. Whoever asks a model that sees reads them.
+    pub attached: Vec<String>,
 }
 
 impl Message {
@@ -419,7 +494,7 @@ impl Message {
                     out["images"] = json!(self.pictures);
                 }
             }
-            Kind::OpenAi | Kind::Own | Kind::SongModel => {
+            Kind::OpenAi | Kind::Own | Kind::SongModel | Kind::Pi => {
                 if !self.calls.is_empty() {
                     out["tool_calls"] = self
                         .calls
@@ -446,7 +521,7 @@ impl Message {
     }
 
     /// About how many tokens it takes. Chinese has about one for a letter, English for four.
-    fn weight(&self) -> u64 {
+    pub fn weight(&self) -> u64 {
         let text = |text: &str| {
             text.chars()
                 .map(|letter| if letter.is_ascii() { 2 } else { 7 })
@@ -462,11 +537,26 @@ impl Message {
     }
 }
 
+/// The tokens for messages in the memory of a model, beside its tools and its reply.
+pub fn room(model: &Model, tools: &[Value]) -> u64 {
+    let written = json!(tools).to_string().len() as u64 / 4;
+    model.window().saturating_sub(written + model.window() / 4)
+}
+
 /// The messages that fit: the first (the instructions) and the newest. A tool's answer never
-/// stands without its call, so what is left begins with something the user said.
+/// stands without its call, so what is left begins with something the user said. The step the model
+/// is at stays with that in any case, or it would take it again.
 pub fn fitting(messages: &[Message], room: u64) -> Vec<Message> {
     let Some((first, rest)) = messages.split_first() else {
         return Vec::new();
+    };
+    let step = rest
+        .iter()
+        .rposition(|one| one.role == "assistant")
+        .filter(|at| !rest[*at].calls.is_empty());
+    let begins = |at: usize| {
+        let one = &rest[at];
+        one.role == "user" && one.pictures.is_empty() && step.is_none_or(|step| at < step)
     };
     let mut left = room.saturating_sub(first.weight());
     let mut from = rest.len();
@@ -476,20 +566,17 @@ pub fn fitting(messages: &[Message], room: u64) -> Vec<Message> {
             break;
         }
         left -= weight;
-        if one.role == "user" && one.pictures.is_empty() {
+        if begins(at) {
             from = at;
         }
     }
     if from == rest.len() {
-        // The last request alone is longer than that: its steps go, the request stays.
-        from = rest
-            .iter()
-            .rposition(|one| one.role == "user" && one.pictures.is_empty())
-            .unwrap_or(0);
+        // The last request alone is longer than that: its older steps go, the request stays.
+        from = (0..rest.len()).rfind(|at| begins(*at)).unwrap_or(0);
         let mut kept = vec![first.clone()];
         kept.extend(rest.get(from).cloned());
         left = room.saturating_sub(kept.iter().map(Message::weight).sum());
-        let mut tail = rest.len();
+        let mut tail = step.unwrap_or(rest.len());
         for (at, one) in rest.iter().enumerate().skip(from + 1).rev() {
             let weight = one.weight();
             if weight > left {
@@ -497,7 +584,7 @@ pub fn fitting(messages: &[Message], room: u64) -> Vec<Message> {
             }
             left -= weight;
             if one.role == "assistant" {
-                tail = at;
+                tail = tail.min(at);
             }
         }
         kept.extend_from_slice(&rest[tail..]);
@@ -523,6 +610,7 @@ pub fn reply(
     think: bool,
     mut hear: impl FnMut(Piece) -> bool,
 ) -> Result<Message> {
+    let room = room(model, tools);
     let tools: Vec<Value> = tools
         .iter()
         .map(|tool| {
@@ -535,9 +623,7 @@ pub fn reply(
         "{} writes only the words of a new song",
         model.title()
     );
-    let written = json!(tools).to_string().len() as u64 / 4;
-    // Room for the reply itself is left free.
-    let room = model.window().saturating_sub(written + model.window() / 4);
+    ensure!(model.kind != Kind::Pi, "{} is asked by pi", model.title());
     let messages: Vec<Value> = fitting(messages, room)
         .iter()
         .map(|message| message.to(model.kind))
@@ -549,6 +635,9 @@ pub fn reply(
     let path = match model.kind {
         Kind::Ollama => {
             body["options"] = json!({"num_ctx": model.window()});
+            if model.aside {
+                body["options"]["num_gpu"] = json!(0);
+            }
             body["keep_alive"] = json!("10m");
             if model.thinks && !think {
                 // gpt-oss cannot stop thinking, only think less.
@@ -561,7 +650,7 @@ pub fn reply(
             "/api/chat"
         }
         Kind::OpenAi => "/v1/chat/completions",
-        Kind::Own | Kind::SongModel => {
+        Kind::Own | Kind::SongModel | Kind::Pi => {
             body["chat_template_kwargs"] = json!({"enable_thinking": think});
             if !think {
                 // What Qwen recommends for answers without thinking.
@@ -610,7 +699,7 @@ pub fn reply(
         }
         let new = match model.kind {
             Kind::Ollama => &piece["message"],
-            Kind::OpenAi | Kind::Own | Kind::SongModel => &piece["choices"][0]["delta"],
+            Kind::OpenAi | Kind::Own | Kind::SongModel | Kind::Pi => &piece["choices"][0]["delta"],
         };
         let mut going = true;
         for thought in [
@@ -688,6 +777,26 @@ pub fn reply(
     Ok(out)
 }
 
+/// Whether Ollama still has a model loaded.
+pub fn loaded(model: &Model) -> bool {
+    get(&format!("{}/api/ps", model.server)).is_some_and(|list| {
+        list["models"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|one| one["name"] == model.id.as_str()))
+    })
+}
+
+/// The Ollama model chosen in the settings, which may still be loaded from an earlier run.
+pub fn chosen_of_ollama() -> Option<Model> {
+    let saved = saved_choice();
+    let server = saved["server"].as_str().filter(|one| *one == ollama())?;
+    Some(Model {
+        server: server.into(),
+        kind: Kind::Ollama,
+        ..Model::own(saved["model"].as_str()?, String::new(), 0)
+    })
+}
+
 /// Give the memory of the graphics card back before something else needs it. Only Ollama can.
 pub fn unload(model: &Model) {
     if model.kind == Kind::Ollama {
@@ -729,7 +838,10 @@ mod tests {
                 }
                 let mut body = vec![0; length];
                 lines.read_exact(&mut body).unwrap();
-                let path = first.split(' ').nth(1).unwrap().to_owned();
+                // Who only looks whether somebody is there says nothing.
+                let Some(path) = first.split(' ').nth(1).map(String::from) else {
+                    continue;
+                };
                 let body = serde_json::from_slice(&body).unwrap_or_default();
                 let (status, text) = reply(&path, &body);
                 let _ = told.send((path, body));
@@ -753,6 +865,33 @@ mod tests {
         for wrong in ["", "file:///etc/passwd", "http://a:b@c", "http://a/?q=1"] {
             assert!(address(wrong).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_program_that_does_not_run_is_not_waited_for() {
+        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", free.local_addr().unwrap());
+        drop(free);
+        let nobody = Server {
+            name: "",
+            address,
+            kind: None,
+        };
+        let since = std::time::Instant::now();
+        assert!(nobody.models().is_none());
+        // Asked in three ways it would take six seconds where the system keeps trying.
+        assert!(since.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_model_with_little_memory_is_a_small_one_wherever_it_runs() {
+        let far = |context: Value| {
+            let card = json!({"provider": "far", "id": "one", "contextWindow": context});
+            Model::of_pi(&card, None).unwrap().small()
+        };
+        assert!(far(json!(16_384)));
+        assert!(!far(json!(32_768)) && !far(Value::Null));
+        assert!(Model::own("mine", "Mine".into(), 1).small());
     }
 
     #[test]
@@ -800,6 +939,7 @@ mod tests {
             thinks: true,
             context: None,
             size: None,
+            aside: false,
         }
     }
 
@@ -937,6 +1077,38 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(failure.to_string(), "m: model 'm' not found");
+    }
+
+    #[test]
+    fn an_online_model_is_used_only_when_the_user_chose_it() {
+        let card =
+            json!({"provider": "far", "id": "team/big", "name": "Big", "input": ["text", "image"]});
+        assert_eq!(
+            Model::of_pi(&card, Some("Far Away")).unwrap().title(),
+            "Big · Far Away"
+        );
+        let far = Model::of_pi(&card, None).unwrap();
+        assert_eq!(
+            (far.id.as_str(), far.title()),
+            ("far/team/big", "Big · far")
+        );
+        assert!(far.vision && far.tools && !far.here());
+        let server = |address: &str, kind| Server {
+            name: "",
+            address: address.into(),
+            kind: Some(kind),
+        };
+        let mut found = vec![(server(PI, Kind::Pi), Some(vec![far.clone()]))];
+        assert_eq!(choose(&found, &Value::Null), None);
+        let mut words = Model::own("small", String::new(), 0);
+        words.tools = false;
+        found.push((server(OWN, Kind::Own), Some(vec![words.clone()])));
+        assert_eq!(choose(&found, &Value::Null), Some(words));
+        let saved = json!({"server": PI, "model": "far/team/big"});
+        assert_eq!(choose(&found, &saved), Some(far));
+        // One that is gone is missed, not replaced.
+        let saved = json!({"server": PI, "model": "far/team/gone"});
+        assert_eq!(choose(&found, &saved), None);
     }
 
     #[test]

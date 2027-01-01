@@ -143,10 +143,10 @@ export class Scene {
 }
 
 /** Write a project as an MP4 file at the service. Returns its size. */
-export async function writeFilm({id, project, sounds, short = 1080, from = 0, to, signal, progress = () => {}}) {
+export async function writeFilm({id, project, sounds, short = 1080, fps = project.fps, rate, codec, from = 0, to, signal, progress = () => {}}) {
   const [{Files, Screen}, {render}, {encoders, exportFilm}, {t}] = await Promise.all([import("/project-picture.js"), import("/project-sound.js"), import("/visuals-export.js"), import("/i18n.js")]);
-  const scale = short / Math.min(project.width, project.height), even = (value) => Math.round(value * scale / 2) * 2, {fps} = project;
-  if (!await encoders({width: even(project.width), height: even(project.height), fps})) throw new Error(t("visuals.no_encoder"));
+  const scale = short / Math.min(project.width, project.height), even = (value) => Math.round(value * scale / 2) * 2;
+  if (!await encoders({width: even(project.width), height: even(project.height), fps, rate, codec})) throw new Error(t("visuals.no_encoder"));
   const channels = await render(project, sounds, {from, to, signal, progress: (share) => progress("sound", share * 0.08)});
   const files = new Files(() => {}), scene = new Scene({project: () => project}), canvas = document.createElement("canvas"), screen = new Screen(canvas, {files, scene});
   const post = async (query, body) => { const response = await fetch(`/api/projects/${id}/film?${query}`, {method: "POST", body}); if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || response.statusText); };
@@ -154,7 +154,7 @@ export async function writeFilm({id, project, sounds, short = 1080, from = 0, to
     screen.resize(project, even(project.width));
     await scene.read();
     const film = {canvas, width: screen.width, height: screen.height, gl: screen.gl, prepare: (seconds) => screen.drawExact(project, from + Math.round(seconds * RATE)), draw() {}, close() {}};
-    const made = await exportFilm({film, channels, fps, signal, send: (at, bytes) => post(`at=${at}`, bytes), progress: (share) => progress("picture", 0.08 + share * 0.92)});
+    const made = await exportFilm({film, channels, fps, rate, codec, signal, send: (at, bytes) => post(`at=${at}`, bytes), progress: (share) => progress("picture", 0.08 + share * 0.92)});
     await post(`finish=${made.bytes}`);
     return made.bytes;
   } catch (error) { post("cancel=1").catch(() => {}); throw error; } finally { screen.close(); files.close(); scene.close(); }

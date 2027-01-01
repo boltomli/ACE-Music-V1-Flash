@@ -1,17 +1,23 @@
 //! The service core: admission, the queue and task control.
 //! Model parameter validation and Session's computation operations stay in Python.
+mod agent;
 mod api;
 mod archive;
 mod assistants;
 mod audiocpp;
+mod card;
 mod encoder;
 mod engine;
+mod fallback;
 mod film_tools;
 mod guard;
+mod language_providers;
 mod launch;
 mod library;
 mod local_ai;
 mod logs;
+mod own_skills;
+mod pi;
 mod pictures;
 mod profile;
 mod project_captions;
@@ -20,10 +26,13 @@ mod project_make;
 mod project_pace;
 mod projects;
 mod proxy;
+mod shop;
 mod song_words;
 mod stage;
 mod stems;
 mod store;
+mod switch;
+mod timed_lyrics;
 mod visuals;
 mod web_files;
 #[cfg(windows)]
@@ -80,24 +89,32 @@ pub struct App {
     assigned_jobs: Mutex<Vec<String>>,
     closing: AtomicBool,
     restart: AtomicBool,
+    /// Until the models have started for the first time, or not.
+    starting: AtomicBool,
+    /// What this launch gives up because an earlier one failed, and what the next one will.
+    smaller: Option<fallback::Attempt>,
+    next: Mutex<Option<fallback::Attempt>>,
+    /// The launch before this one failed a moment ago.
+    retrying: bool,
+    conditions: Value,
+    /// Whether something may be given up at all: not of what somebody chose by hand just now,
+    /// because then the choice before that is restored.
+    yielding: bool,
+    /// Where this launch begins in the service's log.
+    log_start: u64,
     separations: stems::Running,
     pictures: pictures::Pictures,
     local_ai: local_ai::LocalAi,
     writer: writer::Writer,
+    guest: card::Guest,
     encoder: encoder::Encoder,
+    shop: shop::Shop,
 }
 
 impl App {
     /// The editor's projects, beside the songs.
     fn projects(&self) -> PathBuf {
         self.root.with_file_name("projects")
-    }
-
-    /// Free the graphics card for work that comes first: a picture being drawn stops until
-    /// later, and the language model goes unless it is writing.
-    fn make_way(&self) {
-        self.pictures.make_way();
-        self.writer.make_way();
     }
 
     fn engine(&self) -> &Engine {
@@ -144,7 +161,17 @@ impl App {
                     eprintln!("Saving benchmark measurements: {error:#}");
                 }
             }
-            "capabilities" => *self.info.lock().unwrap() = fact["data"].clone(),
+            "capabilities" => {
+                let mut info = fact["data"].clone();
+                match info["readiness"].as_str() {
+                    Some("ready") if self.starting.swap(false, Ordering::AcqRel) => {
+                        fallback::remember(&self.conditions, self.smaller.as_ref());
+                    }
+                    Some("failed") => self.models_failed(&mut info),
+                    _ => {}
+                }
+                *self.info.lock().unwrap() = info;
+            }
             "warmup_metrics" => {
                 if let Err(error) = self
                     .store
@@ -165,10 +192,17 @@ impl App {
                 self.assigned.store(false, Ordering::Release);
             }
             "disconnected" => {
-                let mut info = self.info.lock().unwrap();
+                let mut info = self.info.lock().unwrap().clone();
                 info["readiness"] = json!("failed");
                 info["error"] = fact["error"].clone();
-                drop(info);
+                if !self.closing.load(Ordering::Acquire) {
+                    info["cause"] = json!(
+                        logs::last_fault(self.log_start)
+                            .or_else(|| self.engine.get().and_then(Engine::ended))
+                    );
+                    self.models_failed(&mut info);
+                }
+                *self.info.lock().unwrap() = info;
                 self.assigned_jobs.lock().unwrap().clear();
                 self.assigned.store(false, Ordering::Release);
                 if let Err(error) = self.store.lock().unwrap().recover() {
@@ -182,6 +216,64 @@ impl App {
                 }
             }
         }
+    }
+
+    /// The models did not start, or ended. Tell why in `info`, and when this was the start and
+    /// something can be given up, have the service begin again with a smaller configuration.
+    fn models_failed(&self, info: &mut Value) {
+        let cause = info["cause"]
+            .as_str()
+            .or(info["error"].as_str())
+            .unwrap_or("The model program ended without a reason")
+            .to_owned();
+        let kind = match fallback::kind(&cause) {
+            fallback::Kind::Graphics if self.launch["hardware"]["unified_memory"] == true => {
+                fallback::Kind::Memory
+            }
+            kind => kind,
+        };
+        info["failure"] = json!({"cause": cause, "kind": kind});
+        if self.closing.load(Ordering::Acquire) {
+            return;
+        }
+        // The command line reads this line in the log.
+        eprintln!("Model warmup failed: {cause}");
+        // A song's failure or a precision that did not load leaves the start as it was.
+        if !self.starting.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        let before = self.smaller.as_ref();
+        let fixed = ["precision", "target", "bits"]
+            .iter()
+            .any(|name| self.launch_options[*name].is_string());
+        let steps = (self.yielding
+            && (kind != fallback::Kind::Other || !info["lora_error"].is_string()))
+        .then(|| {
+            let models = self.launch_options["models"].as_str().unwrap_or_default();
+            before.map(|one| one.steps).unwrap_or_default().next(
+                kind,
+                &self.launch,
+                Path::new(models),
+                fixed,
+            )
+        })
+        .flatten();
+        let Some(steps) = steps else {
+            // The next start begins with the recommended configuration again.
+            fallback::remember(&self.conditions, None);
+            return;
+        };
+        eprintln!("Trying a configuration that needs less: {}", json!(steps));
+        *self.next.lock().unwrap() = Some(fallback::Attempt {
+            steps,
+            cause,
+            kind,
+            of: self.conditions.clone(),
+            free: before.map_or_else(|| free_memory(&self.launch["hardware"]), |one| one.free),
+        });
+        info["readiness"] = json!("warming");
+        self.restart.store(true, Ordering::Release);
+        self.closing.store(true, Ordering::Release);
     }
 
     /// A Retake reserves the next execution before its source has finished draining.
@@ -232,12 +324,42 @@ impl App {
         if self.restart.load(Ordering::Acquire) {
             info["readiness"] = json!("warming");
         }
+        let next = self.next.lock().unwrap().clone();
+        let retrying = info["readiness"] == "warming" && (self.retrying || next.is_some());
+        if let Some(one) = next.as_ref().or(self.smaller.as_ref())
+            && one.steps != fallback::Smaller::default()
+        {
+            info["smaller"] = json!({"cause": one.cause, "kind": one.kind, "steps": one.steps, "retrying": retrying});
+        }
         // Model capacity belongs to the internal executor contract, not the public HTTP schema.
         if let Some(fields) = info.as_object_mut() {
             fields.remove("max_batch");
             fields.remove("error");
+            fields.remove("cause");
+            if fields["readiness"] != "failed" {
+                fields.remove("failure");
+            }
         }
         Ok(info)
+    }
+
+    /// Load the music models, when the service began without them.
+    fn wake(&self) -> Result<()> {
+        let _admission = self.admission.lock().unwrap();
+        if self.profiles.lock().unwrap().active() || self.closing.load(Ordering::Acquire) {
+            bail!("Model device is busy");
+        }
+        if self.info.lock().unwrap()["readiness"] == "cold" {
+            self.info.lock().unwrap()["readiness"] = json!("warming");
+            self.make_way();
+            // A reply that is being written begins again after the warm-up.
+            self.writer.gone(true);
+            if let Err(error) = self.engine().call("wake", json!({})) {
+                self.info.lock().unwrap()["readiness"] = json!("failed");
+                return Err(error);
+            }
+        }
+        Ok(())
     }
 
     fn require_ready(&self) -> Result<()> {
@@ -247,10 +369,14 @@ impl App {
         if self.profiles.lock().unwrap().active() {
             bail!("A performance profile is running");
         }
-        match self.info.lock().unwrap()["readiness"].as_str() {
+        let info = self.info.lock().unwrap();
+        match info["readiness"].as_str() {
             Some("cold") => bail!("Load the resident models before generating"),
             Some("warming") => bail!("The models are warming up"),
-            Some("failed") => bail!("Model warmup failed; check the service log and restart"),
+            Some("failed") => match info["failure"]["cause"].as_str() {
+                Some(cause) => bail!("Model warmup failed: {cause}"),
+                None => bail!("Model warmup failed; check the service log and restart"),
+            },
             _ => {}
         }
         Ok(())
@@ -356,6 +482,11 @@ impl App {
         if self.assigned.load(Ordering::Acquire) || self.require_ready().is_err() {
             return Ok(());
         }
+        let online = self.songs_online();
+        // A song waits in the queue while a reply is finished that fills the graphics card.
+        if self.store.lock().unwrap().waiting().is_empty() || !(online || self.writers_gone()) {
+            return Ok(());
+        }
         let mut store = self.store.lock().unwrap();
         let mut jobs = store.waiting();
         // Stable sorting preserves the order of chained handoffs and of ordinary queued jobs.
@@ -391,7 +522,11 @@ impl App {
         drop(store);
         *self.assigned_jobs.lock().unwrap() = group.iter().map(|job| job.id.clone()).collect();
         self.assigned.store(true, Ordering::Release);
-        self.make_way();
+        if !online {
+            self.pictures.make_way();
+            // One that began to load since then. It begins again, and finds the card taken.
+            self.writer.gone(true);
+        }
         let specs: Vec<_> = group
             .iter()
             .map(|job| {
@@ -691,12 +826,10 @@ impl App {
                     reserved: false,
                 };
                 // Existing JSONL events remain in place; importing must not append them again.
-                if let Some(line) = fs::read_to_string(directory.join("events.jsonl"))
-                    .unwrap_or_default()
-                    .lines()
-                    .last()
+                if let Some((_, event)) = fs::File::open(directory.join("events.jsonl"))
+                    .ok()
+                    .and_then(|file| store::saved_events(file).last())
                 {
-                    let event: Value = serde_json::from_str(line)?;
                     job.elapsed = event["elapsed"].as_f64().unwrap_or(0.0);
                 }
                 store.register(&job)?;
@@ -708,6 +841,15 @@ impl App {
         }
         Ok(())
     }
+}
+
+/// What is free on the card the models are planned for.
+fn free_memory(hardware: &Value) -> Option<u64> {
+    hardware["gpus"]
+        .as_array()?
+        .iter()
+        .filter_map(|gpu| gpu["free_bytes"].as_u64())
+        .max()
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
@@ -741,16 +883,17 @@ fn write_settings(values: &Value) -> Result<()> {
 // Carry the reason across the restart that restores the previous model.
 // A normal restart must not display a stale failure.
 enum SwitchFailure {
-    Model,
+    Model(String),
     Lora(String),
 }
 
 pub fn serve(options: &ArgMatches) -> Result<i32> {
     let mut options = options.clone();
     let mut switch_failure = None;
+    let mut attempt = None;
     loop {
         let mut pending = None;
-        let code = match serve_once(&options, &mut pending, &mut switch_failure) {
+        let code = match serve_once(&options, &mut pending, &mut switch_failure, &mut attempt) {
             Ok(code) => code,
             Err(error) => {
                 let Some(change) = pending else {
@@ -760,15 +903,18 @@ pub fn serve(options: &ArgMatches) -> Result<i32> {
                     return Err(error);
                 }
                 eprintln!("Model switch failed, restoring previous selection: {error:#}");
-                switch_failure = Some(SwitchFailure::Model);
+                switch_failure = Some(SwitchFailure::Model(format!("{error:#}")));
                 75
             }
         };
         if code != 75 {
             return Ok(code);
         }
-        options.remove_one::<String>("out");
-        options.remove_one::<String>("models");
+        // Saved settings replace the folders of the command line, but a second try is for them.
+        if attempt.is_none() {
+            options.remove_one::<String>("out");
+            options.remove_one::<String>("models");
+        }
     }
 }
 
@@ -776,6 +922,7 @@ fn serve_once(
     options: &ArgMatches,
     pending: &mut Option<acemusic::settings::ModelSwitch>,
     switch_failure: &mut Option<SwitchFailure>,
+    attempt: &mut Option<fallback::Attempt>,
 ) -> Result<i32> {
     // Bind before starting any model process: a duplicate listener must allocate no GPU memory.
     use acemusic::address;
@@ -866,10 +1013,36 @@ fn serve_once(
     lock.try_lock_exclusive()
         .context("Another service owns this song library")?;
     let store = Store::open(&out.join("versions"))?;
+    let hardware = acemusic::hardware::known().clone();
     let mut launch_options = crate::args::launch_options(options)?;
+    let conditions = {
+        let (mut choices, mut flags) = (saved["launch"].clone(), launch_options.clone());
+        for (fields, names) in [
+            (
+                &mut choices,
+                ["lora", "lora_scale", "dit_lora", "dit_lora_scale"].as_slice(),
+            ),
+            (&mut flags, ["models", "out"].as_slice()),
+        ] {
+            if let Some(fields) = fields.as_object_mut() {
+                fields.retain(|name, _| !names.contains(&name.as_str()));
+            }
+        }
+        fallback::conditions(
+            &hardware,
+            &json!({"launch": choices, "flags": flags, "models": models}),
+        )
+    };
+    let retrying = attempt
+        .as_ref()
+        .is_some_and(|one| one.of == conditions && one.steps != fallback::Smaller::default());
+    let smaller = attempt
+        .take()
+        .filter(|one| one.of == conditions)
+        .or_else(|| fallback::remembered(&saved, &conditions, free_memory(&json!(hardware))))
+        .filter(|one| one.steps != fallback::Smaller::default());
     let given =
         |name: &str| options.value_source(name) == Some(clap::parser::ValueSource::CommandLine);
-    let hardware = acemusic::hardware::detect();
     let other = |name: &str, usual: &str| {
         options
             .get_one::<String>(name)
@@ -957,7 +1130,6 @@ fn serve_once(
     }
     let runtime = acemusic::runtime::Launch::resolve(&launch_options, &saved["launch"]);
     let mlx = runtime.executor == acemusic::runtime::Profile::Mlx;
-    let vllm = runtime.executor == acemusic::runtime::Profile::Step15Vllm;
     if selection.any()
         && !mlx
         && (launch_options["backend"] == "mlx" || launch_options["lm-backend"] == "mlx")
@@ -981,6 +1153,16 @@ fn serve_once(
             audio_leases.push(acemusic::fetch::model_read_lease(&models.join(folder))?);
         }
     }
+    // Without --lm-backend the model process takes vLLM where it runs (`song_lm.py`).
+    let chosen_lm = options
+        .get_one::<String>("lm-backend")
+        .map_or("", String::as_str);
+    let lm_backends: &[&str] = match (mlx, selection.step10) {
+        (_, true) => &[],
+        (true, _) => &["mlx"],
+        _ if cfg!(target_os = "macos") => &["transformers"],
+        _ => &["vllm", "transformers"],
+    };
     if selection.any()
         && ([
             "target",
@@ -996,18 +1178,17 @@ fn serve_once(
         ]
         .iter()
         .any(|key| given(key))
-            || ((selection.yue2 || selection.step10)
-                && (given("lm-device") || given("lm-backend") || given("staged")))
-            || (given("bits") && (!mlx || selection.step10))
-            || (vllm && given("staged"))
+            || ((selection.yue2 || selection.step10) && (given("lm-device") || given("staged")))
+            || (given("bits") && lm_backends.iter().all(|name| *name == "transformers"))
             || other("backend", if mlx { "mlx" } else { "pytorch" })
-            || (!vllm
-                && (other("lm-backend", if mlx { "mlx" } else { "transformers" })
-                    || given("kv-cache-memory-bytes")
-                    || given("gpu-memory-utilization"))))
+            || (given("lm-backend") && !lm_backends.contains(&chosen_lm))
+            || ((given("kv-cache-memory-bytes")
+                || given("gpu-memory-utilization")
+                || (given("bits") && !mlx))
+                && (!lm_backends.contains(&"vllm") || chosen_lm == "transformers")))
     {
         bail!(
-            "Incompatible launch flags. Use MLX on Apple silicon or PyTorch. Only ACE-Step 1.5 accepts a separate LM backend. --bits selects the MLX LM precision."
+            "Incompatible launch flags. Use MLX on Apple silicon or PyTorch. The language models of ACE-Step 1.5 and YuE2 run in vLLM where it is available and otherwise in Transformers. --bits selects their precision on MLX and vLLM."
         );
     }
     if let Some(recipe) = step {
@@ -1046,6 +1227,7 @@ fn serve_once(
                 } else {
                     given("bits") || other("backend", "pytorch") || other("lm-backend", "vllm")
                 },
+            smaller: smaller.as_ref().map(|one| one.steps).unwrap_or_default(),
         },
         &saved["launch"],
         &models,
@@ -1070,8 +1252,7 @@ fn serve_once(
         ];
         chosen.environment.clear();
         chosen.staged = launch::step15_staged(
-            vllm,
-            options.get_flag("staged"),
+            options.get_flag("staged") || smaller.as_ref().is_some_and(|one| one.steps.staged),
             chosen.staged,
             chosen.report["applied"]["low_vram"] == true,
             auto_mlx,
@@ -1108,11 +1289,6 @@ fn serve_once(
                 .arguments
                 .extend(["--backend".into(), backend.into()]);
         }
-        if vllm && !given("lm-backend") {
-            chosen
-                .arguments
-                .extend(["--lm-backend".into(), "vllm".into()]);
-        }
         if mlx && !selection.step10 {
             let explicit = options.get_one::<String>("bits");
             let bits = explicit.map(String::as_str).unwrap_or_else(|| {
@@ -1129,12 +1305,21 @@ fn serve_once(
         }
         chosen.report["notes"] = json!([]);
     }
-    if let Some((id, version, server)) = recipe {
+    if let Some(audiocpp::Resident {
+        id,
+        version,
+        server,
+        graphics,
+    }) = recipe
+    {
         chosen.arguments = vec!["--audiocpp".into(), id.clone()];
         chosen.environment = vec![
             ("ACEMUSIC_AUDIOCPP_SERVER".into(), server),
             ("ACEMUSIC_AUDIOCPP_VERSION".into(), version.clone()),
         ];
+        chosen
+            .environment
+            .extend(graphics.map(|engine| ("ACEMUSIC_AUDIOCPP_GRAPHICS".into(), engine)));
         chosen.staged = false;
         chosen.report["applied"] = json!({"backend":"audiocpp"});
         chosen.report["model"] = json!("audiocpp");
@@ -1204,12 +1389,22 @@ fn serve_once(
     chosen.report["loop_depth_source"] = json!(depth_source);
     chosen.report["saved"] = saved["launch"].clone();
     match switch_failure.take() {
-        Some(SwitchFailure::Model) => chosen.report["model_restored"] = json!(true),
+        Some(SwitchFailure::Model(error)) => {
+            chosen.report["model_restored"] = json!(true);
+            chosen.report["model_error"] = json!(error);
+        }
         Some(SwitchFailure::Lora(error)) => chosen.report["lora_error"] = json!(error),
         None => {}
     }
-    if let Some(log) = service_log() {
+    let log_start = service_log().map_or(0, |log| {
         chosen.report["log"] = json!(log);
+        fs::metadata(&log).map_or(0, |file| file.len())
+    });
+    if let Some(one) = &smaller {
+        eprintln!(
+            "The recommended configuration did not start here ({}); using one that needs less",
+            one.cause
+        );
     }
     launch_options["loop-depth"] = json!(loop_depth.to_string());
     if audio_cpp {
@@ -1238,6 +1433,10 @@ fn serve_once(
     }
     launch_options["staged"] = json!(staged.to_string());
     launch_options["fixed-window"] = json!("true");
+    let mode = saved["launch"]["mode"].as_str();
+    let yielding = mode != Some("off")
+        && std::env::var("ACEMUSIC_AUTO_CONFIG").as_deref() != Ok("0")
+        && !(mode == Some("manual") && pending.is_some());
     let app = Arc::new(App {
         launch_options,
         launch: chosen.report,
@@ -1256,11 +1455,20 @@ fn serve_once(
         assigned_jobs: Mutex::new(Vec::new()),
         closing: AtomicBool::new(false),
         restart: AtomicBool::new(false),
+        starting: AtomicBool::new(true),
+        smaller,
+        next: Mutex::default(),
+        retrying,
+        conditions,
+        yielding,
+        log_start,
         separations: stems::Running::default(),
         pictures: pictures::Pictures::default(),
-        local_ai: local_ai::LocalAi::new(port),
+        local_ai: local_ai::LocalAi::new(port, &out),
         writer: writer::Writer::default(),
+        guest: card::Guest::default(),
         encoder: encoder::Encoder::default(),
+        shop: shop::Shop::default(),
     });
     let mut arguments = vec![
         "--out".into(),
@@ -1301,8 +1509,17 @@ fn serve_once(
     }
     archive::clear(&app.root, std::time::Duration::ZERO);
     assistants::refresh();
+    std::thread::spawn(acemusic::pi::tidy);
     visuals::clear(&app.root);
+    stems::recover(&app.root);
     visuals::clear(&app.projects());
+    // Ollama may still hold the model that wrote words in an earlier run of this program.
+    if !app.songs_online()
+        && let Some(model) = acemusic::language::chosen_of_ollama()
+    {
+        app.guest.came(&model);
+        app.guest.make_way();
+    }
     let weak = Arc::downgrade(&app);
     let engine = Engine::spawn(
         runtime.executor,
@@ -1358,18 +1575,23 @@ fn serve_once(
     });
     eprintln!("acemusic Rust service at {}", address::url(port));
     stage::set_port(port);
+    local_ai::wake(&app);
     let result = api::serve(listener, app.clone());
     app.closing.store(true, Ordering::Release);
     stage::close();
+    app.local_ai.rest();
     if matches!(scheduler.join(), Ok(true)) {
-        *switch_failure = Some(
-            app.info.lock().unwrap()["lora_error"]
-                .as_str()
-                .map(|error| SwitchFailure::Lora(error.to_owned()))
-                .unwrap_or(SwitchFailure::Model),
-        );
+        let info = app.info.lock().unwrap();
+        *switch_failure = Some(match info["lora_error"].as_str() {
+            Some(error) => SwitchFailure::Lora(error.to_owned()),
+            None => {
+                let cause = info["failure"]["cause"].as_str();
+                SwitchFailure::Model(cause.unwrap_or("The model did not start").to_owned())
+            }
+        });
     }
     app.engine().shutdown();
+    *attempt = app.next.lock().unwrap().take();
     if let Some(handle) = app.profile_thread.lock().unwrap().take() {
         let _ = handle.join();
     }

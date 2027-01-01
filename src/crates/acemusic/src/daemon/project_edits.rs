@@ -23,7 +23,7 @@ const MOST: usize = 500;
 const CODE: usize = 200_000;
 
 /// Numbers a clip may have, with their limits.
-const LOOKS: [(&str, f64, f64); 11] = [
+const LOOKS: [(&str, f64, f64); 19] = [
     ("volume", 0.0, 4.0),
     ("x", -4.0, 4.0),
     ("y", -4.0, 4.0),
@@ -33,6 +33,14 @@ const LOOKS: [(&str, f64, f64); 11] = [
     ("bright", 0.0, 4.0),
     ("contrast", 0.0, 4.0),
     ("color", 0.0, 4.0),
+    ("warmth", -1.0, 1.0),
+    ("tint", -1.0, 1.0),
+    ("highlights", -1.0, 1.0),
+    ("shadows", -1.0, 1.0),
+    ("sharpen", 0.0, 1.0),
+    ("grain", 0.0, 1.0),
+    ("faded", 0.0, 1.0),
+    ("vignette", -1.0, 1.0),
     ("speed", project_pace::SPEEDS.0, project_pace::SPEEDS.1),
     ("amount", 0.0, 1.0),
 ];
@@ -42,12 +50,45 @@ pub(super) const EFFECTS: [&str; 21] = [
     "leak", "halftone", "split", "glitch", "shake", "pulse", "flash", "radial", "wave", "mirror",
     "kaleido",
 ];
+/// The filters, as in `src/web/project-color.js`.
+pub(super) const FILTERS: [&str; 18] = [
+    "clear", "airy", "vivid", "sunny", "cream", "rose", "cold", "forest", "teal", "dusk", "night",
+    "neon", "cinema", "retro", "washed", "sepia", "grey", "noir",
+];
 const MOVING: [&str; 3] = ["shake", "pulse", "flash"];
 const MASKS: [&str; 7] = ["linear", "band", "circle", "box", "heart", "star", "pen"];
 /// What a sound has no use for.
-const PICTURE_ONLY: [&str; 20] = [
-    "x", "y", "scale", "angle", "opacity", "bright", "contrast", "color", "fit", "enter", "leave",
-    "loop", "join", "crop", "behind", "mask", "blend", "flipX", "flipY", "amount",
+const PICTURE_ONLY: [&str; 30] = [
+    "x",
+    "y",
+    "scale",
+    "angle",
+    "opacity",
+    "bright",
+    "contrast",
+    "color",
+    "warmth",
+    "tint",
+    "highlights",
+    "shadows",
+    "sharpen",
+    "grain",
+    "faded",
+    "vignette",
+    "filter",
+    "chroma",
+    "fit",
+    "enter",
+    "leave",
+    "loop",
+    "join",
+    "crop",
+    "behind",
+    "mask",
+    "blend",
+    "flipX",
+    "flipY",
+    "amount",
 ];
 /// The transitions, as in `src/web/project-joins.js`.
 pub(super) const JOINS: [&str; 19] = [
@@ -58,6 +99,8 @@ pub(super) const JOINS: [&str; 19] = [
 const MOVES: [&str; 10] = [
     "fade", "soft", "grow", "shrink", "toleft", "toright", "toup", "todown", "spin", "pop",
 ];
+/// Ways for texts alone.
+const WRITES: [&str; 2] = ["type", "letters"];
 const LOOPS: [&str; 6] = ["sway", "breathe", "shake", "turn", "float", "blink"];
 /// The transitions that were ways to begin a clip before.
 const BEFORE: [(&str, &str); 5] = [
@@ -700,6 +743,7 @@ impl Desk<'_> {
                 }
             }
         }
+        let mut moved = None;
         for (name, value) in &op {
             let name = name.as_str();
             if known.contains(&name) {
@@ -707,6 +751,11 @@ impl Desk<'_> {
             }
             if value.is_null() {
                 clip.as_object_mut().unwrap().remove(name);
+                if name == "mask"
+                    && let Some(keys) = clip.get_mut("keys").and_then(Value::as_object_mut)
+                {
+                    keys.remove(name);
+                }
                 if name == "curve" {
                     pace(&mut clip, 1.0);
                 }
@@ -733,6 +782,11 @@ impl Desk<'_> {
                     continue;
                 }
                 clip[name] = json!(number);
+            } else if is_text
+                && matches!(name, "enter" | "leave")
+                && WRITES.iter().any(|way| value == way)
+            {
+                clip[name] = value.clone();
             } else if let Some((_, words)) = CHOICES.iter().find(|(field, _)| *field == name) {
                 ensure!(
                     value.as_str().is_some_and(|value| words.contains(&value)),
@@ -787,6 +841,19 @@ impl Desk<'_> {
                 clip[name] = json!(samples(time));
             } else if name == "mask" {
                 clip[name] = mask(value)?;
+                // Another mask is not moved by the keys of the one before.
+                if let Some(keys) = clip.get_mut("keys").and_then(Value::as_object_mut) {
+                    keys.remove("mask");
+                }
+            } else if name == "filter" && seen {
+                clip[name] = filter(value)?;
+            } else if name == "chroma"
+                && matches!(
+                    clip["source"]["kind"].as_str(),
+                    Some("video" | "image" | "code" | "compound")
+                )
+            {
+                clip[name] = chroma(value)?;
             } else if name == "beat" && clip["source"]["kind"] == "effect" {
                 ensure!(
                     MOVING.iter().any(|id| clip["source"]["id"] == *id),
@@ -810,7 +877,8 @@ impl Desk<'_> {
                 );
                 clip[name] = value.clone();
             } else if name == "keys" {
-                clip[name] = keys(value)?;
+                clip[name] = json!({});
+                moved = Some(value.clone());
             } else if is_text
                 && matches!(name, "text" | "style" | "align" | "look")
                 && (name != "look" || value.is_object())
@@ -839,6 +907,10 @@ impl Desk<'_> {
             } else {
                 bail!("A clip of {} has no '{name}'", clip["source"]["kind"]);
             }
+        }
+        // After the mask, whose place its keys change.
+        if let Some(moved) = moved {
+            clip["keys"] = keys(&moved, &clip["mask"])?;
         }
         if seen {
             for (time, way) in [("fadeIn", "enter"), ("fadeOut", "leave")] {
@@ -894,6 +966,14 @@ impl Desk<'_> {
         let kind = track_kind(&source).context(
             "'source' needs a kind: song, stem, audio, video, image, theme, effect, text or code",
         )?;
+        if source["kind"] == "theme" {
+            let themes = &crate::client::THEMES;
+            ensure!(
+                themes.iter().any(|id| source["id"] == *id),
+                "A theme is one of {}",
+                themes.join(", ")
+            );
+        }
         if kind == "effect" {
             ensure!(
                 EFFECTS.iter().any(|id| source["id"] == *id),
@@ -1312,7 +1392,10 @@ impl Desk<'_> {
     }
     fn tune(&mut self, id: &str, op: &Value) -> Result<()> {
         self.order(id, op)?;
-        let sound = self.track(id)["kind"] == "sound";
+        let (sound, picture) = (
+            self.track(id)["kind"] == "sound",
+            self.track(id)["kind"] == "picture",
+        );
         let mut track = self.track(id).clone();
         for (name, value) in op.as_object().unwrap() {
             let range = match (name.as_str(), sound) {
@@ -1322,7 +1405,12 @@ impl Desk<'_> {
                     track["name"] = json!(text.chars().take(40).collect::<String>());
                     continue;
                 }
-                ("mute" | "solo", true) | ("hidden", false) => {
+                // On a track of pictures it is the sound of its videos.
+                ("mute", _) if sound || picture => {
+                    track[name] = json!(value == true);
+                    continue;
+                }
+                ("solo", true) | ("hidden", false) => {
                     track[name] = json!(value == true);
                     continue;
                 }
@@ -1533,6 +1621,51 @@ fn code(value: &Value) -> Result<Value> {
 }
 
 /// The part of a clip that is seen: `{"shape": "circle", "w": 0.6, "h": 0.6, "feather": 0.2}`.
+/// `"teal"` or `{"id": "teal", "amount": 0.8}`.
+fn filter(value: &Value) -> Result<Value> {
+    let id = value.as_str().or_else(|| value["id"].as_str());
+    ensure!(
+        FILTERS.iter().any(|name| Some(*name) == id),
+        "'filter' is one of {}",
+        FILTERS.join(", ")
+    );
+    let amount = value.get("amount").filter(|amount| !amount.is_null());
+    let amount = amount.map_or(Some(0.8), Value::as_f64);
+    ensure!(
+        amount.is_some_and(|amount| (0.0..=1.0).contains(&amount)),
+        "The 'amount' of a filter is a number from 0 to 1"
+    );
+    Ok(json!({"id": id, "amount": amount}))
+}
+
+/// `"#00ff00"` or `{"color": "#00ff00", "strength": 0.4, "feather": 0.1, "shadow": 0}`: a color that is taken out.
+fn chroma(value: &Value) -> Result<Value> {
+    let color = if value.is_string() {
+        value
+    } else {
+        &value["color"]
+    };
+    ensure!(
+        is_color(color),
+        "'chroma' needs the 'color' that is taken out, such as #00ff00"
+    );
+    let mut out = json!({"color": color, "strength": 0.4, "feather": 0.1, "shadow": 0});
+    for (name, value) in value.as_object().into_iter().flatten() {
+        if name == "color" {
+            continue;
+        }
+        ensure!(!out[name].is_null(), "'chroma' has no '{name}'");
+        ensure!(
+            value
+                .as_f64()
+                .is_some_and(|value| (0.0..=1.0).contains(&value)),
+            "'{name}' of 'chroma' is a number from 0 to 1"
+        );
+        out[name] = value.clone();
+    }
+    Ok(out)
+}
+
 fn mask(value: &Value) -> Result<Value> {
     let given = value
         .as_object()
@@ -1604,16 +1737,22 @@ pub(super) fn is_color(value: &Value) -> bool {
 }
 
 /// `{"scale": [[0, 1], [2.5, 1.2]]}` with seconds after the start of the clip; a third part says
-/// how the value goes on from there.
-fn keys(value: &Value) -> Result<Value> {
+/// how the value goes on from there. The value of a key of `mask` has what differs from `shape`,
+/// the mask of the clip.
+fn keys(value: &Value, shape: &Value) -> Result<Value> {
     let mut out = Map::new();
     for (name, list) in value
         .as_object()
         .context("'keys' has a list of [seconds, value] for each name")?
     {
+        let masks = name == "mask";
+        ensure!(
+            !masks || shape.is_object(),
+            "'mask' can change over time when the clip has a mask"
+        );
         let (_, low, high) = LOOKS
             .iter()
-            .find(|(field, ..)| field == name && name != "speed")
+            .find(|(field, ..)| field == name && name != "speed" || masks && *field == "opacity")
             .with_context(|| format!("'{name}' cannot change over time"))?;
         let mut row = Vec::new();
         for key in list
@@ -1621,9 +1760,10 @@ fn keys(value: &Value) -> Result<Value> {
             .filter(|list| !list.is_empty() && list.len() <= 2000)
             .with_context(|| format!("The keys of '{name}' are a list of [seconds, value]"))?
         {
+            let place = if masks { Some(0.0) } else { key[1].as_f64() };
             let (time, value) = key[0]
                 .as_f64()
-                .zip(key[1].as_f64())
+                .zip(place)
                 .filter(|(time, value)| {
                     (0.0..=36_000.0).contains(time) && value >= low && value <= high
                 })
@@ -1633,6 +1773,22 @@ fn keys(value: &Value) -> Result<Value> {
                     )
                 })?;
             let mut made = json!([samples(time), value]);
+            if masks {
+                let mut whole = shape.clone();
+                for (part, value) in key[1]
+                    .as_object()
+                    .context("A key of 'mask' is [seconds, {x, y, w, h, angle, feather, round}]")?
+                {
+                    ensure!(
+                        !matches!(part.as_str(), "shape" | "invert" | "closed"),
+                        "'{part}' of a mask cannot change over time"
+                    );
+                    whole[part] = value.clone();
+                }
+                made[1] = mask(&whole)?;
+                let parts = made[1].as_object_mut().unwrap();
+                parts.retain(|part, _| !matches!(part.as_str(), "shape" | "invert" | "closed"));
+            }
             if !key[2].is_null() {
                 ensure!(
                     EASES.iter().any(|ease| key[2] == *ease),
@@ -1811,14 +1967,26 @@ pub(super) fn row(clip: &Value) -> Value {
         out["beats"] = json!(seen);
     }
     for name in LOOKS.iter().map(|(name, ..)| *name).chain([
-        "fit", "enter", "leave", "own", "group", "behind", "crop", "link", "mask", "blend",
-        "flipX", "flipY", "off", "pitch",
+        "fit", "enter", "leave", "own", "group", "behind", "crop", "link", "mask", "filter",
+        "chroma", "blend", "flipX", "flipY", "off", "pitch",
     ]) {
         let usual = matches!(
             name,
             "volume" | "scale" | "opacity" | "bright" | "contrast" | "color" | "speed"
         ) && clip[name].as_f64() == Some(1.0)
-            || matches!(name, "x" | "y" | "angle") && clip[name].as_f64() == Some(0.0)
+            || matches!(
+                name,
+                "x" | "y"
+                    | "angle"
+                    | "warmth"
+                    | "tint"
+                    | "highlights"
+                    | "shadows"
+                    | "sharpen"
+                    | "grain"
+                    | "faded"
+                    | "vignette"
+            ) && clip[name].as_f64() == Some(0.0)
             || clip[name] == false
             || name == "blend" && clip[name] == "normal";
         if !clip[name].is_null() && !usual {
@@ -2259,6 +2427,10 @@ mod tests {
                 "Only shake",
             ),
             (
+                json!({"op": "place", "source": {"kind": "theme", "id": "sun"}}),
+                "A theme is one of",
+            ),
+            (
                 json!({"op": "place", "source": {"kind": "theme", "id": "ocean"}, "amount": 1}),
                 "only effects do",
             ),
@@ -2272,6 +2444,65 @@ mod tests {
             assert_eq!(project, before);
         }
     }
+    #[test]
+    fn colors_filters_and_a_mask_that_moves_are_checked() {
+        let (mut project, done) = film();
+        let id = done.made["a"][0].clone();
+        let mut set = |looks: Value| {
+            let mut op = json!({"op": "set", "clip": id});
+            op.as_object_mut()
+                .unwrap()
+                .extend(looks.as_object().unwrap().clone());
+            run(&mut project, &json!([op]), &resolve).map(|_| {
+                project["clips"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|clip| clip["id"] == id.as_str())
+                    .unwrap()
+                    .clone()
+            })
+        };
+        let clip =
+            set(json!({"warmth": 0.3, "vignette": -0.5, "filter": "teal", "chroma": "#00ff00"}))
+                .unwrap();
+        assert_eq!(clip["filter"], json!({"id": "teal", "amount": 0.8}));
+        assert_eq!(clip["chroma"]["strength"], 0.4);
+        let seen = row(&clip);
+        assert_eq!(
+            (&seen["warmth"], &seen["filter"]["id"]),
+            (&json!(0.3), &json!("teal"))
+        );
+        for wrong in [
+            json!({"warmth": 2}),
+            json!({"filter": "sharp"}),
+            json!({"filter": {"id": "teal", "amount": 3}}),
+            json!({"chroma": "green"}),
+            json!({"chroma": {"color": "#00ff00", "spill": 1}}),
+            json!({"keys": {"mask": [[0, {"x": 0.1}]]}}),
+        ] {
+            assert!(set(wrong.clone()).is_err(), "{wrong}");
+        }
+        // A key of a mask holds all of it; what is not said is as the mask of the clip has it.
+        let clip = set(json!({"mask": {"shape": "circle", "w": 0.5}, "keys": {"mask": [[0, {"x": -0.2}], [1, {"x": 0.2, "h": 1}, "line"]]}})).unwrap();
+        assert_eq!(clip["keys"]["mask"][0][1]["w"], 0.5);
+        assert_eq!(clip["keys"]["mask"][1][0], 48000);
+        assert_eq!(clip["keys"]["mask"][1][2], "line");
+        assert!(clip["keys"]["mask"][1][1]["shape"].is_null());
+        assert!(set(json!({"keys": {"mask": [[0, {"shape": "box"}]]}})).is_err());
+        let clip = set(json!({"mask": null})).unwrap();
+        assert!(clip["mask"].is_null() && clip["keys"]["mask"].is_null());
+        // The sound of the videos of a track is switched off with it.
+        let tracks = project["tracks"].as_array().unwrap();
+        let at = tracks
+            .iter()
+            .position(|track| track["kind"] == "picture")
+            .unwrap();
+        let op = json!([{"op": "track", "track": tracks[at]["id"], "mute": true}]);
+        run(&mut project, &op, &resolve).unwrap();
+        assert_eq!(project["tracks"][at]["mute"], true);
+    }
+
     #[test]
     fn marks_eases_the_ground_and_clips_that_are_off() {
         let (mut project, done) = film();
@@ -2343,6 +2574,28 @@ mod tests {
         };
         assert_eq!(words(line("export const EFFECTS = [")), EFFECTS);
         assert_eq!(words(line("export const MASKS = [")), MASKS);
+        let colors = include_str!("../../../../web/project-color.js");
+        let list = colors.split("export const FILTERS = {").nth(1).unwrap();
+        let list = list.split("\n};").next().unwrap();
+        let names: Vec<_> = list
+            .lines()
+            .filter_map(|line| line.trim().split_once(": {"))
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, FILTERS);
+        let list = colors.split("export const ADJUSTED = {").nth(1).unwrap();
+        for part in list.split("};").next().unwrap().split("],") {
+            let Some((name, limits)) = part.trim().split_once(": [") else {
+                continue;
+            };
+            let limits: Vec<f64> = limits
+                .trim_end_matches(&[']', ',', ' ', '\n'][..])
+                .split(", ")
+                .map(|value| value.parse().unwrap())
+                .collect();
+            let (_, low, high) = LOOKS.iter().find(|(field, ..)| *field == name).unwrap();
+            assert!(*low <= limits[0] && *high >= limits[1], "{name}");
+        }
         assert_eq!(words(line("export const BLENDS = [")), CHOICES[3].1);
         // The transitions stand in their groups, whose names have no quotes.
         let joins = include_str!("../../../../web/project-joins.js");
@@ -2351,6 +2604,7 @@ mod tests {
         let model = include_str!("../../../../web/project-edit.js");
         assert!(model.contains(&format!("export const EASES = {:?};", EASES)));
         assert!(model.contains(&format!("export const MOVES = {:?};", MOVES)));
+        assert!(model.contains(&format!("export const WRITES = {:?};", WRITES)));
         assert!(model.contains(&format!("export const LOOPS = {:?};", LOOPS)));
         for (name, width, height) in SHAPES {
             assert!(

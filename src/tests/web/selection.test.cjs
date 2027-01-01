@@ -149,6 +149,22 @@ test('select all covers every listed song and deselect empties the choice', () =
   assert.equal(p.ctx.selectedSongs().length, 0);
 });
 
+test('bulk delete uses the refreshed status of songs that stay selected', async () => {
+  const rows = [row('A'), row('B')];
+  const p = page([{ id: 'A', status: 'running' }, { id: 'B', status: 'paused' }], rows);
+  p.ctx.setSelecting(true);
+  p.elements.get('bulk-select-all').onclick();
+
+  // A finished and B resumed while the library was open.
+  p.ctx.resetRendered();
+  p.ctx.noteRendered({ id: 'A', status: 'complete' });
+  p.ctx.noteRendered({ id: 'B', status: 'running' });
+  p.ctx.syncSelectionUI();
+  assert.equal(p.elements.get('bulk-count').textContent, '2 selected');
+  await p.ctx.bulkDelete();
+  assert.deepEqual(p.deleted, ['A']);
+});
+
 test('bulk delete skips unfinished songs and reports what could not go', async () => {
   const p = page([
     { id: 'A', status: 'complete' }, { id: 'B', status: 'running' }, { id: 'C', status: 'paused' },

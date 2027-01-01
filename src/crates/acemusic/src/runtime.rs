@@ -2,7 +2,7 @@
 //!
 //! Setup never starts models. Environments are keyed by the bundled source revision:
 //! an upgrade cannot replace packages underneath a running inference process.
-use crate::mirrors;
+use crate::{fetch::Cancelled, mirrors};
 use anyhow::{Context, Result, bail};
 use flate2::read::GzDecoder;
 use fs2::FileExt;
@@ -11,7 +11,10 @@ use std::{
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{atomic::AtomicBool, mpsc},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -25,9 +28,59 @@ const UV_VERSION: &str = "0.13.12";
 
 /// Installation location shared by the GUI and terminal, independent of cwd/Conda.
 pub fn root() -> PathBuf {
-    if let Some(path) = env::var_os("ACEMUSIC_RUNTIME_DIR") {
-        return std::path::absolute(&path).unwrap_or_else(|_| PathBuf::from(path));
+    chosen_root().unwrap_or_else(usual_root)
+}
+
+/// The folder named for this process; Setup cannot change it.
+pub fn fixed_root() -> Option<PathBuf> {
+    let path = env::var_os("ACEMUSIC_RUNTIME_DIR").filter(|path| !path.is_empty())?;
+    Some(std::path::absolute(&path).unwrap_or_else(|_| PathBuf::from(path)))
+}
+
+/// The user's own choice, for this process or in Setup.
+fn chosen_root() -> Option<PathBuf> {
+    fixed_root().or_else(|| Some(PathBuf::from(crate::settings::read()["runtime"].as_str()?)))
+}
+
+/// The folder made for the environments in one that holds other things.
+const RUNTIME_FOLDER: &str = "acemusic-runtime";
+/// The longest folder the packages were tried in on Windows: their own paths are long, and
+/// together they may have 259 characters.
+const LONGEST_ROOT: usize = 60;
+
+/// Keep the environments in `folder` from now on, and say which folder that is. What was
+/// installed before stays where it is; the next setup installs into the new folder.
+pub fn choose_root(folder: &Path) -> Result<PathBuf> {
+    let usual = usual_root();
+    let folder = own_folder(&std::path::absolute(folder)?, &usual);
+    let name = folder.to_str().context("Folder name is not Unicode")?;
+    if cfg!(windows) && name.chars().count() > LONGEST_ROOT {
+        bail!("This path is too long for Python packages: {name}");
     }
+    if !writable(&folder) {
+        bail!("ACE Music cannot write to {name}");
+    }
+    let saved = (folder != usual).then_some(name);
+    crate::settings::merge(&serde_json::json!({ "runtime": saved }))?;
+    Ok(folder)
+}
+
+fn own_folder(folder: &Path, usual: &Path) -> PathBuf {
+    let ours = folder == usual || holds_environments(folder);
+    let empty = || fs::read_dir(folder).is_ok_and(|mut files| files.next().is_none());
+    // A drive itself has no name.
+    if ours || (folder.file_name().is_some() && empty()) {
+        return folder.to_owned();
+    }
+    folder.join(RUNTIME_FOLDER)
+}
+
+/// Whether environments were installed in `folder`.
+pub fn holds_environments(folder: &Path) -> bool {
+    folder.join("setup.lock").is_file()
+}
+
+fn usual_root() -> PathBuf {
     let home = env::var_os("HOME")
         .or_else(|| env::var_os("USERPROFILE"))
         .map(PathBuf::from)
@@ -348,7 +401,7 @@ pub fn preferred_python() -> Option<PathBuf> {
 }
 
 /// A profile selects packages, never weights. XL, Turbo and SFT use the
-/// same environment. Only the optional vLLM backend changes the package set.
+/// same environment, and so do vLLM and the Transformers it falls back to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Profile {
     /// Same installation as Flash on Apple silicon, with explicit package checks.
@@ -358,7 +411,6 @@ pub enum Profile {
     Yue2,
     Step10,
     Step15,
-    Step15Vllm,
 }
 
 /// Resolve directory aliases, but preserve the venv identity at the last symlink.
@@ -432,7 +484,6 @@ impl Profile {
             Self::Yue2 => "yue2",
             Self::Step10 => "step10",
             Self::Step15 => "step15",
-            Self::Step15Vllm => "step15-vllm",
         }
     }
 
@@ -487,17 +538,7 @@ impl Profile {
     }
 
     fn managed_at(self, root: &Path) -> Option<PathBuf> {
-        let own = ready_named(&self.base(root), self.revision_dir());
-        if self == Self::Step15 && own.is_none() {
-            // The vLLM profile also installs the full step15 extra. Reuse its
-            // interpreter for Transformers without changing the LM backend.
-            // Keep installs and repairs in the requested profile's own directory.
-            return ready_named(
-                &Self::Step15Vllm.base(root),
-                Self::Step15Vllm.revision_dir(),
-            );
-        }
-        own
+        ready_named(&self.base(root), self.revision_dir())
     }
 
     /// Only consider an explicitly selected interpreter or a verified installation.
@@ -516,13 +557,13 @@ impl Profile {
             .is_some_and(|python| self.has_packages(&python))
     }
 
+    /// What its models cannot run without.
     fn extras(self) -> &'static [&'static str] {
         match self {
             Self::Mlx => &["mlx"],
             Self::Yue2 => &["yue2"],
             Self::Step10 => &["step15", "step10"],
             Self::Step15 => &["step15"],
-            Self::Step15Vllm => &["step15", "vllm"],
             // Flash uses the platform defaults resolved during installation.
             Self::Flash => &[],
             Self::AudioCpp => &["audiocpp"],
@@ -548,7 +589,16 @@ impl Profile {
             .is_ok_and(|out| out.status.success())
     }
 
-    pub fn prepare(self, mut progress: impl FnMut(&str)) -> Result<PathBuf> {
+    pub fn prepare(self, progress: impl FnMut(&str)) -> Result<PathBuf> {
+        self.prepare_until(&AtomicBool::new(false), progress)
+    }
+
+    /// As `prepare`, until `cancel` is set. What arrived is kept for the next time.
+    pub fn prepare_until(
+        self,
+        cancel: &AtomicBool,
+        mut progress: impl FnMut(&str),
+    ) -> Result<PathBuf> {
         if let Some(python) = self.python() {
             if self.has_packages(&python) {
                 return Ok(python);
@@ -562,7 +612,7 @@ impl Profile {
             }
         }
         progress(&format!("Preparing the {} environment…", self.name()));
-        ensure_profile(self, progress)
+        ensure_profile(self, cancel, progress)
     }
 
     pub fn command(self) -> Command {
@@ -656,7 +706,6 @@ impl Launch {
             }
         });
         let profile = match model {
-            crate::addons::STEP_MODEL if options["lm-backend"] == "vllm" => Profile::Step15Vllm,
             crate::addons::STEP_MODEL => Profile::Step15,
             "yue2" => Profile::Yue2,
             crate::addons::STEP10_MODEL => Profile::Step10,
@@ -669,28 +718,10 @@ impl Launch {
                     || options["lm-backend"].as_str().is_some_and(|v| v != "mlx")));
         let executor = if force_torch {
             profile
-        } else if profile == Profile::Step15
-            && options["lm-backend"].is_null()
-            && options["staged"].is_null()
-            && saved["mode"] != "off"
-            && env::var("ACEMUSIC_AUTO_CONFIG").as_deref() != Ok("0")
-            && Self::automatic_vllm()
-        {
-            Profile::Step15Vllm
         } else {
             profile.preferred()
         };
         Self { executor }
-    }
-
-    fn automatic_vllm() -> bool {
-        // Keep explicit device choices and low-memory staging independent of vLLM.
-        cfg!(target_os = "linux")
-            && crate::hardware::detect().gpu().is_some_and(|gpu| {
-                gpu.vendor == "nvidia"
-                    && gpu.free_bytes.unwrap_or(gpu.total_bytes) >= 24 * 1024_u64.pow(3)
-            })
-            && Profile::Step15Vllm.available()
     }
 
     pub fn prepare(&self, progress: impl FnMut(&str)) -> Result<()> {
@@ -750,7 +781,7 @@ pub(crate) fn configure_uv_cache(command: &mut Command, root: &Path) {
     if let Some(cache) = uv_cache_dir(
         root,
         set("UV_CACHE_DIR"),
-        set("ACEMUSIC_RUNTIME_DIR"),
+        chosen_root().is_some(),
         usual_uv_cache().as_deref(),
     ) {
         command.env("UV_CACHE_DIR", cache);
@@ -855,9 +886,28 @@ impl std::fmt::Display for CommandFailed {
 
 impl std::error::Error for CommandFailed {}
 
+/// What a program writes, line by line to its end. A line need not be UTF-8: on Windows paths and
+/// messages can come in the code page of the system. Stopping there would close the pipe, and
+/// programs end when they cannot write.
+pub fn lines(output: impl std::io::Read) -> impl Iterator<Item = String> {
+    BufReader::new(output)
+        .split(b'\n')
+        .map_while(std::io::Result::ok)
+        .map(|line| String::from_utf8_lossy(&line).trim_end_matches('\r').into())
+}
+
 /// Stream both pipes while the child runs, so dependency downloads cannot deadlock
 /// behind a full stderr buffer and the desktop can show the same output as the CLI.
 pub fn run(command: &mut Command, progress: &mut impl FnMut(&str)) -> Result<()> {
+    run_until(command, &AtomicBool::new(false), progress)
+}
+
+/// As `run`, and the program is ended when `cancel` is set.
+pub fn run_until(
+    command: &mut Command,
+    cancel: &AtomicBool,
+    progress: &mut impl FnMut(&str),
+) -> Result<()> {
     quiet_console(command);
     let mut child = command
         .stdin(Stdio::null())
@@ -874,19 +924,24 @@ pub fn run(command: &mut Command, progress: &mut impl FnMut(&str)) -> Result<()>
     for reader in readers {
         let sender = sender.clone();
         thread::spawn(move || {
-            for line in BufReader::new(reader).lines() {
-                match line {
-                    Ok(line) => {
-                        let _ = sender.send(line);
-                    }
-                    Err(_) => break,
-                }
+            for line in lines(reader) {
+                let _ = sender.send(line);
             }
         });
     }
     drop(sender);
     let mut output = std::collections::VecDeque::new();
-    for line in receiver {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Cancelled.into());
+        }
+        let line = match receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(line) => line,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
         progress(&line);
         if output.len() == KEPT_LINES {
             output.pop_front();
@@ -1140,6 +1195,7 @@ fn did_not_arrive(error: &anyhow::Error) -> bool {
 /// change one. Afterwards it is what was published: a later version compares it with its own.
 fn from_best_source(
     lock: &Path,
+    cancel: &AtomicBool,
     progress: &mut impl FnMut(&str),
     mut uv: impl FnMut(usize) -> Command,
 ) -> Result<()> {
@@ -1158,7 +1214,7 @@ fn from_best_source(
             text = text.replace(official, mirror);
         }
         fs::write(lock, text)?;
-        let result = run(&mut uv(turn), progress);
+        let result = run_until(&mut uv(turn), cancel, progress);
         turn += 1;
         match result {
             Err(error) if turn < turns && did_not_arrive(&error) => {
@@ -1202,6 +1258,14 @@ const ROCM_PYTHON: &str = "3.14";
 const MANUAL_ROCM: &str = "Installing the ROCm environment failed. Run setup again to retry, or \
      prepare the environment by hand as the AMD GPU section of docs/INSTALL.md shows and point \
      ACEMUSIC_PYTHON at its interpreter; the program then uses it and skips setup";
+
+/// The same failure with that hint, unless somebody stopped the installation.
+fn with_rocm_help(result: Result<()>) -> Result<()> {
+    result.map_err(|error| match error.is::<Cancelled>() {
+        true => error,
+        false => error.context(MANUAL_ROCM),
+    })
+}
 
 /// Whether setup prepares the ROCm environment instead of the locked CUDA one.
 fn rocm_setup(os: &str, vendor: Option<&str>) -> bool {
@@ -1316,7 +1380,7 @@ fn refuse_musa(name: Option<&str>) -> Result<()> {
 
 /// Explicit base setup stays independent of all downloaded model directories.
 pub fn ensure(progress: impl FnMut(&str)) -> Result<PathBuf> {
-    ensure_profile(Profile::Flash, progress)
+    ensure_profile(Profile::Flash, &AtomicBool::new(false), progress)
 }
 
 /// Only successful installs are reusable. A failed or interrupted setup is retried.
@@ -1333,7 +1397,11 @@ fn publish(directory: &Path, revision: &Path) -> Result<()> {
     Ok(())
 }
 
-fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<PathBuf> {
+fn ensure_profile(
+    profile: Profile,
+    cancel: &AtomicBool,
+    mut progress: impl FnMut(&str),
+) -> Result<PathBuf> {
     let root = root();
     let base = profile.base(&root);
     let platform = extras(env::consts::OS, env::consts::ARCH)?;
@@ -1345,14 +1413,14 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
         refuse_cuda_for_amd(env::consts::OS, vendor)?;
     }
     let rocm = profile != Profile::AudioCpp && rocm_setup(env::consts::OS, vendor);
-    if profile == Profile::Step15Vllm && cfg!(target_os = "macos") {
-        bail!("ACE-Step vLLM requires a supported GPU. Use Transformers on Apple silicon.");
+    let mut extras = profile.extras().to_vec();
+    match profile {
+        Profile::Flash => extras = platform,
+        // Their language models write in the same vLLM as Flash's. An environment somebody
+        // prepared without it still works: PyTorch then writes, more slowly.
+        Profile::Yue2 | Profile::Step15 if platform.contains(&"vllm") => extras.push("vllm"),
+        _ => {}
     }
-    let mut extras = if profile == Profile::Flash {
-        platform
-    } else {
-        profile.extras().to_vec()
-    };
     // Once the singing model has been installed, every environment the engine can run in
     // keeps its Mandarin reader.
     if singing_marker(&root).is_file() {
@@ -1379,7 +1447,8 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
     if rocm {
         require_c_compiler()?;
     }
-    fs::create_dir_all(&root)?;
+    fs::create_dir_all(&root)
+        .with_context(|| format!("ACE Music cannot write to {}", root.display()))?;
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -1489,19 +1558,19 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
         .env("UV_PYTHON_INSTALL_DIR", root.join("python"))
         .env("UV_PYTHON_DOWNLOADS", "automatic");
         python_mirror(&mut venv, 0);
-        run(&mut venv, &mut progress)?;
+        run_until(&mut venv, cancel, &mut progress)?;
         let mut vllm = Command::new(&uv);
         isolate(&mut vllm);
         configure_uv_cache(&mut vllm, &root);
         vllm.args(["pip", "install", "--python"])
             .arg(interpreter(&venv_path))
             .args([ROCM_VLLM, "--extra-index-url", ROCM_VLLM_INDEX]);
-        run(&mut vllm, &mut progress).context(MANUAL_ROCM)?;
+        with_rocm_help(run_until(&mut vllm, cancel, &mut progress))?;
     }
     progress(&format!(
         "Preparing Python {python_version} and the inference dependencies…"
     ));
-    let synced = from_best_source(&project.join("uv.lock"), &mut progress, |turn| {
+    let synced = from_best_source(&project.join("uv.lock"), cancel, &mut progress, |turn| {
         let mut sync = Command::new(&uv);
         isolate(&mut sync);
         managed_python(&mut sync);
@@ -1547,7 +1616,7 @@ fn ensure_profile(profile: Profile, mut progress: impl FnMut(&str)) -> Result<Pa
         sync
     });
     if rocm {
-        synced.context(MANUAL_ROCM)?;
+        with_rocm_help(synced)?;
     } else {
         synced?;
     }
@@ -1571,11 +1640,17 @@ fn singing_marker(root: &Path) -> PathBuf {
     root.join("extras").join(SINGING)
 }
 
+/// Written once every environment there is has the package. The other marker alone says only that
+/// it was wanted: the download may have failed.
+fn singing_done(root: &Path) -> PathBuf {
+    root.join("extras").join("singing-installed")
+}
+
 /// Prepare singing synthesis when its model is installed rather than for everyone: add
 /// pypinyin to each managed environment that is already installed, and mark the runtime so
 /// that environments set up later include it. An explicitly chosen interpreter
 /// (`ACEMUSIC_PYTHON`, a checkout) is left to its owner.
-pub fn add_singing(mut progress: impl FnMut(&str)) -> Result<()> {
+pub fn add_singing(cancel: &AtomicBool, mut progress: impl FnMut(&str)) -> Result<()> {
     let root = root();
     fs::create_dir_all(singing_marker(&root).parent().unwrap())?;
     fs::write(singing_marker(&root), SINGING_PACKAGE)?;
@@ -1586,7 +1661,6 @@ pub fn add_singing(mut progress: impl FnMut(&str)) -> Result<()> {
         Profile::Yue2,
         Profile::Step10,
         Profile::Step15,
-        Profile::Step15Vllm,
     ] {
         let Some(python) = ready_named(&profile.base(&root), profile.revision_dir()) else {
             continue;
@@ -1611,15 +1685,16 @@ pub fn add_singing(mut progress: impl FnMut(&str)) -> Result<()> {
             .arg(&python)
             .arg(SINGING_PACKAGE);
         package_mirror(&mut install);
-        run(&mut install, &mut progress)?;
+        run_until(&mut install, cancel, &mut progress)?;
         done.push(python);
     }
+    fs::write(singing_done(&root), SINGING_PACKAGE)?;
     Ok(())
 }
 
 /// Whether singing synthesis was prepared, so the service need not check again.
 pub fn singing_ready() -> bool {
-    singing_marker(&root()).is_file()
+    singing_done(&root()).is_file()
 }
 
 fn has_module(python: &Path, name: &str) -> bool {
@@ -1701,6 +1776,34 @@ fn validate_python(python: &Path, directory: &Path, extras: &[&str]) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_line_that_is_not_utf8_does_not_end_the_log() {
+        let mut said = Vec::new();
+        let mut shell = Command::new("sh");
+        shell.args(["-c", r"printf 'first\n\377 second\r\nthird'"]);
+        run(&mut shell, &mut |line| said.push(line.to_owned())).unwrap();
+        assert_eq!(said, ["first", "\u{fffd} second", "third"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_installation_ends_when_it_is_cancelled() {
+        let cancel = AtomicBool::new(false);
+        let since = std::time::Instant::now();
+        let mut shell = Command::new("sh");
+        shell.args(["-c", "echo begun; exec sleep 30"]);
+        let error = run_until(&mut shell, &cancel, &mut |line| {
+            assert_eq!(line, "begun");
+            cancel.store(true, Ordering::Relaxed);
+        })
+        .unwrap_err();
+        assert!(error.is::<Cancelled>(), "{error:#}");
+        assert!(since.elapsed() < Duration::from_secs(10));
+        // What somebody stopped is not explained as an installation that failed.
+        assert!(with_rocm_help(Err(error)).unwrap_err().is::<Cancelled>());
+    }
 
     #[test]
     fn only_the_version_of_ace_music_may_differ() {
@@ -1931,7 +2034,7 @@ mod tests {
             ),
             (json!({"model":"ace-step-1.0"}), Profile::Step10.preferred()),
             (json!({"model":"yue2", "audio-device":"cpu"}), Profile::Yue2),
-            (json!({"lm-backend":"vllm"}), Profile::Step15Vllm),
+            (json!({"lm-backend":"vllm"}), Profile::Step15),
             (json!({"model":"flash"}), Profile::Flash),
             (json!({"commands":"custom"}), Profile::Flash),
             (json!({"model":"yue2"}), Profile::Yue2.preferred()),
@@ -1957,7 +2060,7 @@ mod tests {
     }
 
     #[test]
-    fn step15_reuses_only_a_verified_vllm_environment_and_prefers_its_own() {
+    fn a_model_uses_only_a_verified_environment_of_its_own() {
         let root = env::temp_dir().join(uuid::Uuid::new_v4().to_string());
         let prepare = |profile: Profile, revision: &str| {
             let base = profile.base(&root);
@@ -1968,14 +2071,11 @@ mod tests {
             fs::write(directory.join("ready"), revision).unwrap();
             python
         };
-        prepare(Profile::Step15Vllm, "outdated");
+        prepare(Profile::Step15, "outdated");
         assert_eq!(Profile::Step15.managed_at(&root), None);
-        let vllm = prepare(Profile::Step15Vllm, REVISION);
-        assert_eq!(Profile::Step15.managed_at(&root).as_ref(), Some(&vllm));
-        assert_eq!(Profile::Yue2.managed_at(&root), None);
         let step = prepare(Profile::Step15, REVISION);
         assert_eq!(Profile::Step15.managed_at(&root), Some(step));
-        assert_eq!(Profile::Step15Vllm.managed_at(&root), Some(vllm));
+        assert_eq!(Profile::Yue2.managed_at(&root), None);
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -1987,13 +2087,14 @@ mod tests {
         // minus 12, kept for an 8.3 name) unless long paths are enabled.
         // The longest packaged file sits 17 characters under that directory.
         let root = Path::new(r"C:\Users\ABCDEFGHIJKLMNOPQRST\AppData\Local\acemusic\runtime");
-        let profile = Profile::Step15Vllm;
+        assert_eq!(root.as_os_str().len(), LONGEST_ROOT);
+        let profile = Profile::Step15;
         assert_eq!(Profile::Flash.base(root), root);
         assert_eq!(Profile::Flash.revision_dir(), REVISION);
         assert!(
             profile
                 .base(root)
-                .ends_with(Path::new("profiles").join("cuda").join("step15-vllm")),
+                .ends_with(Path::new("profiles").join("cuda").join("step15")),
             "{}",
             profile.base(root).display()
         );
@@ -2144,6 +2245,25 @@ mod tests {
         // It never brings the accelerator packages of another model with it.
         let executor = Launch::resolve(&api, &json!({})).executor;
         assert!(matches!(executor, Profile::Flash | Profile::AudioCpp));
+    }
+
+    #[test]
+    fn the_environments_get_a_folder_of_their_own() {
+        let folder = env::temp_dir().join(format!("acemusic-root-{}", uuid::Uuid::new_v4()));
+        let usual = folder.join("usual");
+        fs::create_dir_all(&folder).unwrap();
+        assert_eq!(own_folder(&folder, &usual), folder);
+        fs::write(folder.join("holiday.jpg"), "").unwrap();
+        let own = folder.join(RUNTIME_FOLDER);
+        assert_eq!(own_folder(&folder, &usual), own);
+        // Choosing it again does not make a folder in the folder.
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("setup.lock"), "").unwrap();
+        assert_eq!(own_folder(&own, &usual), own);
+        assert_eq!(own_folder(&usual, &usual), usual);
+        let drive = folder.ancestors().last().unwrap();
+        assert_eq!(own_folder(drive, &usual), drive.join(RUNTIME_FOLDER));
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

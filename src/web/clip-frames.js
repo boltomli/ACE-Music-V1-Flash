@@ -5,16 +5,19 @@ import {t} from "/i18n.js";
 
 const MOST = 8, SIDE = 720;
 
-/** A picture file as the service takes it: a JPEG as large as a clip. */
-async function clipSized(file) {
-  const picture = await createImageBitmap(file), scale = SIDE / Math.min(picture.width, picture.height);
+/** A picture file as the service takes it: a JPEG, `scaled` by what its sides ask for. */
+export async function asJpeg(file, scaled) {
+  const picture = await createImageBitmap(file), scale = scaled(picture);
   const canvas = Object.assign(document.createElement("canvas"), {width: Math.round(picture.width * scale), height: Math.round(picture.height * scale)});
   const brush = canvas.getContext("2d");
   brush.fillStyle = "#fff";          // what is transparent in it
   brush.fillRect(0, 0, canvas.width, canvas.height);
   brush.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  picture.close();
   return canvas.toDataURL("image/jpeg", .9);
 }
+/** As large as a clip. */
+const clipSized = (file) => asJpeg(file, ({width, height}) => SIDE / Math.min(width, height));
 
 export class ClipFrames {
   constructor(box, {problem}) {
