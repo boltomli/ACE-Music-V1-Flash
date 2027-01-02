@@ -27,6 +27,18 @@ the gateway trusts its listeners like the service trusts loopback, so bind it ca
 
     python3 capability-serve.py --listen 0.0.0.0:23766 --upstream 127.0.0.1:23765
 
+With `--chain` the gateway becomes the middle of one entry: it answers
+`/api/capabilities/*` itself and forwards everything else to the service byte for
+byte, with the same head rewriting lan-serve.py does (the service takes only
+loopback names in `Host`). Point lan-serve at this port and a single LAN entry
+carries the page, the gateway and the service together:
+
+    python3 capability-serve.py --listen 127.0.0.1:23768 --upstream 127.0.0.1:23765 --chain
+    python3 lan-serve.py --listen auto:23767 --upstream 127.0.0.1:23768
+
+Through that entry an outside project sends its Bearer token along with the
+lan-serve login cookie, the way it already does for any other `/api/` call.
+
 The token never goes into a URL or query; put TLS in front when crossing a network.
 """
 
@@ -36,6 +48,8 @@ import hmac
 import json
 import os
 import re
+import socket
+import socketserver
 import sys
 import threading
 import time
@@ -43,7 +57,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -713,137 +726,353 @@ def byte_range(header, whole):
     return (first, min(last, second if second is not None else last))
 
 
-class Handler(BaseHTTPRequestHandler):
-    gateway = None  # set in main
-    protocol_version = "HTTP/1.1"
 
-    def log_message(self, fmt, *args):
-        pass
+REASONS = {200: "OK", 202: "Accepted", 206: "Partial Content", 400: "Bad Request",
+           401: "Unauthorized", 404: "Not Found", 409: "Conflict",
+           413: "Payload Too Large", 502: "Bad Gateway", 503: "Service Unavailable"}
+JSON_TYPE = ("Content-Type", "application/json; charset=utf-8")
 
-    # -- replies -----------------------------------------------------------
 
-    def send_json(self, status, value, extra_headers=None):
-        body = json.dumps(value, ensure_ascii=False).encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        for name, value in (extra_headers or {}).items():
-            self.send_header(name, value)
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+def authenticated(fields, token):
+    header = fields.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return False
+    return hmac.compare_digest(header[len("bearer "):].strip(), token)
 
-    def read_body(self):
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > 8 << 20:
-            raise Refused("request too large", 413)
-        return self.rfile.read(length)
 
-    # -- routing -------------------------------------------------------------
+def route_request(gateway, method, path, fields, body):
+    """One request to the gateway's own routes.
 
-    def do_GET(self):
-        self.route("GET")
+    Returns (status, headers, payload, stream); stream is (file, start, end) when
+    the answer is a piece of a job's file, and payload is then empty.
+    """
+    parsed = urllib.parse.urlparse(path)
+    query = urllib.parse.parse_qs(parsed.query)
 
-    def do_POST(self):
-        self.route("POST")
+    def ok(status, value, extra=()):
+        payload = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        return status, [JSON_TYPE, *extra], payload, None
 
-    def do_HEAD(self):
-        self.route("GET")
-
-    def route(self, method):
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-        query = urllib.parse.parse_qs(parsed.query)
-        try:
-            if not (path == "/api/capabilities" or path.startswith("/api/capabilities/")):
-                raise Refused("Not found", 404)
-            if self.gateway.token and not self.authenticated():
-                raise Refused("token required", 401)
-            if method == "GET" and path == "/api/capabilities":
-                return self.send_json(200, self.gateway.catalog_view())
-            if method == "POST" and path == "/api/capabilities/jobs":
-                data = json.loads(self.read_body() or b"{}")
-                job = self.gateway.submit(data)
-                return self.send_json(202, job)
-            rest = path[len("/api/capabilities/jobs/"):] if path.startswith(
-                "/api/capabilities/jobs/") else None
-            if rest is not None:
-                job_id, _, action = rest.partition("/")
-                if not re.fullmatch(r"[0-9a-f]{32}", job_id):
-                    raise Refused("Not found", 404)
-                job = self.gateway.store.load(job_id)
-                if job is None:
-                    raise Refused("No job " + job_id, 404)
-                if method == "GET" and not action:
-                    return self.send_json(200, self.gateway.public(job))
-                if method == "GET" and action == "events":
-                    since = int((query.get("since") or ["0"])[0])
-                    events = self.gateway.store.events(job_id, max(0, since))
-                    return self.send_json(200, {"events": events, "status": job["status"]})
-                if method == "POST" and action == "cancel":
-                    self.read_body()
-                    job = self.gateway.cancel(job_id)
-                    return self.send_json(200, self.gateway.public(job))
-                if method == "GET" and action == "file":
-                    return self.serve_file(job, (query.get("name") or [""])[0])
+    try:
+        if not (parsed.path == "/api/capabilities"
+                or parsed.path.startswith("/api/capabilities/")):
             raise Refused("Not found", 404)
+        if gateway.token and not authenticated(fields, gateway.token):
+            raise Refused("token required", 401)
+        if method == "GET" and parsed.path == "/api/capabilities":
+            return ok(200, gateway.catalog_view())
+        if method == "POST" and parsed.path == "/api/capabilities/jobs":
+            data = json.loads(body or b"{}")
+            return ok(202, gateway.submit(data))
+        if parsed.path.startswith("/api/capabilities/jobs/"):
+            job_id, _, action = parsed.path[len("/api/capabilities/jobs/"):].partition("/")
+            if not re.fullmatch(r"[0-9a-f]{32}", job_id):
+                raise Refused("Not found", 404)
+            job = gateway.store.load(job_id)
+            if job is None:
+                raise Refused("No job " + job_id, 404)
+            if method == "GET" and not action:
+                return ok(200, gateway.public(job))
+            if method == "GET" and action == "events":
+                since = int((query.get("since") or ["0"])[0])
+                events = gateway.store.events(job_id, max(0, since))
+                return ok(200, {"events": events, "status": job["status"]})
+            if method == "POST" and action == "cancel":
+                return ok(200, gateway.public(gateway.cancel(job_id)))
+            if method == "GET" and action == "file":
+                return file_answer(gateway, job, (query.get("name") or [""])[0],
+                                   fields.get("range", ""))
+        raise Refused("Not found", 404)
+    except Refused as error:
+        payload = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
+        return error.status, [JSON_TYPE], payload, None
+    except json.JSONDecodeError:
+        payload = json.dumps({"error": "the body is not JSON"}).encode("utf-8")
+        return 400, [JSON_TYPE], payload, None
+
+
+def file_answer(gateway, job, name, range_header):
+    files = [entry["name"] for entry in (job.get("result") or {}).get("files", [])]
+    if name not in files:
+        raise Refused(f"'{name}' is not one of this job's files", 400)
+    path = gateway.store.folder(job["id"]) / "files" / Path(name).name
+    if not path.is_file():
+        raise Refused("The file is gone", 404)
+    size = path.stat().st_size
+    media = MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    start, end, status = 0, size - 1, 200
+    if range_header:
+        found = byte_range(range_header, size)
+        if found is not None:  # an unusable Range is answered with the whole file
+            start, end = found
+            status = 206
+    headers = [("Content-Type", media), ("Accept-Ranges", "bytes")]
+    if status == 206:
+        headers.append(("Content-Range", f"bytes {start}-{end}/{size}"))
+    return status, headers, b"", (str(path), start, end)
+
+
+# -- the raw socket side: answering, and forwarding byte for byte ------------
+
+
+def read_head(sock):
+    data = b""
+    while b"\r\n\r\n" not in data:
+        chunk = sock.recv(65536)
+        if not chunk:
+            return b"", b""
+        data += chunk
+        if len(data) > 1 << 20:
+            return b"", b""
+    head, _, rest = data.partition(b"\r\n\r\n")
+    return head, rest
+
+
+def head_fields(head):
+    fields = {}
+    for line in head.split(b"\r\n")[1:]:
+        name, _, value = line.partition(b":")
+        if value:
+            fields[name.decode("latin-1").strip().lower()] = value.decode("latin-1").strip()
+    return fields
+
+
+def rewrite_request_head(head, host, port):
+    """The request head as the service should see it, as lan-serve.py rewrites it.
+
+    The service takes only loopback names in `Host`, so the forwarder says it is
+    the loopback address it talks to; a request that changes something also needs
+    an `Origin` that matches that name.
+    """
+    authority = f"{host}:{port}"
+    lines = head.split(b"\r\n")
+    kept = [lines[0]]
+    for line in lines[1:]:
+        name = line.split(b":", 1)[0].strip().lower()
+        if name == b"connection":
+            continue
+        if name == b"host":
+            kept.append(f"Host: {authority}".encode("latin-1"))
+            continue
+        if name == b"origin":
+            kept.append(f"Origin: http://{authority}".encode("latin-1"))
+            continue
+        kept.append(line)
+    kept.append(b"Connection: close")
+    return b"\r\n".join(kept)
+
+
+def read_body(sock, fields, rest):
+    """The request body, whole, from what is left of the connection."""
+    length = fields.get("content-length", "")
+    chunked = "chunked" in fields.get("transfer-encoding", "").lower()
+    if not length and not chunked:
+        return rest
+    wanted = int(length) if length else 0
+    if len(rest) > 8 << 20:
+        raise Refused("request too large", 413)
+    body = rest
+    while True:
+        if not chunked and len(body) >= wanted:
+            return body
+        if chunked and chunked_done(body):
+            return unchunk(body)
+        sock.settimeout(120)
+        chunk = sock.recv(65536)
+        if not chunk:
+            return body
+        body += chunk
+        if len(body) > 64 << 20:
+            raise Refused("request too large", 413)
+
+
+def chunked_done(body):
+    """Whether a chunked body has its final zero-size chunk."""
+    pos = 0
+    while True:
+        end = body.find(b"\r\n", pos)
+        if end < 0:
+            return False
+        try:
+            size = int(body[pos:end].split(b";")[0] or b"0", 16)
+        except ValueError:
+            return True
+        if size == 0:
+            return True
+        pos = end + 2 + size + 2
+        if pos > len(body):
+            return False
+
+
+def unchunk(body):
+    out = b""
+    pos = 0
+    while True:
+        end = body.find(b"\r\n", pos)
+        if end < 0:
+            return out
+        try:
+            size = int(body[pos:end].split(b";")[0] or b"0", 16)
+        except ValueError:
+            return out
+        if size == 0:
+            return out
+        out += body[end + 2:end + 2 + size]
+        pos = end + 2 + size + 2
+
+
+def write_response(conn, status, headers, payload, stream=None, head_only=False):
+    length = (stream[2] - stream[1] + 1) if stream else len(payload)
+    lines = [f"HTTP/1.1 {status} {REASONS.get(status, 'OK')}"]
+    lines += [f"{name}: {value}" for name, value in headers]
+    lines.append(f"Content-Length: {length}")
+    lines.append("Cache-Control: no-store")
+    lines.append("Connection: close")
+    conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
+    if head_only:
+        return
+    if not stream:
+        if payload:
+            conn.sendall(payload)
+        return
+    file, start, end = stream
+    with open(file, "rb") as handle:
+        handle.seek(start)
+        remaining = end - start + 1
+        while remaining > 0:
+            chunk = handle.read(min(65536, remaining))
+            if not chunk:
+                break
+            conn.sendall(chunk)
+            remaining -= len(chunk)
+
+
+def send_request(client, upstream, head, rest):
+    """The request, head and body, to the other side. True when the body is done."""
+    fields = head_fields(head)
+    length = fields.get("content-length", "")
+    chunked = "chunked" in fields.get("transfer-encoding", "").lower()
+    upstream.sendall(head + b"\r\n\r\n" + rest)
+    if not length and not chunked:
+        return True
+    wanted = int(length) if length else 0
+    sent = len(rest)
+    if length and sent >= wanted:
+        return True
+    body = rest
+    while True:
+        client.settimeout(60)
+        data = client.recv(65536)
+        if not data:
+            return False
+        upstream.sendall(data)
+        sent += len(data)
+        if length and sent >= wanted:
+            return True
+        if chunked:
+            body += data
+            if chunked_done(body):
+                return True
+
+
+def send_response(client, upstream):
+    """The answer of the service, back to the caller."""
+    upstream.settimeout(120)
+    head, rest = read_head(upstream)
+    if not head:
+        return
+    while head.split(b"\r\n")[0].split(b" ")[1:2] == [b"100"]:
+        head, rest = read_head(upstream)
+        if not head:
+            return
+    lines = head.split(b"\r\n")
+    kept = [lines[0]] + [line for line in lines[1:]
+                         if not line.lower().startswith(b"connection:")]
+    kept.append(b"Connection: close")
+    client.sendall(b"\r\n".join(kept) + b"\r\n\r\n" + rest)
+    fields = head_fields(head)
+    wanted = int(fields.get("content-length", "") or 0)
+    sent = len(rest)
+    upstream.settimeout(None)
+    while True:
+        if wanted and sent >= wanted:
+            return
+        data = upstream.recv(65536)
+        if not data:
+            return
+        client.sendall(data)
+        sent += len(data)
+
+
+def forward(conn, head, rest, host, port):
+    """The request to the service, and its answer back, byte for byte."""
+    try:
+        upstream = socket.create_connection((host, port), timeout=10)
+    except OSError as error:
+        payload = str(error).encode("utf-8")
+        return write_response(conn, 502, [("Content-Type", "text/plain; charset=utf-8")],
+                              payload)
+    upstream.settimeout(None)
+    conn.settimeout(None)
+    try:
+        send_request(conn, upstream, rewrite_request_head(head, host, port), rest)
+        send_response(conn, upstream)
+    except OSError:
+        pass
+    finally:
+        for sock in (conn, upstream):
+            try:
+                sock.close()
+            except OSError:
+                pass
+
+
+class ConnectionHandler(socketserver.BaseRequestHandler):
+    def handle(self):
+        server = self.server
+        conn = self.request
+        try:
+            conn.settimeout(60)
+            head, rest = read_head(conn)
+            if not head:
+                return
+            words = head.split(b"\r\n")[0].decode("latin-1", "replace").split()
+            method = words[0] if words else ""
+            path = words[1] if len(words) > 1 else "/"
+            if path.split("?", 1)[0].startswith("/api/capabilities"):
+                self.local(server.gateway, method, path, head, rest)
+            elif server.chain:
+                forward(conn, head, rest, *server.chain)
+            else:
+                payload = json.dumps({"error": "Not found"}).encode("utf-8")
+                write_response(conn, 404, [JSON_TYPE], payload,
+                               head_only=method == "HEAD")
         except Refused as error:
-            return self.send_json(error.status, {"error": str(error)})
-        except json.JSONDecodeError:
-            return self.send_json(400, {"error": "the body is not JSON"})
+            try:
+                payload = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
+                write_response(conn, error.status, [JSON_TYPE], payload)
+            except OSError:
+                pass
         except (BrokenPipeError, ConnectionResetError):
             pass
-
-    def authenticated(self):
-        header = self.headers.get("Authorization") or ""
-        if not header.lower().startswith("bearer "):
-            return False
-        # A plain comparison is fine for a demo token; production wants a constant-time one.
-        return hmac.compare_digest(header[len("bearer "):].strip(), self.gateway.token)
-
-    def serve_file(self, job, name):
-        files = [entry["name"] for entry in (job.get("result") or {}).get("files", [])]
-        if name not in files:
-            raise Refused(f"'{name}' is not one of this job's files", 400)
-        path = self.gateway.store.folder(job["id"]) / "files" / Path(name).name
-        if not path.is_file():
-            raise Refused("The file is gone", 404)
-        size = path.stat().st_size
-        media = MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream")
-        start, end = 0, size - 1
-        status = 200
-        header = self.headers.get("Range")
-        if header:
-            found = byte_range(header, size)
-            if found is None:
-                # Answered with the whole file, like the service does.
+        finally:
+            try:
+                conn.close()
+            except OSError:
                 pass
-            else:
-                start, end = found
-                status = 206
-        self.send_response(status)
-        self.send_header("Content-Type", media)
-        self.send_header("Content-Length", str(end - start + 1))
-        self.send_header("Accept-Ranges", "bytes")
-        if status == 206:
-            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        if self.command == "HEAD":
-            return
-        with open(path, "rb") as handle:
-            handle.seek(start)
-            remaining = end - start + 1
-            while remaining > 0:
-                chunk = handle.read(min(65536, remaining))
-                if not chunk:
-                    break
-                try:
-                    self.wfile.write(chunk)
-                except (BrokenPipeError, ConnectionResetError):
-                    return
-                remaining -= len(chunk)
+
+    def local(self, gateway, method, path, head, rest):
+        fields = head_fields(head)
+        body = read_body(self.request, fields, rest)
+        status, headers, payload, stream = route_request(
+            gateway, "GET" if method == "HEAD" else method, path, fields, body)
+        write_response(self.request, status, headers, payload, stream,
+                       head_only=method == "HEAD")
+
+
+class Listener(socketserver.ThreadingTCPServer):
+    daemon_threads = True
+    allow_reuse_address = True
 
 
 def public(job):
@@ -897,6 +1126,10 @@ def main():
                         help="where jobs are kept (default outputs/capabilities)")
     parser.add_argument("--token", default=None,
                         help="Bearer token; ACEMUSIC_CAP_TOKEN wins when both are set")
+    parser.add_argument("--chain", action="store_true",
+                        help="forward everything that is not /api/capabilities/* to "
+                             "--upstream byte for byte, so one lan-serve entry can "
+                             "chain the page, this gateway and the service together")
     args = parser.parse_args()
 
     token = os.environ.get("ACEMUSIC_CAP_TOKEN") or args.token
@@ -910,17 +1143,20 @@ def main():
         return 2
     if not upstream.startswith(("http://", "https://")):
         upstream = "http://" + upstream
+    parsed = urllib.parse.urlparse(upstream)
     store = Path(args.store or "outputs/capabilities")
 
     gateway = Gateway(args, Store(store), Upstream(upstream), token,
                       int(args.listen.rsplit(":", 1)[1]))
-    Handler.gateway = gateway
     gateway.start()
 
     host, _, port = args.listen.rpartition(":")
-    server = ThreadingHTTPServer((host or "127.0.0.1", int(port)), Handler)
-    print(f"capability gateway at {args.listen}; jobs in {store}; upstream {upstream}",
-          file=sys.stderr)
+    chain = (parsed.hostname or "127.0.0.1", parsed.port or 80) if args.chain else None
+    server = Listener((host or "127.0.0.1", int(port)), ConnectionHandler)
+    server.gateway = gateway
+    server.chain = chain
+    print(f"capability gateway at {args.listen}; jobs in {store}; upstream {upstream}"
+          + ("; chaining everything else" if chain else ""), file=sys.stderr)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

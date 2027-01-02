@@ -48,6 +48,8 @@ class FakeService:
     def __init__(self):
         self.projects = {}
         self.sessions = {}
+        self.requests = []  # what the forwarded side saw, for the chain tests
+        self.lock = threading.Lock()
         self.windows = []  # (begun, ended) of each make, to prove serial running
         self.order_texts = []  # the text of every make, in the order they arrived
         self.window_lock = threading.Lock()
@@ -74,6 +76,25 @@ class FakeService:
     def stop(self):
         self.server.shutdown()
         self.server.server_close()
+
+    def record(self, method, path, headers, body):
+        with self.lock:
+            self.requests.append({
+                "method": method, "path": path,
+                "host": headers.get("Host"),
+                "x_test": headers.get("X-Test"),
+                "cookie": headers.get("Cookie"),
+                "origin": headers.get("Origin"),
+                "authorization": headers.get("Authorization"),
+                "body": body.decode("latin-1", "replace")})
+
+    def echo(self, path, headers, body):
+        """What a forwarded request looked like, so the chain tests can check it."""
+        return {"echo": path, "host": headers.get("Host"),
+                "x_test": headers.get("X-Test"), "cookie": headers.get("Cookie"),
+                "origin": headers.get("Origin"),
+                "authorization": headers.get("Authorization"),
+                "body": body.decode("latin-1", "replace")}
 
     def handler_factory(self):
         fake = self
@@ -108,6 +129,7 @@ class FakeService:
 
             def do_GET(self):
                 path, _, query = self.path.partition("?")
+                fake.record("GET", self.path, self.headers, b"")
                 if path == "/api/pictures":
                     return self.send(200, fake.pictures)
                 parts = path.strip("/").split("/")
@@ -140,12 +162,13 @@ class FakeService:
                         return self.raw(200, b"FAKE-FLAC-BYTES", "audio/flac")
                     return self.send(200, {"id": parts[2], "status": session["status"],
                                            "options": {}, "song": {}})
-                return self.send(404, {"error": "not found"})
+                return self.send(200, fake.echo(self.path, self.headers, b""))
 
             def do_POST(self):
                 path, _, query = self.path.partition("?")
                 parts = path.strip("/").split("/")
                 raw = self.body()
+                fake.record("POST", self.path, self.headers, raw)
                 # The media upload carries raw bytes, not JSON; everything else is JSON.
                 is_media = (parts[:2] == ["api", "projects"] and len(parts) >= 4
                             and parts[3] == "media")
@@ -186,7 +209,7 @@ class FakeService:
                     threading.Thread(target=fake.sing, args=(sid,), daemon=True).start()
                     return self.send(200, {"id": sid, "status": "queued",
                                            "batch": [sid]})
-                return self.send(404, {"error": "not found"})
+                return self.send(200, fake.echo(self.path, self.headers, raw))
 
         return Handler
 
@@ -252,10 +275,11 @@ class FakeService:
 
 
 class Gateway:
-    def __init__(self, upstream, store, token=TOKEN):
+    def __init__(self, upstream, store, token=TOKEN, chain=False):
         self.upstream = upstream
         self.store = str(store)
         self.token = token
+        self.chain = chain
         self.port = free_port()
         self.proc = None
 
@@ -263,12 +287,14 @@ class Gateway:
         env = os.environ.copy()
         if self.token:
             env["ACEMUSIC_CAP_TOKEN"] = self.token
+        command = [sys.executable, str(SCRIPT),
+                   "--listen", f"127.0.0.1:{self.port}",
+                   "--upstream", f"127.0.0.1:{self.upstream.port}",
+                   "--store", self.store]
+        if self.chain:
+            command.append("--chain")
         self.proc = subprocess.Popen(
-            [sys.executable, str(SCRIPT),
-             "--listen", f"127.0.0.1:{self.port}",
-             "--upstream", f"127.0.0.1:{self.upstream.port}",
-             "--store", self.store],
-            env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.time() + 10
         while time.time() < deadline:
             try:
@@ -383,6 +409,51 @@ class CapabilityGatewayTests(unittest.TestCase):
         gateway.start()
         self.addCleanup(gateway.stop)
         return gateway
+
+    # -- the unified entry: --chain forwards everything else -------------------
+
+    def test_chain_forwards_other_routes(self):
+        gateway = self.gateway(chain=True)
+        # A request that is not /api/capabilities/* is relayed to the service, with
+        # the Host rewritten to the loopback address the service talks to.
+        status, value, _ = gateway.call("GET", "/api/info",
+                                        headers={"X-Test": "relay"})
+        self.assertEqual(status, 200)
+        self.assertEqual(value["echo"], "/api/info")
+        self.assertEqual(value["host"], f"127.0.0.1:{self.service.port}")
+        self.assertEqual(value["x_test"], "relay")
+
+    def test_chain_keeps_capabilities_local(self):
+        gateway = self.gateway(chain=True)
+        status, value, _ = gateway.call("GET", "/api/capabilities")
+        self.assertEqual(status, 200)
+        self.assertIn("kinds", value)
+        # The catalog was answered by the gateway, not relayed to the service.
+        self.assertFalse(any(entry["path"] == "/api/capabilities"
+                             for entry in self.service.requests))
+
+    def test_chain_forwards_a_post_body(self):
+        gateway = self.gateway(chain=True)
+        status, value, _ = gateway.call("POST", "/api/library/upload",
+                                        {"caption": "hi"})
+        self.assertEqual(status, 200)
+        self.assertEqual(value["echo"], "/api/library/upload")
+        self.assertEqual(json.loads(value["body"]), {"caption": "hi"})
+
+    def test_without_chain_other_routes_are_not_found(self):
+        gateway = self.gateway()
+        status, value, _ = gateway.call("GET", "/api/info")
+        self.assertEqual(status, 404)
+
+    def test_chain_rewrites_origin_for_state_changing_requests(self):
+        gateway = self.gateway(chain=True)
+        # A POST from the page carries the LAN Origin; the relay replaces it with
+        # the loopback one so the service's cross-site guard accepts it.
+        status, value, _ = gateway.call("POST", "/api/settings", {"x": 1},
+                                        headers={"Origin": "http://lan.example:23767"})
+        self.assertEqual(status, 200)
+        self.assertEqual(value["echo"], "/api/settings")
+        self.assertEqual(value["origin"], f"http://127.0.0.1:{self.service.port}")
 
     # -- the token gate -----------------------------------------------------
 
