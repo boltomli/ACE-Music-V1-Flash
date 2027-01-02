@@ -21,6 +21,11 @@ ACEMUSIC_CAP_TOKEN=your-token python3 capability-serve.py \
     --listen 127.0.0.1:23766 --upstream 127.0.0.1:23765
 ```
 
+By default the gateway opens **local capabilities only**: the catalog lists the models
+installed on this machine that are not made online, an order naming an online model is
+refused, and `paid` is refused too. Start it with `--online` to also open the online
+models; then an online video or an ACE Music API song needs `"paid": true`.
+
 Jobs survive a restart: a job that was being made when the gateway died is
 reported `failed` ("interrupted by service restart"), queued jobs wait again.
 Every finished job's webhook (if one was given) is delivered with retries.
@@ -40,7 +45,7 @@ client:
 
 | Tool | What it does |
 | --- | --- |
-| `capabilities_catalog` | models of every kind, styles, whether anything is billed, queue state |
+| `capabilities_catalog` | models of every kind (local ones only unless `--online`), styles, whether anything is billed, queue state |
 | `capability_submit` | order one job; answers at once with `{id, status: "queued"}` |
 | `capability_status` | one job's state; `wait_seconds` keeps the call open until it ends |
 | `capability_events` | the job's event log from a `since` cursor |
@@ -95,9 +100,10 @@ State is `queued → making → done | failed | cancelled`. Only a queued job ca
 cancelled; a making job answers 409 and runs to the end — nothing is interrupted.
 The queue holds 200 jobs.
 
-**Money:** anything made online and billed (an online video model, or the ACE
-Music API for songs) is refused without `paid: true`; ask the user first, then
-order again with `"paid": true`.
+**Money:** by default this gateway only opens local models and refuses anything billed.
+With `--online`, anything made online and billed (an online video model, or the ACE
+Music API for songs) is refused without `paid: true`; ask the user first, then order
+again with `"paid": true`.
 
 ## One entry for the page and the gateway
 

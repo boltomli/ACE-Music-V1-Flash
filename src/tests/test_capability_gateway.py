@@ -275,11 +275,12 @@ class FakeService:
 
 
 class Gateway:
-    def __init__(self, upstream, store, token=TOKEN, chain=False):
+    def __init__(self, upstream, store, token=TOKEN, chain=False, online=False):
         self.upstream = upstream
         self.store = str(store)
         self.token = token
         self.chain = chain
+        self.online = online
         self.port = free_port()
         self.proc = None
 
@@ -293,6 +294,8 @@ class Gateway:
                    "--store", self.store]
         if self.chain:
             command.append("--chain")
+        if self.online:
+            command.append("--online")
         self.proc = subprocess.Popen(
             command, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.time() + 10
@@ -489,6 +492,7 @@ class CapabilityGatewayTests(unittest.TestCase):
         self.assertTrue(kinds["music"]["ready"])
         self.assertFalse(kinds["music"]["online"])
         self.assertFalse(value["billed"])
+        self.assertFalse(value["online"])
         self.assertEqual(value["queue"], {"queued": 0, "making": 0})
 
     # -- validation -----------------------------------------------------------
@@ -792,12 +796,43 @@ class CapabilityGatewayTests(unittest.TestCase):
 
     # -- the billing gates --------------------------------------------------------------------
 
-    def test_online_video_needs_paid(self):
+    def test_online_models_are_hidden_by_default(self):
+        self.service.pictures["models"].append(
+            {"id": "vid-online", "name": "Online", "installed": True, "online": True,
+             "video": {"seconds": 5, "lengths": [5]}})
+        self.addCleanup(self.service.pictures["models"].pop)
+        closed = self.gateway()
+        status, value, _ = closed.call("GET", "/api/capabilities")
+        self.assertEqual(status, 200)
+        self.assertFalse(value["online"])
+        self.assertNotIn("vid-online",
+                         [model["id"] for model in value["kinds"]["video"]["models"]])
+        opened = self.gateway(online=True)
+        status, value, _ = opened.call("GET", "/api/capabilities")
+        self.assertEqual(status, 200)
+        self.assertTrue(value["online"])
+        self.assertIn("vid-online",
+                      [model["id"] for model in value["kinds"]["video"]["models"]])
+
+    def test_an_online_model_is_refused_when_closed(self):
         self.service.pictures["models"].append(
             {"id": "vid-online", "name": "Online", "installed": True, "online": True,
              "video": {"seconds": 5, "lengths": [5]}})
         self.addCleanup(self.service.pictures["models"].pop)
         gateway = self.gateway()
+        status, value = gateway.submit(kind="video", text="x", model="vid-online")
+        self.assertEqual(status, 400)
+        self.assertIn("local", value["error"].lower())
+        status, value = gateway.submit(kind="speech", text="x", paid=True)
+        self.assertEqual(status, 400)
+        self.assertIn("local", value["error"].lower())
+
+    def test_online_video_needs_paid(self):
+        self.service.pictures["models"].append(
+            {"id": "vid-online", "name": "Online", "installed": True, "online": True,
+             "video": {"seconds": 5, "lengths": [5]}})
+        self.addCleanup(self.service.pictures["models"].pop)
+        gateway = self.gateway(online=True)
         status, value = gateway.submit(kind="video", text="x")
         self.assertEqual(status, 400)
         self.assertIn("billed", value["error"].lower())
@@ -807,12 +842,20 @@ class CapabilityGatewayTests(unittest.TestCase):
     def test_online_music_needs_paid(self):
         self.service.makers["music"]["online"] = True
         self.addCleanup(self.service.makers["music"].update, {"online": False})
-        gateway = self.gateway()
+        gateway = self.gateway(online=True)
         status, value = gateway.submit(kind="music", text="x")
         self.assertEqual(status, 400)
         self.assertIn("paid", value["error"].lower())
         status, _ = gateway.submit(kind="music", text="x", paid=True)
         self.assertEqual(status, 202)
+
+    def test_online_music_is_refused_when_closed(self):
+        self.service.makers["music"]["online"] = True
+        self.addCleanup(self.service.makers["music"].update, {"online": False})
+        gateway = self.gateway()
+        status, value = gateway.submit(kind="music", text="x")
+        self.assertEqual(status, 400)
+        self.assertIn("paid", value["error"].lower())
 
 
 if __name__ == "__main__":

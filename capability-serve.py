@@ -21,6 +21,13 @@ cancelled; a `making` job answers 409 and runs to the end -- the gateway never i
 anything. When the gateway starts again, jobs that were `making` are marked `failed`
 ("interrupted by service restart") and their webhook is sent; `queued` jobs wait again.
 
+By default the gateway opens **local capabilities only**: the catalog lists the models
+installed on this machine that are not made online, an order naming an online model is
+refused, and `paid` is refused too -- nothing here is billed. Started with `--online` the
+gateway also opens the online models, and then an online video or an ACE Music API song
+needs `"paid": true`, the agreement of the user to pay for it; the gateway never decides
+that itself.
+
 Authentication: with `ACEMUSIC_CAP_TOKEN` (or `--token`) set, every `/api/capabilities/*`
 request needs `Authorization: Bearer <token>`; without one it answers 401. Without a token
 the gateway trusts its listeners like the service trusts loopback, so bind it carefully.
@@ -266,6 +273,7 @@ class Gateway:
         self.condition = threading.Condition()
         self.closing = False
         self.catalog_cache = None  # (taken, value)
+        self.online_ids = set()  # the ids of the models made online
         self.thread = threading.Thread(target=self.dispatch, daemon=True, name="capability-dispatch")
 
     # -- queue ------------------------------------------------------------
@@ -373,13 +381,25 @@ class Gateway:
         return {"id": job["id"], "status": "queued"}
 
     def bill_gate(self, kind, data, paid):
-        """What costs money is only made for somebody who said yes to that."""
+        """What costs money is only made for somebody who said yes to that, and by
+        default this gateway opens local capabilities only."""
         catalog = self.catalog()
+        chosen = data.get("model")
+        if not self.args.online:
+            if chosen in self.online_ids:
+                raise Refused(f"The model {chosen} is made online; this gateway only "
+                              "opens local models (start it with --online to open "
+                              "those)")
+            if paid:
+                raise Refused("This gateway only opens local models; an order that "
+                              "would be billed online is not possible here")
+            if kind == "music" and catalog["kinds"]["music"].get("online"):
+                raise Refused(SONG_BILLED)
+            return
         if kind == "music" and catalog["kinds"]["music"].get("online") and not paid:
             raise Refused(SONG_BILLED)
         if kind == "video" and not paid:
             models = catalog["kinds"]["video"].get("models") or []
-            chosen = data.get("model")
             online = any(model.get("online") for model in models
                          if chosen is None or model.get("id") == chosen)
             if online:
@@ -647,6 +667,8 @@ class Gateway:
                 return self.catalog_cache[1]
         pictures = self.upstream.call("GET", "/api/pictures")
         models = pictures.get("models") or []
+        self.online_ids = {model["id"] for model in models
+                           if model.get("online") == True}
         list_of = lambda video: [
             {"id": model["id"], "name": model.get("name"), "online": model.get("online") == True,
              "seconds": (model.get("video") or {}).get("seconds"),
@@ -657,6 +679,9 @@ class Gateway:
             and (model.get("online") == True or pictures.get("supported") == True
                  and pictures.get("engine") == True)
         ]
+        # Local capabilities only unless the gateway was started with --online.
+        shown = lambda video: [model for model in list_of(video)
+                               if self.args.online or not model["online"]]
         # Speech and sound models are listed by the editor's own route; it needs a
         # project, so one is made for the question and deleted after.
         speech = sound = []
@@ -678,8 +703,8 @@ class Gateway:
             pass
         value = {
             "kinds": {
-                "picture": {"models": list_of(False), "styles": pictures.get("styles") or []},
-                "video": {"models": list_of(True)},
+                "picture": {"models": shown(False), "styles": pictures.get("styles") or []},
+                "video": {"models": shown(True)},
                 "speech": [{"id": model["id"], "name": model.get("name")} for model in speech],
                 "sound": [{"id": model["id"], "name": model.get("name")} for model in sound],
                 "music": {"ready": music.get("ready") == True,
@@ -688,6 +713,7 @@ class Gateway:
             },
             "billed": bool(music.get("online")) or any(
                 model.get("online") for model in models),
+            "online": self.args.online,
             "queue": self.queue_state(),
         }
         with self.condition:
@@ -1130,6 +1156,9 @@ def main():
                         help="forward everything that is not /api/capabilities/* to "
                              "--upstream byte for byte, so one lan-serve entry can "
                              "chain the page, this gateway and the service together")
+    parser.add_argument("--online", action="store_true",
+                        help="also open the models made online; by default this "
+                             "gateway only opens local capabilities")
     args = parser.parse_args()
 
     token = os.environ.get("ACEMUSIC_CAP_TOKEN") or args.token
